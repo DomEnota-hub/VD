@@ -44,4 +44,27 @@
         <item quantity="many">Повторите попытку через %d секунд</item>
         <item quantity="other">Повторите попытку через %d секунд</item>
     </plurals>
+    <string name="security_operation_error">Не удалось выполнить действие. Повторите попытку.</string>
+    <string name="security_wrong_pin">Неверный PIN-код.</string>
+    <string name="security_biometric_failed">Не удалось подтвердить доступ с помощью биометрии.</string>
+    <string name="security_prompt_title">Подтверждение доступа к Arcanum</string>
+    <string name="security_cancel">Отмена</string>
+    <string name="security_current_mode">Текущий способ доступа</string>
+    <string name="security_change_mode">Изменить способ доступа</string>
+    <string name="security_lock_now">Заблокировать</string>
+    <string name="security_auto_lock">Автоблокировка</string>
+    <string name="security_timeout_now">Сразу</string>
+    <string name="security_timeout_15">15 секунд</string>
+    <string name="security_timeout_30">30 секунд</string>
+    <string name="security_timeout_60">1 минута</string>
+    <string name="security_timeout_300">5 минут</string>
+    <string name="security_timeout_900">15 минут</string>
+    <string name="security_screen_off_immediate">При выключении экрана защита срабатывает сразу.</string>
+    <string name="security_privacy">Приватность</string>
+    <string name="security_block_screenshots">Запрет скриншотов и записи экрана</string>
+    <string name="security_hide_recents">Скрывать превью недавних приложений</string>
+    <string name="security_legacy_privacy">На этой версии Android скрытие превью также блокирует скриншоты.</string>
+    <string name="security_verify_current">Подтвердите текущий способ доступа</string>
+    <string name="security_new_mode">Новый способ доступа</string>
+    <string name="security_reauthorize">Повторно подтвердите доступ для изменения защиты.</string>
 </resources>

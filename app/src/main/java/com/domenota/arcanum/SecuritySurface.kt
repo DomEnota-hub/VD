@@ -283,7 +283,7 @@ private fun UnlockForm(
 }
 
 @Composable
-private fun PinField(
+internal fun PinField(
     value: String,
     digits: Int,
     enabled: Boolean,

@@ -26,7 +26,7 @@ def bounds(node):
     values = list(map(int, re.findall(r"\d+", node.attrib["bounds"])))
     return values
 
-def dump(name):
+def raw_dump(name):
     run("-s", "emulator-5554", "shell", "uiautomator", "dump", "/sdcard/arcanum-ui.xml", timeout=45)
     xml = run("-s", "emulator-5554", "exec-out", "cat", "/sdcard/arcanum-ui.xml")
     (out / name).write_text(xml)
@@ -35,6 +35,56 @@ def dump(name):
 def tap(node):
     x1, y1, x2, y2 = bounds(node)
     run("-s", "emulator-5554", "shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2))
+
+system_anr_count = 0
+
+def dump(name):
+    # CI11 evidence: Android system dialog Quickstep isn't responding covered Arcanum.
+    # Only this exact system launcher ANR is eligible for bounded retry. App ANRs fail.
+    global system_anr_count
+    while True:
+        tree = raw_dump(name)
+        nodes = list(tree.iter("node"))
+        launcher_anr = any(n.attrib.get("package") == "android" and
+                           n.attrib.get("resource-id") == "android:id/alertTitle" and
+                           n.attrib.get("text") == "Quickstep isn't responding" for n in nodes)
+        if not launcher_anr:
+            return tree
+        system_anr_count += 1
+        (out / f"quickstep-anr-{system_anr_count:02d}.xml").write_bytes(ET.tostring(tree, encoding="utf-8"))
+        wait = next((n for n in nodes if n.attrib.get("package") == "android" and
+                     n.attrib.get("resource-id") == "android:id/aerr_wait"), None)
+        if system_anr_count > 3 or wait is None:
+            raise AssertionError("System launcher ANR persists; inspect quickstep-anr XML")
+        print("CI emulator: Quickstep system ANR; retrying Wait, not dismissing an app error", flush=True)
+        tap(wait)
+        time.sleep(3)
+
+def tap_wizard_label(package, label, name):
+    # Use the actual UI; no preferences injection or authentication bypass.
+    for attempt in range(10):
+        tree = dump(f"{name}-{attempt:02d}.xml")
+        nodes = list(tree.iter("node"))
+        matches = [node for node in nodes if node.attrib.get("text") == label]
+        if not matches:
+            matches = [node for node in nodes
+                       if node.attrib.get("text", "").startswith(label + "\n") or
+                       node.attrib.get("text", "").startswith(label + ", ")]
+        visible = [n for n in matches if n.attrib.get("enabled") == "true" and n.attrib.get("bounds") and
+                   bounds(n)[2] > bounds(n)[0] and bounds(n)[3] > bounds(n)[1]]
+        if visible:
+            tap(visible[0])
+            return
+        scrolls = [n for n in nodes if n.attrib.get("scrollable") == "true" and
+                   n.attrib.get("package") == package and n.attrib.get("bounds")]
+        if scrolls:
+            x1,y1,x2,y2 = bounds(max(scrolls, key=lambda n:
+                (bounds(n)[2]-bounds(n)[0])*(bounds(n)[3]-bounds(n)[1])))
+            run("-s", "emulator-5554", "shell", "input", "swipe",
+                str((x1+x2)//2), str(y1+(y2-y1)*9//10),
+                str((x1+x2)//2), str(y1+(y2-y1)//10), "450")
+        time.sleep(1)
+    raise AssertionError(f"Wizard label not found: {label}; inspect {name}-*.xml")
 
 with (out / "emulator.log").open("w") as log:
     emulator = None if existing else subprocess.Popen([
@@ -71,6 +121,12 @@ with (out / "emulator.log").open("w") as log:
                      package + "/com.domenota.arcanum.MainActivity", timeout=120)
         (out / "launch.txt").write_text(launch)
         assert "Error" not in launch, launch
+        # Fresh CI emulator: explicitly choose NONE, then finish without optional permissions.
+        # Do not silently downgrade an already protected installation.
+        tap_wizard_label(package, "Продолжить", "welcome")
+        tap_wizard_label(package, "Без защиты", "protection")
+        tap_wizard_label(package, "Сохранить способ доступа", "save-protection")
+        tap_wizard_label(package, "Завершить настройку", "permissions")
         deadline = time.monotonic() + 120
         while time.monotonic() < deadline:
             tree = dump("library.xml")
@@ -125,11 +181,18 @@ with (out / "emulator.log").open("w") as log:
         assert "Process: " + package not in crash, crash
         (out / "result.txt").write_text(
             ("PASS: API35 existing CI emulator; " if existing else "PASS: API35 software emulator; ") + "debug install; real resolved launcher; airplane mode; "
-            "empty Room catalog 0 материалов; menu and About show actual version; no app crash.\n"
+            "explicit NONE onboarding; optional permissions skipped; empty Room catalog 0 материалов; menu and About show actual version; no app crash.\n"
             "Not a physical-device test. No import/viewer/performance/update scenario tested.\n"
         )
         print("PASS: real launcher, empty catalog, menu, About, airplane mode; no app crash", flush=True)
     finally:
+        # Preserve evidence also when QA fails before its normal logcat collection.
+        for filename, args in [("crash-final.log", ("logcat", "-b", "crash", "-d")),
+                               ("activity-final.txt", ("shell", "dumpsys", "activity", "activities"))]:
+            try:
+                (out / filename).write_text(run("-s", "emulator-5554", *args, check=False, timeout=15))
+            except Exception as diagnostic_error:
+                print(f"Could not collect {filename}: {type(diagnostic_error).__name__}", flush=True)
         if emulator is not None and emulator.poll() is None:
             emulator.terminate()
             try: emulator.wait(timeout=10)

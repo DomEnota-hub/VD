@@ -26,7 +26,11 @@ private enum class Destination(val title: Int) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ArcanumRoot(catalog: CatalogDatabase) {
+fun ArcanumRoot(
+    catalog: CatalogDatabase,
+    securitySettings: (@Composable () -> Unit)? = null,
+    onLock: (() -> Unit)? = null
+) {
     var destination by rememberSaveable { mutableStateOf(Destination.LIBRARY) }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -49,6 +53,14 @@ fun ArcanumRoot(catalog: CatalogDatabase) {
                     Destination.entries.forEach { item ->
                         if (item in listOf(Destination.CATEGORIES, Destination.TRASH, Destination.SETTINGS)) {
                             HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                        }
+                        if (item == Destination.SETTINGS && onLock != null) {
+                            NavigationDrawerItem(
+                                label = { Text(stringResource(R.string.security_lock_now)) },
+                                selected = false,
+                                onClick = { scope.launch { drawer.close() }; onLock() },
+                                modifier = Modifier.padding(horizontal = 12.dp)
+                            )
                         }
                         NavigationDrawerItem(
                             label = { Text(stringResource(item.title)) },
@@ -93,6 +105,8 @@ fun ArcanumRoot(catalog: CatalogDatabase) {
                         Text(stringResource(R.string.offline_description))
                         Text(stringResource(R.string.development_status), style = MaterialTheme.typography.bodySmall)
                     }
+                    Destination.SETTINGS -> if (securitySettings != null) securitySettings()
+                        else EmptyState(stringResource(R.string.empty_section))
                     else -> EmptyState(stringResource(R.string.empty_section))
                 }
             }
