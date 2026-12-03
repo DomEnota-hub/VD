@@ -32,3 +32,5 @@
 - CI3 успешен (31 тест/сборки): https://github.com/DomEnota-hub/VD/actions/runs/47166393083. CI4 прошёл build/tests/privacy, но native QA не запустился: раздел userdata требовал7372.8MB при6979.16MB свободных. Установка APK не выполнялась. Исправлено явным disk-size2048M; следующий CI должен проверить.
 
 - CI5 failure на boot до установки APK: Emulator37 сам восстанавливает minimum userdata6GB; input disk-size2048M и отдельная нормализация INI/CLIoverride не изменили реальное требование7.37GB. Экспериментальные helper/tests удалены. Исправление среды: освободить ненужный предустановленный .NET SDK только на одноразовом github-hosted runner после Android build; приложение/SDK Android/Gradle/userdata не удаляются. Затем повторить native entry.
+
+- 03.12.2026: CI12 success, CI13 build/tests/lint/debug/release/privacy success, native QA XML ParseError before onboarding interaction. HEAD fa90f82: integration in arcanum/security-ui-prep. Владелец утвердил CI v2 (docs/CI_WORKFLOW.md); полный следующий прогон должен подтвердить исправление QA и новый workflow. Не объединять этап3b2 без проверки.

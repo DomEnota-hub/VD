@@ -27,10 +27,30 @@ def bounds(node):
     return values
 
 def raw_dump(name):
-    run("-s", "emulator-5554", "shell", "uiautomator", "dump", "/sdcard/arcanum-ui.xml", timeout=45)
-    xml = run("-s", "emulator-5554", "exec-out", "cat", "/sdcard/arcanum-ui.xml")
-    (out / name).write_text(xml)
-    return ET.fromstring(xml)
+    # A failed uiautomator dump can return success but leave no fresh XML (CI13).
+    # Never accept a stale file, never treat an empty hierarchy as a passing check.
+    device_path = "/sdcard/arcanum-ui.xml"
+    for attempt in range(1, 5):
+        suffix = f"{name}.attempt-{attempt}"
+        try:
+            run("-s", "emulator-5554", "shell", "rm", "-f", device_path, timeout=10)
+            status = run("-s", "emulator-5554", "shell", "uiautomator", "dump",
+                         device_path, timeout=45)
+            (out / f"{suffix}.dump.txt").write_text(status)
+            xml = run("-s", "emulator-5554", "exec-out", "cat", device_path, timeout=15)
+            (out / f"{suffix}.raw.txt").write_text(xml)
+            tree = ET.fromstring(xml)
+            if tree.tag != "hierarchy" or tree.find("node") is None:
+                raise ValueError("Missing or empty UI hierarchy")
+            (out / name).write_text(xml)
+            return tree
+        except (ET.ParseError, ValueError, subprocess.CalledProcessError,
+                subprocess.TimeoutExpired) as error:
+            (out / f"{suffix}.error.txt").write_text(repr(error))
+            print(f"UI dump {name}, attempt {attempt}/4: {type(error).__name__}", flush=True)
+            if attempt == 4:
+                raise RuntimeError(f"No valid fresh UI hierarchy for {name}; see diagnostics") from error
+            time.sleep(2)
 
 def tap(node):
     x1, y1, x2, y2 = bounds(node)

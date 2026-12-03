@@ -3,16 +3,42 @@ on:
   push:
     branches: ["arcanum/**"]
   pull_request:
+    types: [opened, reopened, ready_for_review, synchronize]
   workflow_dispatch:
+    inputs:
+      tier:
+        description: Verification level
+        type: choice
+        options: [fast, integration, full]
+        default: integration
+        required: true
+      scope:
+        description: Fast test scope (other tiers always test all)
+        type: choice
+        options: [all, app, model, database, designsystem, storage, security]
+        default: all
+        required: true
 permissions:
   contents: read
-concurrency:
-  group: android-${{ github.ref }}
-  cancel-in-progress: false
 jobs:
   verify:
+    # Plain checkpoint pushes save work without provisioning a runner.
+    # PRs to the primary development branch receive integration checks.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && github.base_ref == 'arcanum/develop' && !github.event.pull_request.draft) ||
+      (github.event_name == 'push' && (
+        contains(github.event.head_commit.message, '[ci fast]') ||
+        contains(github.event.head_commit.message, '[ci integration]') ||
+        contains(github.event.head_commit.message, '[ci full]')))
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 45
+    concurrency:
+      group: android-${{ github.ref }}
+      cancel-in-progress: false
+    env:
+      CI_TIER: ${{ github.event_name == 'workflow_dispatch' && inputs.tier || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci full]') && 'full') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci integration]') && 'integration') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci fast]') && 'fast') || 'integration' }}
+      CI_SCOPE: ${{ github.event_name == 'workflow_dispatch' && inputs.scope || 'all' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -29,23 +55,32 @@ jobs:
           packages: platform-tools
           log-accepted-android-sdk-licenses: false
       - name: Install pinned SDK
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+        run: |
+          if [ ! -f "$ANDROID_HOME/platforms/android-35/android.jar" ] || [ ! -x "$ANDROID_HOME/build-tools/35.0.0/aapt" ]; then
+            sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          fi
       - name: Verify and assemble
-        run: ./gradlew --no-daemon :core:model:test testDebugUnitTest lintDebug assembleDebug assembleRelease
+        shell: bash
+        run: |
+          bash tools/ci_verify.sh "$CI_TIER" "$CI_SCOPE"
       - name: Check release privacy and signature
+        if: env.CI_TIER == 'full'
         run: python3 tools/check_release.py app/build/outputs/apk/release/app-release-unsigned.apk
       - name: Reserve disk for the Android 35 data image
+        if: env.CI_TIER == 'full'
         run: |
           test "$GITHUB_ACTIONS" = true
           test "$RUNNER_ENVIRONMENT" = github-hosted
           sudo rm -rf -- /usr/share/dotnet
           df -h "$HOME"
       - name: Enable KVM for native launcher QA
+        if: env.CI_TIER == 'full'
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Check actual Android launcher
+        if: env.CI_TIER == 'full'
         uses: reactivecircus/android-emulator-runner@4c44018e59b437e86cdfc41da381398f93ed8808 # v2
         with:
           api-level: 35
@@ -56,10 +91,17 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics
           script: python3 tools/qa_bootstrap.py "$ANDROID_HOME" "${ANDROID_AVD_HOME:-$HOME/.android/avd}" --existing-emulator
+      - name: Record verification scope
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p docs/qa/ci
+          printf 'SHA=%s\nTIER=%s\nSCOPE=%s\nSTATUS_BEFORE_UPLOAD=%s\n' "$GITHUB_SHA" "$CI_TIER" "$CI_SCOPE" "${{ job.status }}" > docs/qa/ci/scope.txt
+          cat docs/qa/ci/scope.txt >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
         with:
-          name: arcanum-${{ github.sha }}
+          name: arcanum-${{ env.CI_TIER }}-${{ github.sha }}
           retention-days: 14
           if-no-files-found: error
           path: |
@@ -68,4 +110,5 @@ jobs:
             **/build/reports/
             **/build/test-results/
             core/database/schemas/
+            docs/qa/ci/
             docs/qa/foundation/
