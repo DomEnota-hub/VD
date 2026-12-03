@@ -1,0 +1,135 @@
+package com.domenota.arcanum.database
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.Query
+import androidx.room.Transaction
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * One sequential consumer. All methods are internal infrastructure, not authorization
+ * or source-deletion APIs. Enqueue/resume must be guarded by the application access gate.
+ * Stable item UUID is also the private storage basename, allowing retry without a second copy.
+ */
+@Dao
+abstract class ImportDao {
+    @Insert abstract suspend fun insertBatch(batch: ImportBatchEntity)
+    @Insert abstract suspend fun insertItems(items: List<ImportItemEntity>)
+    @Query("SELECT * FROM import_batches WHERE id = :id")
+    abstract suspend fun batch(id: String): ImportBatchEntity?
+    @Query("SELECT * FROM import_items WHERE id = :id")
+    abstract suspend fun item(id: String): ImportItemEntity?
+    @Query("SELECT * FROM import_items WHERE batchId = :batchId ORDER BY ordinal")
+    abstract suspend fun items(batchId: String): List<ImportItemEntity>
+    @Query("SELECT COUNT(*) FROM import_items WHERE batchId = :batchId")
+    abstract fun observeCount(batchId: String): Flow<Int>
+
+    @Transaction
+    open suspend fun enqueue(batch: ImportBatchEntity, items: List<ImportItemEntity>) {
+        require(batch.id.isNotBlank() && batch.runState == "READY")
+        require(batch.mode in ImportMode.entries.map { it.name })
+        require(items.isNotEmpty())
+        require(items.all { it.batchId == batch.id && it.ordinal >= 0 &&
+            ID.matches(it.id) && it.sourceUri.startsWith("content://") &&
+            it.originalName.isNotBlank() && it.kind in setOf("IMAGE", "VIDEO", "PDF") &&
+            (it.expectedSize == null || it.expectedSize >= 0L) &&
+            it.state == "QUEUED" && it.verifiedSize == null &&
+            it.verifiedSha256 == null && it.errorCode == null })
+        require(items.map { it.sourceUri }.distinct().size == items.size)
+        insertBatch(batch)
+        insertItems(items)
+    }
+
+    @Query("""SELECT i.* FROM import_items i JOIN import_batches b ON i.batchId = b.id
+        WHERE i.state = 'QUEUED' AND b.runState = 'READY'
+        AND NOT EXISTS (SELECT 1 FROM import_items WHERE state IN ('COPYING', 'VERIFIED'))
+        ORDER BY b.createdAt, b.id, i.ordinal LIMIT 1""")
+    abstract suspend fun nextQueued(): ImportItemEntity?
+
+    @Query("UPDATE import_items SET state = 'COPYING', errorCode = NULL WHERE id = :id AND state = 'QUEUED'")
+    abstract suspend fun claim(id: String): Int
+
+    @Transaction
+    open suspend fun claimNext(): ImportItemEntity? {
+        val next = nextQueued() ?: return null
+        return if (claim(next.id) == 1) next.copy(state = "COPYING") else null
+    }
+
+    @Query("""UPDATE import_items SET state = 'VERIFIED', verifiedSize = :size, verifiedSha256 = :sha
+        WHERE id = :id AND state = 'COPYING' AND (expectedSize IS NULL OR expectedSize = :size)""")
+    abstract suspend fun saveVerification(id: String, size: Long, sha: String): Int
+
+    @Transaction
+    open suspend fun markVerified(id: String, size: Long, sha: String) {
+        require(size >= 0 && SHA.matches(sha))
+        check(saveVerification(id, size, sha) == 1) { "Import is not in the expected copying state" }
+    }
+
+    @Query("SELECT * FROM media WHERE id = :id")
+    abstract suspend fun findMedia(id: String): MediaEntity?
+    @Insert abstract suspend fun insertMedia(media: MediaEntity)
+    @Query("UPDATE import_items SET state = 'CATALOG_COMMITTED' WHERE id = :id AND state = 'VERIFIED'")
+    abstract suspend fun markCatalogCommitted(id: String): Int
+
+    /**
+     * The caller must first verify the actual owned file. Room atomically publishes
+     * the media row and its queue checkpoint. A duplicate ID with different data
+     * must fail rather than overwrite existing media. Never deletes a source.
+     */
+    @Transaction
+    open suspend fun commitVerified(id: String, addedAt: Long) {
+        val row = requireNotNull(item(id))
+        check(row.state == "VERIFIED")
+        val size = requireNotNull(row.verifiedSize)
+        val sha = requireNotNull(row.verifiedSha256)
+        require(size >= 0 && SHA.matches(sha))
+        require(row.expectedSize == null || row.expectedSize == size)
+        val candidate = MediaEntity(row.id, row.kind, "${row.id}.bin",
+            row.originalName, row.originalName, row.mimeType, size, addedAt, sha256 = sha)
+        val previous = findMedia(id)
+        if (previous == null) insertMedia(candidate)
+        else check(previous.storageName == candidate.storageName && previous.kind == row.kind &&
+            previous.sizeBytes == size && previous.sha256 == sha && previous.trashedAt == null) {
+            "Catalog ID conflict"
+        }
+        check(markCatalogCommitted(id) == 1)
+    }
+
+    @Query("""UPDATE import_items SET state = 'COMPLETED'
+        WHERE id = :id AND state = 'CATALOG_COMMITTED'
+        AND EXISTS (SELECT 1 FROM import_batches b WHERE b.id = import_items.batchId AND b.mode = 'COPY')""")
+    abstract suspend fun finishCopy(id: String): Int
+
+    // A move may finish with its source retained, but this must not be reported as a successful move.
+    @Query("""UPDATE import_items SET state = 'SOURCE_RETAINED', errorCode = :reason
+        WHERE id = :id AND state = 'CATALOG_COMMITTED'
+        AND EXISTS (SELECT 1 FROM import_batches b WHERE b.id = import_items.batchId AND b.mode = 'MOVE')""")
+    abstract suspend fun retainMoveSource(id: String, reason: String): Int
+
+    @Query("""UPDATE import_items SET state = 'FAILED', errorCode = :reason
+        WHERE id = :id AND state IN ('COPYING', 'VERIFIED')""")
+    abstract suspend fun failBeforeCommit(id: String, reason: String): Int
+
+    @Query("UPDATE import_batches SET runState = 'PAUSED' WHERE id = :id AND runState = 'READY'")
+    abstract suspend fun pauseBatch(id: String): Int
+    @Query("UPDATE import_batches SET runState = 'READY' WHERE id = :id AND runState = 'PAUSED'")
+    abstract suspend fun resumeBatch(id: String): Int
+
+    @Query("""UPDATE import_items SET state = 'QUEUED', verifiedSize = NULL, verifiedSha256 = NULL, errorCode = NULL
+        WHERE id = :id AND state = 'FAILED'""")
+    abstract suspend fun retryFailed(id: String): Int
+
+    /**
+     * Only call when the sole consumer has stopped / at process recovery.
+     * Reverify the owned file against the source before committing.
+     * Never rewind CATALOG_COMMITTED or terminal rows, never replay a deletion.
+     */
+    @Query("""UPDATE import_items SET state = 'QUEUED', verifiedSize = NULL, verifiedSha256 = NULL
+        WHERE state IN ('COPYING', 'VERIFIED')""")
+    abstract suspend fun recoverInterruptedCopies(): Int
+
+    private companion object {
+        val ID = Regex("[A-Za-z0-9_-]{1,100}")
+        val SHA = Regex("[0-9a-f]{64}")
+    }
+}
