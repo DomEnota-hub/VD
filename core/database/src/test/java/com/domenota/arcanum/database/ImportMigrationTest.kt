@@ -1,7 +1,6 @@
 package com.domenota.arcanum.database
 
 import android.content.Context
-import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.runBlocking
@@ -39,8 +38,9 @@ class ImportMigrationTest {
                 old.execSQL("INSERT INTO media_tags VALUES ('m','t')")
                 old.version = 1
             }
-            Room.databaseBuilder(context, CatalogDatabase::class.java, name)
-                .addMigrations(MIGRATION_1_2).build().use { migrated ->
+            val migrated = Room.databaseBuilder(context, CatalogDatabase::class.java, name)
+                .addMigrations(MIGRATION_1_2).build()
+            try {
                     val saved = migrated.mediaDao().find("m")!!
                     assertEquals(5_000_000_000L, saved.sizeBytes)
                     assertEquals("c", saved.categoryId)
@@ -48,7 +48,7 @@ class ImportMigrationTest {
                     assertTrue(saved.favorite)
                     assertEquals(listOf("t"), migrated.organizationDao().tagIds("m"))
                     assertNull(migrated.importDao().claimNext())
-                }
+            } finally { migrated.close() }
         } finally { context.deleteDatabase(name) }
     }
 }
