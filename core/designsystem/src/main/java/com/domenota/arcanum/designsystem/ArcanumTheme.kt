@@ -26,10 +26,26 @@ fun ArcanumTheme(content: @Composable () -> Unit) {
         colorScheme = darkColorScheme(
             primary = ArcanumColors.Accent, onPrimary = ArcanumColors.Background,
             primaryContainer = ArcanumColors.Secondary, onPrimaryContainer = ArcanumColors.Accent,
+            inversePrimary = ArcanumColors.Accent,
+            secondary = ArcanumColors.TextSecondary, onSecondary = ArcanumColors.Background,
+            secondaryContainer = ArcanumColors.Secondary, onSecondaryContainer = ArcanumColors.Text,
+            tertiary = ArcanumColors.Accent, onTertiary = ArcanumColors.Background,
+            tertiaryContainer = ArcanumColors.Secondary, onTertiaryContainer = ArcanumColors.Accent,
             background = ArcanumColors.Background, onBackground = ArcanumColors.Text,
             surface = ArcanumColors.Card, onSurface = ArcanumColors.Text,
             surfaceVariant = ArcanumColors.Secondary, onSurfaceVariant = ArcanumColors.TextSecondary,
-            outline = ArcanumColors.Border, error = ArcanumColors.Error
+            surfaceTint = ArcanumColors.Accent,
+            surfaceDim = ArcanumColors.Background, surfaceBright = ArcanumColors.Placeholder,
+            surfaceContainerLowest = ArcanumColors.Background,
+            surfaceContainerLow = ArcanumColors.Card,
+            surfaceContainer = ArcanumColors.Card,
+            surfaceContainerHigh = ArcanumColors.Secondary,
+            surfaceContainerHighest = ArcanumColors.Placeholder,
+            inverseSurface = ArcanumColors.Secondary, inverseOnSurface = ArcanumColors.Text,
+            outline = ArcanumColors.Border, outlineVariant = ArcanumColors.Border,
+            error = ArcanumColors.Error, onError = ArcanumColors.Background,
+            errorContainer = ArcanumColors.Secondary, onErrorContainer = ArcanumColors.Error,
+            scrim = Color.Black
         ),
         typography = Typography(
             titleLarge = TextStyle(fontSize = 22.sp, lineHeight = 28.sp),
