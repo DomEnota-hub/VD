@@ -42,3 +42,6 @@ CI14 artifact15770425810 подтверждает android:id/alertTitle=Quickste
 
 ## Изоляция Android unit test harness
 В app Test.forkEvery=1: все классы выполняются, но в отдельных JVM. Смешанный legacy/native SQLite в одном worker воспроизводил Compose1.7.4 preflight AppNotIdle до тела теста; отдельный класс проходил. С изоляцией полный локальный набор192/192, lint и обе сборки прошли5m33s. Это не исключение тестов, scope all сохраняется. Следить за фактическим временем Fast/Full; не отменять изоляцию ради скорости без воспроизведения и доказательства стабильности.
+
+## Native dispatcher: ошибка CI27 и проверка
+CI27 Full: test/lint/debug/unsigned/privacy passed, Gradle15m19s. Emulator booted, Python QA не запускался: pinned emulator-runner исполняет script построчно, многострочный if/else получал expecting fi. Теперь script — одна команда python3 tools/ci_native_qa.py, внутри Python без shell формируется Full/Visual argv.13 Python tests; реальный gate по-прежнему требует нового Full. Не считать boot доказательством установки/запуска APK.

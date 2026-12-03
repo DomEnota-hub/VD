@@ -34,8 +34,9 @@ internal class SecurityViewModel internal constructor(
     private val optionsStore: SecurityOptionsStore,
     private val elapsedNow: () -> Long
 ) : AndroidViewModel(application) {
-    constructor(application: Application) : this(application, AccessManager(application),
-        SetupStore(application), SecurityOptionsStore(application), SystemClock::elapsedRealtime)
+    constructor(application: Application) : this(application,
+        (application as ArcanumApplication).accessManager,
+        application.setupStore, SecurityOptionsStore(application), SystemClock::elapsedRealtime)
 
     val access = manager.state
     val setup = store.step
@@ -389,4 +390,11 @@ internal class SecurityViewModel internal constructor(
     }
 
     fun remainingBlockMillis() = manager.remainingBlockMillis()
+
+    override fun onCleared() {
+        // A destroyed owner cannot keep an unlocked app session after its
+        // viewModelScope timeout job has been cancelled. Rotation retains this VM.
+        invalidateSession()
+        super.onCleared()
+    }
 }

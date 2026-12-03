@@ -130,6 +130,23 @@ def wait_app_node(package, predicate, name, scroll=False):
 
 def navigate_visual(package, destination):
     tap(wait_app_node(package, lambda n: n.attrib.get("content-desc") == "Открыть меню", "menu"))
+    # ArcanumRoot remembers drawer scroll across closes. A prior About/Settings
+    # visit can leave Library above the viewport; first restore the known top.
+    for attempt in range(12):
+        tree = dump(f"drawer-reset-top-{attempt:02d}.xml")
+        if find_label(tree, package, "Персональная медиатека") is not None:
+            break
+        scrolls = [node for node in tree.iter("node") if node.get("package") == package
+                   and node.get("scrollable") == "true" and node.get("bounds")]
+        if scrolls:
+            x1,y1,x2,y2 = bounds(max(scrolls, key=lambda node:
+                (bounds(node)[2]-bounds(node)[0])*(bounds(node)[3]-bounds(node)[1])))
+            run("-s", "emulator-5554", "shell", "input", "swipe",
+                str((x1+x2)//2), str(y1+(y2-y1)//10),
+                str((x1+x2)//2), str(y1+(y2-y1)*9//10), "450")
+        time.sleep(1)
+    else:
+        raise AssertionError("Drawer did not return to its known top")
     tap(wait_app_node(package, lambda n: n.attrib.get("text") == destination, "destination", scroll=True))
 
 def set_screenshot_block(package, blocked):

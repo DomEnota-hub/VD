@@ -91,12 +91,7 @@ jobs:
           emulator-boot-timeout: 300
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics
-          script: |
-            if [ "$CI_TIER" = visual ]; then
-              python3 tools/qa_bootstrap.py "$ANDROID_HOME" "${ANDROID_AVD_HOME:-$HOME/.android/avd}" --existing-emulator --visual
-            else
-              python3 tools/qa_bootstrap.py "$ANDROID_HOME" "${ANDROID_AVD_HOME:-$HOME/.android/avd}" --existing-emulator
-            fi
+          script: python3 tools/ci_native_qa.py
       - name: Record verification scope
         if: always()
         shell: bash

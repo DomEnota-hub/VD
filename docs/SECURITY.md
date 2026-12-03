@@ -1,3 +1,16 @@
+# Дополнение: единый process-local сеанс
+
+## Общий app-session перед внешним импортом (послеf9317b0)
+- ApplicationSecuritySessionTest:4 регрессии API26/35 сначала упали — независимый unlocked двух default-контроллеров и сохранённый доступ после отмены таймера при уничтожении owner. После lazy общего AccessManager/SetupStore в Application и invalidateSession в onCleared проходят4/4; MainActivityGateTest3 также проходит, rotation не блокирует сохранённый VM.
+- MainActivity singleTask: один Activity/таймер для будущих внешних входов. Intent filters/launchers ещё не подключены. Room по-прежнему не открывается до gate.
+- Общий локальный набор204/204,0 failures/errors/skipped; lint0 ошибок, обе сборки BUILD SUCCESSFUL3m12s (482 задачи:41 выполнена,441 up-to-date). Проверка фактического unsigned release: no INTERNET/backup, правильный ID, подписи нет.
+- CI27 Full на2a2e870: https://github.com/DomEnota-hub/VD/actions/runs/47218215875 — build/tests/lint/APK/privacy success, Gradle15m19s; XML192/192 подтверждены изartifact15782885685. Emulator boot завершён, но Python QA не был запущен: emulator-runner выполняет строки script по отдельности, строка if ... then дала expecting fi. APK в эмуляторе этим run не установлен, native gate не проверен.
+- Исправление runner: одна команда python3 tools/ci_native_qa.py; Full/Visual argv собираются без shell splitting.13 Python-проверок пройдены, синтаксис проверен. В native навигации восстановление верхней позиции drawer перед поиском: сам drawer сохраняет scroll, движение только вниз не находит верхнюю медиатеку после Settings/About. Реальный сценарий должен подтвердить следующий Full.
+- Доступный артефакт2a2e870: https://github.com/DomEnota-hub/VD/actions/runs/47218215875/artifacts/15782885685 . Debug19,149,619B SHA256 a548f036d386a2989f756f23f75840afbcadde00d10731e99e9c80d89cd477e7; unsigned release13,476,488B SHA256 83d70546d09595a826cb7a5e83f8bb84783bd4ed31daca4cd632fe02f43126e0. Это предыдущий код2a2e870, не новая группа shared-session.
+- Нет подтверждения физической биометрии/system fallback/OEM/privacy и provider/нагрузки. Source delete/неоднозначные дубликаты не включать. Визуальная приёмка отложена.
+
+---
+
 # Ядро защиты — контрольная точка 3b1
 
 Источник PIN/соли/ограничения попыток: ML PrivateAccessManager, commit7f72377bd6c7be8d2264d8825a19350246047de5. ML не изменён. Новые UI/системная биометрия пока не подключены к приложению.

@@ -39,3 +39,6 @@
 - CI25 Full на936fe5e остановился в lint GalleryPickerScreen ProduceStateDoesNotAssignValue, до APK/privacy/emulator. Подготовленное расширение PIN QA пока не выполнилось. Skipped не успех.
 - Дополнительные тесты MainActivityGateTest (3) используют настоящие Activity/AccessManager/SetupStore/Room; CatalogDurabilityTest (6) — native SQLite и дисковый journal в Robolectric. Это не физическое устройство, не power-cut и не реальный файл5GiB. Совместный локальный прогон192/192, lint0errors и обе сборки прошли; повторный Full с native QA ещё требуется.
 - Визуальная доводка отложена, свежих принятых PNG нет. Файл >4GiB, 100–500GiB/50000 записей и восстановление после аппаратного сбоя не измерены.
+
+## Проверка после shared-session
+Полный локальный прогон204/204, lint и обе сборки прошли3m12s; release privacy/unsigned проверены.4 новых app-session регрессии воспроизведены RED→GREEN. CI27 подтвердил192/192 предыдущего app-кода2a2e870, но native QA не стартовал из-за построчного shell dispatch. Новый Full обязателен; FR16 не закрыт. Внешние входы импорта и delete ещё выключены.
