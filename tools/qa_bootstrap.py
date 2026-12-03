@@ -16,6 +16,7 @@ out.mkdir(parents=True, exist_ok=True)
 env = os.environ.copy()
 env.update(ANDROID_HOME=str(sdk), ANDROID_AVD_HOME=str(avd_home), ANDROID_I_WANT_MY_TCG="yes")
 adb = str(sdk / "platform-tools/adb")
+existing = "--existing-emulator" in sys.argv
 
 def run(*args, check=True, timeout=60):
     return subprocess.run([adb, *args], env=env, check=check,
@@ -36,7 +37,7 @@ def tap(node):
     run("-s", "emulator-5554", "shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2))
 
 with (out / "emulator.log").open("w") as log:
-    emulator = subprocess.Popen([
+    emulator = None if existing else subprocess.Popen([
         str(sdk / "emulator/emulator"), "-avd", "arcanum-workspace35",
         "-accel", "off", "-gpu", "swiftshader_indirect", "-no-window", "-no-audio",
         "-no-snapshot", "-no-metrics", "-read-only", "-memory", "1536", "-cores", "2"
@@ -45,7 +46,7 @@ with (out / "emulator.log").open("w") as log:
         run("start-server")
         deadline = time.monotonic() + 600
         while time.monotonic() < deadline:
-            if emulator.poll() is not None:
+            if emulator is not None and emulator.poll() is not None:
                 raise RuntimeError("Emulator exited; inspect emulator.log")
             try:
                 if run("-s", "emulator-5554", "shell", "getprop", "sys.boot_completed", check=False, timeout=10).strip() == "1":
@@ -99,14 +100,15 @@ with (out / "emulator.log").open("w") as log:
         (out / "crash.log").write_text(crash)
         assert "Process: " + package not in crash, crash
         (out / "result.txt").write_text(
-            "PASS: API35 software emulator; debug install; real resolved launcher; airplane mode; "
+            ("PASS: API35 existing CI emulator; " if existing else "PASS: API35 software emulator; ") + "debug install; real resolved launcher; airplane mode; "
             "empty Room catalog 0 материалов; menu and About show actual version; no app crash.\n"
             "Not a physical-device test. No import/viewer/performance/update scenario tested.\n"
         )
         print("PASS: real launcher, empty catalog, menu, About, airplane mode; no app crash", flush=True)
     finally:
-        if emulator.poll() is None:
+        if emulator is not None and emulator.poll() is None:
             emulator.terminate()
             try: emulator.wait(timeout=10)
             except subprocess.TimeoutExpired: emulator.kill()
-        run("kill-server", check=False)
+        if not existing:
+            run("kill-server", check=False)

@@ -30,3 +30,6 @@ https://github.com/DomEnota-hub/VD/actions/runs/47162263631 — failure на у�
 CI2 прошёл: https://github.com/DomEnota-hub/VD/actions/runs/47162893648, BUILD SUCCESSFUL9m35s и release privacy/signature PASS. APK/отчёты: https://github.com/DomEnota-hub/VD/actions/runs/47162893648/artifacts/15755163269 (ZIP28.8MB, debug test + unsigned release).
 Новый storage-компонент добавляет22 теста: локально31/31, полный test/lint/оба assemble прошли51s. Подробности docs/STORAGE.md; это не интегрированный импорт.
 Локальный API35 software emulator: timeout600s до boot, launcher/menu не проверены, установка APK не выполнялась. Нужен CI KVM/реальное устройство.
+
+## Реальная точка входа
+После local TCG timeout добавлен CI KVM-сценарий tools/qa_bootstrap.py --existing-emulator. Проверяет установку debug APK, системное разрешение launcher Activity, am start, 0 материалов из Room, drawer/About, авиарежим и crash-buffer. До успешного run это только подготовленная проверка, не результат.
