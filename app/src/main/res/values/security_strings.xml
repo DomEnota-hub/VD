@@ -1,0 +1,47 @@
+<resources>
+    <string name="security_step_welcome">Шаг 1 из 3</string>
+    <string name="security_step_protection">Шаг 2 из 3</string>
+    <string name="security_step_permissions">Шаг 3 из 3</string>
+    <string name="security_welcome_title">Добро пожаловать в Arcanum</string>
+    <string name="security_welcome_description">Персональная медиатека для фотографий, видео и PDF. Все материалы хранятся на устройстве, приложение работает без интернета.</string>
+    <string name="security_data_warning">При удалении приложения или очистке его данных материалы и каталог будут потеряны. Полная резервная копия не создаётся.</string>
+    <string name="security_continue">Продолжить</string>
+    <string name="security_choose_title">Защита медиатеки</string>
+    <string name="security_choose_description">Выберите способ доступа к приложению.</string>
+    <string name="security_none">Без защиты</string>
+    <string name="security_none_description">Приложение открывается без проверки личности.</string>
+    <string name="security_pin">PIN-код</string>
+    <string name="security_pin_description">Вход по PIN из 4 или 6 цифр.</string>
+    <string name="security_biometric">Биометрия</string>
+    <string name="security_biometric_description">Вход через системную биометрию устройства.</string>
+    <string name="security_both">PIN-код и биометрия</string>
+    <string name="security_both_description">Вход любым из двух способов.</string>
+    <string name="security_biometric_unavailable">Системная биометрия недоступна. Настройте её в параметрах устройства.</string>
+    <string name="security_pin_length">Длина PIN-кода</string>
+    <string name="security_pin_four">4 цифры</string>
+    <string name="security_pin_six">6 цифр</string>
+    <string name="security_new_pin">Новый PIN-код</string>
+    <string name="security_confirm_pin">Подтвердите PIN-код</string>
+    <string name="security_pin_mismatch">PIN-коды не совпадают.</string>
+    <string name="security_save_protection">Сохранить способ доступа</string>
+    <string name="security_locked">Arcanum заблокирован</string>
+    <string name="security_unlock_description">Подтвердите доступ к медиатеке.</string>
+    <string name="security_enter_pin">Введите PIN-код</string>
+    <string name="security_use_biometric">Войти с помощью биометрии</string>
+    <string name="security_permissions_title">Разрешения</string>
+    <string name="security_permissions_description">Предоставьте необходимые разрешения для импорта материалов и уведомлений о длительных операциях. Разрешения можно изменить позже.</string>
+    <string name="security_permissions_media">Фотографии и видео — выбор материалов из галереи.</string>
+    <string name="security_permissions_notifications">Уведомления — состояние импорта и экспорта.</string>
+    <string name="security_permissions_files">Доступ к документам и папкам запрашивается при выборе файлов.</string>
+    <string name="security_request_permissions">Предоставить разрешения</string>
+    <string name="security_finish_setup">Завершить настройку</string>
+    <string name="security_storage_error">Не удалось открыть настройки защиты</string>
+    <string name="security_storage_error_description">Доступ к медиатеке закрыт. Данные не удалены. Попробуйте перезапустить приложение.</string>
+    <string name="security_processing">Подтверждение доступа…</string>
+    <plurals name="security_pin_blocked">
+        <item quantity="one">Повторите попытку через %d секунду</item>
+        <item quantity="few">Повторите попытку через %d секунды</item>
+        <item quantity="many">Повторите попытку через %d секунд</item>
+        <item quantity="other">Повторите попытку через %d секунд</item>
+    </plurals>
+</resources>
