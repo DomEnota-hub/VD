@@ -4,6 +4,7 @@ import android.os.SystemClock
 import com.domenota.arcanum.database.ImportDao
 import com.domenota.arcanum.database.ImportItemEntity
 import com.domenota.arcanum.database.ImportMode
+import com.domenota.arcanum.database.MediaEntity
 import com.domenota.arcanum.storage.InsufficientStorageException
 import com.domenota.arcanum.storage.PrivateFileStore
 import com.domenota.arcanum.storage.VerifiedFile
@@ -21,6 +22,7 @@ import java.io.IOException
 internal interface ImportFileAccess {
     suspend fun copy(row: ImportItemEntity, progress: suspend (Long) -> Unit): VerifiedFile
     suspend fun verify(row: ImportItemEntity): Boolean
+    suspend fun verifyCandidate(media: MediaEntity): Boolean
 }
 
 internal class PrivateImportFiles(private val store: PrivateFileStore) : ImportFileAccess {
@@ -29,6 +31,9 @@ internal class PrivateImportFiles(private val store: PrivateFileStore) : ImportF
 
     override suspend fun verify(row: ImportItemEntity): Boolean =
         store.verifyPublished(row.id, requireNotNull(row.verifiedSize), requireNotNull(row.verifiedSha256))
+
+    override suspend fun verifyCandidate(media: MediaEntity): Boolean =
+        store.verifyStorageName(media.storageName, media.sizeBytes, requireNotNull(media.sha256))
 }
 
 internal data class ImportProgress(val batchId: String, val itemId: String, val copiedBytes: Long,
@@ -113,6 +118,10 @@ internal class TransferCoordinator(
                 row.expectedSize, "VERIFIED")
             dao.markVerified(row.id, verified.sizeBytes, verified.sha256)
             requireReady(row)
+            // Content match, not title/URI. A catalog hash is only a candidate;
+            // verify the actual owned bytes before classifying it as a duplicate.
+            if (detectDuplicate(row, verified)) return
+            requireReady(row)
             dao.commitVerified(row.id, wallNow())
             requireReady(row)
             // Fresh copy has already been checked and fsynced by PrivateFileStore.
@@ -138,6 +147,40 @@ internal class TransferCoordinator(
         } finally {
             mutableProgress.value = null
         }
+    }
+
+    private suspend fun detectDuplicate(row: ImportItemEntity, verified: VerifiedFile): Boolean {
+        var afterId: String? = null
+        var sawUnverifiedCandidate = false
+        while (true) {
+            requireReady(row)
+            val candidate = dao.nextDuplicateCandidate(verified.sha256, verified.sizeBytes, row.id, afterId)
+                ?: break
+            afterId = candidate.id
+            val matches = try {
+                files.verifyCandidate(candidate)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            }
+            requireReady(row)
+            if (matches) {
+                // Both copies retained. No catalog merge or deletion until explicit conflict policy.
+                val reason = if (candidate.trashedAt != null) "DUPLICATE_IN_TRASH" else "DUPLICATE_ACTIVE"
+                check(dao.markDuplicatePending(row.id, reason) == 1)
+                return true
+            }
+            sawUnverifiedCandidate = true
+        }
+        if (sawUnverifiedCandidate) {
+            // Stale fingerprint or missing/corrupt private file must not masquerade as
+            // a confirmed duplicate or silently replace the existing record.
+            requireReady(row)
+            check(dao.markDuplicatePending(row.id, "DUPLICATE_UNVERIFIED") == 1)
+            return true
+        }
+        return false
     }
 
     private suspend fun recoverCommitted(row: ImportItemEntity) {

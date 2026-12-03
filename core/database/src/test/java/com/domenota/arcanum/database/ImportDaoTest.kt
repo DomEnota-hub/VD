@@ -101,6 +101,19 @@ class ImportDaoTest {
         assertEquals("i", dao.claimNext()!!.id)
     }
 
+    @Test fun duplicateCheckpointSurvivesRecoveryAndDoesNotBlockOtherQueuedFiles() = runBlocking<Unit> {
+        dao.enqueue(batch(), listOf(row("one", size = 9), row("two", ordinal = 1, size = 9)))
+        dao.claimNext()
+        dao.markVerified("one", 9, hash)
+        assertEquals(1, dao.markDuplicatePending("one", "DUPLICATE_ACTIVE"))
+        assertEquals(0, dao.recoverInterruptedCopies())
+        assertEquals("DUPLICATE_PENDING", dao.item("one")!!.state)
+        assertEquals(listOf("one"), dao.pendingDuplicates("b", 20, 0).map { it.id })
+        assertEquals("two", dao.claimNext()!!.id)
+        assertEquals(0, dao.retryFailed("one"))
+        assertNull(db.mediaDao().find("one"))
+    }
+
     @Test fun enqueueRejectsDuplicateSourceAndRollsBackInvalidBatch() = runBlocking<Unit> {
         assertTrue(runCatching { dao.enqueue(batch(), listOf(row(), row("j", ordinal = 1).copy(sourceUri = row().sourceUri))) }.isFailure)
         assertNull(dao.batch("b"))

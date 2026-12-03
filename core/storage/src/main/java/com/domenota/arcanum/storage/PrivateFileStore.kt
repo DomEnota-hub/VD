@@ -163,11 +163,17 @@ class PrivateFileStore(
     }
 
     /** Verify a previously published file without reopening or modifying its source. */
-    suspend fun verifyPublished(id: String, expectedSize: Long, expectedSha256: String): Boolean =
+    suspend fun verifyPublished(id: String, expectedSize: Long, expectedSha256: String): Boolean {
+        require(Regex("[A-Za-z0-9_-]{1,100}").matches(id))
+        return verifyStorageName("$id.bin", expectedSize, expectedSha256)
+    }
+
+    /** The name is from the catalog, but is still subject to the owned-path checks. */
+    suspend fun verifyStorageName(name: String, expectedSize: Long, expectedSha256: String): Boolean =
         withContext(Dispatchers.IO) {
-            require(Regex("[A-Za-z0-9_-]{1,100}").matches(id))
+            require(BASENAME.matches(name))
             require(expectedSize >= 0L && Regex("[0-9a-f]{64}").matches(expectedSha256))
-            val target = file(Uri.fromFile(File(directory(), "$id.bin")).toString())
+            val target = file(Uri.fromFile(File(directory(), name)).toString())
             if (!target.isFile || target.length() != expectedSize) return@withContext false
             val coroutineContext = currentCoroutineContext()
             val actual = target.inputStream().use { fingerprint(it, coroutineContext) }

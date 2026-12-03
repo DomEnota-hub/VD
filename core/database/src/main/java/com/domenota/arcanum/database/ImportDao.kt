@@ -145,6 +145,20 @@ abstract class ImportDao {
         WHERE id = :id AND state = 'CATALOG_COMMITTED' AND errorCode IS NOT NULL""")
     abstract suspend fun retryCommittedVerification(id: String): Int
 
+    /** Indexed lookup, bounded to one candidate at a time; includes the trash. */
+    @Query("""SELECT * FROM media WHERE sha256 = :sha AND sizeBytes = :size AND id != :excludeId
+        AND (:afterId IS NULL OR id > :afterId) ORDER BY id LIMIT 1""")
+    abstract suspend fun nextDuplicateCandidate(sha: String, size: Long, excludeId: String,
+                                               afterId: String?): MediaEntity?
+
+    @Query("""UPDATE import_items SET state = 'DUPLICATE_PENDING', errorCode = :reason
+        WHERE id = :id AND state = 'VERIFIED'""")
+    abstract suspend fun markDuplicatePending(id: String, reason: String): Int
+
+    @Query("""SELECT * FROM import_items WHERE batchId = :batchId AND state = 'DUPLICATE_PENDING'
+        ORDER BY ordinal LIMIT :limit OFFSET :offset""")
+    abstract suspend fun pendingDuplicates(batchId: String, limit: Int, offset: Int): List<ImportItemEntity>
+
     private companion object {
         val ID = Regex("[A-Za-z0-9_-]{1,100}")
         val SHA = Regex("[0-9a-f]{64}")

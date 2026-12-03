@@ -6,6 +6,7 @@ import com.domenota.arcanum.database.CatalogDatabase
 import com.domenota.arcanum.database.ImportBatchEntity
 import com.domenota.arcanum.database.ImportItemEntity
 import com.domenota.arcanum.database.ImportMode
+import com.domenota.arcanum.database.MediaEntity
 import com.domenota.arcanum.storage.InsufficientStorageException
 import com.domenota.arcanum.storage.VerifiedFile
 import kotlinx.coroutines.CancellationException
@@ -29,6 +30,8 @@ class TransferCoordinatorTest {
     private var copies = 0
     private var checks = 0
     private var valid = true
+    private var candidateValid = true
+    private var candidateChecks = 0
     private var duringCopy: suspend (suspend (Long) -> Unit) -> Unit = {}
     private val files = object : ImportFileAccess {
         override suspend fun copy(row: ImportItemEntity, progress: suspend (Long) -> Unit): VerifiedFile {
@@ -40,6 +43,10 @@ class TransferCoordinatorTest {
         override suspend fun verify(row: ImportItemEntity): Boolean {
             checks++
             return valid
+        }
+        override suspend fun verifyCandidate(media: MediaEntity): Boolean {
+            candidateChecks++
+            return candidateValid
         }
     }
 
@@ -140,6 +147,63 @@ class TransferCoordinatorTest {
         dao.retryCommittedVerification("i0")
         coordinator().drain()
         assertEquals("COMPLETED", dao.item("i0")!!.state)
+    }
+
+    private suspend fun existing(id: String = "existing", size: Long = 5_000_000_000L,
+                                 sha: String = hash, trashedAt: Long? = null) {
+        db.mediaDao().insert(MediaEntity(id, "VIDEO", "$id.bin", "Existing", "different-name.mp4",
+            "video/mp4", size, 1, sha256 = sha, trashedAt = trashedAt))
+    }
+
+    @Test fun sameContentDifferentNameWaitsForExplicitResolution() = runBlocking<Unit> {
+        existing()
+        enqueue(ImportMode.MOVE)
+        coordinator().drain()
+        val row = dao.item("i0")!!
+        assertEquals("DUPLICATE_PENDING", row.state)
+        assertEquals("DUPLICATE_ACTIVE", row.errorCode)
+        assertEquals(hash, row.verifiedSha256)
+        assertNull(db.mediaDao().find("i0"))
+        assertEquals(1, db.mediaDao().activeCount())
+        assertEquals(1, candidateChecks)
+        assertEquals(0, coordinator().drain())
+        assertEquals(1, copies)
+    }
+
+    @Test fun duplicateInTrashIsNotAutomaticallyRestoredOrRemoved() = runBlocking<Unit> {
+        existing(trashedAt = 42L)
+        enqueue()
+        coordinator().drain()
+        assertEquals("DUPLICATE_IN_TRASH", dao.item("i0")!!.errorCode)
+        assertEquals(42L, db.mediaDao().find("existing")!!.trashedAt)
+        assertEquals(0, db.mediaDao().activeCount())
+    }
+
+    @Test fun sameHashButDifferentSizeIsNotAContentMatch() = runBlocking<Unit> {
+        existing(size = 7L)
+        enqueue()
+        coordinator().drain()
+        assertEquals("COMPLETED", dao.item("i0")!!.state)
+        assertEquals(0, candidateChecks)
+    }
+
+    @Test fun staleCatalogHashDoesNotClassifyUnverifiedBytesAsDuplicate() = runBlocking<Unit> {
+        existing()
+        candidateValid = false
+        enqueue()
+        coordinator().drain()
+        assertEquals("DUPLICATE_PENDING", dao.item("i0")!!.state)
+        assertEquals("DUPLICATE_UNVERIFIED", dao.item("i0")!!.errorCode)
+        assertNull(db.mediaDao().find("i0"))
+        assertEquals(1, db.mediaDao().activeCount())
+    }
+
+    @Test fun duplicateWithinBatchDoesNotCreateSecondCatalogEntry() = runBlocking<Unit> {
+        enqueue(count = 2)
+        coordinator().drain()
+        assertEquals("COMPLETED", dao.item("i0")!!.state)
+        assertEquals("DUPLICATE_PENDING", dao.item("i1")!!.state)
+        assertEquals(1, db.mediaDao().activeCount())
     }
 
     @Test fun noAuthorizationCannotClaimOrRecoverRows() = runBlocking<Unit> {
