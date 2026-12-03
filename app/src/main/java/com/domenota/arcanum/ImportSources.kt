@@ -79,8 +79,15 @@ internal data class GalleryScope(val volume: String, val kind: SourceKind, val b
 internal data class GalleryAlbum(val scope: GalleryScope, val name: String?, val count: Long)
 internal data class GalleryPage(val items: List<ImportSource>, val nextBeforeId: Long?)
 
+internal interface GalleryPickerData {
+    fun permissions(): GalleryPermissions
+    suspend fun scopes(): List<GalleryScope>
+    suspend fun page(scope: GalleryScope, beforeId: Long? = null, limit: Int = 100): GalleryPage
+    suspend fun albums(scope: GalleryScope): List<GalleryAlbum>
+}
+
 /** Queries only local MediaStore collections visible to current runtime grants. */
-internal class GallerySources(context: Context, private val isAuthorized: () -> Boolean) {
+internal class GallerySources(context: Context, private val isAuthorized: () -> Boolean) : GalleryPickerData {
     private val context = context.applicationContext
     private val resolver = this.context.contentResolver
 
@@ -92,7 +99,7 @@ internal class GallerySources(context: Context, private val isAuthorized: () -> 
     private fun granted(permission: String) =
         context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
-    fun permissions(): GalleryPermissions {
+    override fun permissions(): GalleryPermissions {
         if (Build.VERSION.SDK_INT < 33) {
             val value = if (granted(Manifest.permission.READ_EXTERNAL_STORAGE)) GalleryAccess.FULL else GalleryAccess.NONE
             return GalleryPermissions(value, value)
@@ -108,7 +115,7 @@ internal class GallerySources(context: Context, private val isAuthorized: () -> 
             status(Manifest.permission.READ_MEDIA_VIDEO))
     }
 
-    suspend fun scopes(): List<GalleryScope> = withContext(Dispatchers.IO) {
+    override suspend fun scopes(): List<GalleryScope> = withContext(Dispatchers.IO) {
         requireAccess()
         val grants = permissions()
         val volumes = if (Build.VERSION.SDK_INT >= 29) MediaStore.getExternalVolumeNames(context).sorted()
@@ -147,7 +154,7 @@ internal class GallerySources(context: Context, private val isAuthorized: () -> 
     }
 
     /** Keyset pages bounded to at most 200 rows; no OFFSET scan or thumbnail decoding. */
-    suspend fun page(scope: GalleryScope, beforeId: Long? = null, limit: Int = 100): GalleryPage =
+    override suspend fun page(scope: GalleryScope, beforeId: Long?, limit: Int): GalleryPage =
         withContext(Dispatchers.IO) {
             require(limit in 1..200)
             requireAccess()
@@ -185,7 +192,7 @@ internal class GallerySources(context: Context, private val isAuthorized: () -> 
         }
 
     /** One streaming cursor per type/volume. Only aggregate album counts remain in memory. */
-    suspend fun albums(scope: GalleryScope): List<GalleryAlbum> = withContext(Dispatchers.IO) {
+    override suspend fun albums(scope: GalleryScope): List<GalleryAlbum> = withContext(Dispatchers.IO) {
         requireAccess()
         requireGalleryGrant(scope.kind)
         val root = scope.copy(bucket = null)

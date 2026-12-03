@@ -1,0 +1,43 @@
+<resources>
+    <string name="import_gallery">Из галереи</string>
+    <string name="import_cancel">Отмена</string>
+    <string name="import_partial_access">Доступна только часть галереи. Выбрать всё можно только среди разрешённых материалов.</string>
+    <string name="import_permissions">Изменить доступ к галерее</string>
+    <string name="import_images">Фото</string>
+    <string name="import_videos">Видео</string>
+    <string name="import_volume_type">%1$s · %2$s</string>
+    <string name="import_materials">Материалы</string>
+    <string name="import_albums">Альбомы</string>
+    <string name="import_all_type">Все</string>
+    <string name="import_read_error">Не удалось получить материалы или добавить их в очередь.</string>
+    <string name="import_retry">Повторить</string>
+    <string name="import_no_gallery">Нет доступных источников галереи.</string>
+    <string name="import_unnamed_album">Без названия</string>
+    <string name="import_album_count">%1$d</string>
+    <string name="import_no_items">Нет доступных материалов.</string>
+    <string name="import_previous">Назад</string>
+    <string name="import_next">Далее</string>
+    <string name="import_page">Страница %1$d</string>
+    <string name="import_select_page">Выбрать страницу</string>
+    <string name="import_select_album">Выбрать альбом</string>
+    <string name="import_select_all">Выбрать все</string>
+    <string name="import_scanned">Найдено: %1$d</string>
+    <string name="import_cancel_selection">Остановить выбор</string>
+    <string name="import_clear">Сбросить</string>
+    <string name="import_continue">Продолжить</string>
+    <string name="import_selected">Выбрано</string>
+    <string name="import_confirmation">Добавление материалов</string>
+    <string name="import_move">Переместить</string>
+    <string name="import_copy">Копировать</string>
+    <string name="import_move_notice">Исходники можно удалить только после проверки сохранённых копий и получения необходимых разрешений. Если удаление недоступно, оригиналы останутся.</string>
+    <string name="import_copy_notice">Исходники останутся на прежнем месте.</string>
+    <string name="import_enqueue">Добавить в очередь</string>
+    <string name="import_size_overflow">Общий размер превышает поддерживаемый диапазон.</string>
+    <string name="import_size_unknown">%1$s + неизвестный размер (%2$d)</string>
+    <plurals name="import_selected_count">
+        <item quantity="one">Выбран %d материал</item>
+        <item quantity="few">Выбрано %d материала</item>
+        <item quantity="many">Выбрано %d материалов</item>
+        <item quantity="other">Выбрано %d материалов</item>
+    </plurals>
+</resources>

@@ -1,0 +1,353 @@
+package com.domenota.arcanum
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.domenota.arcanum.database.ImportMode
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+
+/**
+ * Functional picker surface. Mount only inside the authorized catalog route.
+ * No rememberSaveable for source metadata; disposal clears selection and thumbnails.
+ * The caller owns permission dialogs, durable enqueue and lifecycle authorization.
+ */
+@Composable
+internal fun GalleryPickerScreen(
+    data: GalleryPickerData,
+    isAuthorized: () -> Boolean,
+    onRequestPermissions: () -> Unit,
+    onCancel: () -> Unit,
+    onConfirm: suspend (List<ImportSource>, ImportMode) -> Unit,
+    thumbnailLoader: GalleryThumbnailLoader? = null,
+    permissionRevision: Int = 0
+) {
+    val selection = remember(data) { GallerySelection() }
+    val coroutineScope = rememberCoroutineScope()
+    var scopes by remember(data) { mutableStateOf(emptyList<GalleryScope>()) }
+    var active by remember(data) { mutableStateOf<GalleryScope?>(null) }
+    var grants by remember(data) { mutableStateOf(GalleryPermissions(GalleryAccess.NONE, GalleryAccess.NONE)) }
+    var albums by remember(data) { mutableStateOf(emptyList<GalleryAlbum>()) }
+    var showAlbums by remember { mutableStateOf(false) }
+    var page by remember { mutableStateOf(GalleryPage(emptyList(), null)) }
+    var before by remember { mutableStateOf<Long?>(null) }
+    var history by remember { mutableStateOf<List<Long?>>(emptyList()) }
+    var reload by remember { mutableIntStateOf(0) }
+    var loading by remember { mutableStateOf(true) }
+    var bulkJob by remember { mutableStateOf<Job?>(null) }
+    var bulkCount by remember { mutableIntStateOf(0) }
+    var confirming by remember { mutableStateOf(false) }
+    var submitting by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf(false) }
+
+    DisposableEffect(selection, thumbnailLoader) {
+        onDispose { selection.clear(); thumbnailLoader?.clear() }
+    }
+    fun chooseScope(scope: GalleryScope) {
+        active = scope
+        before = null
+        history = emptyList()
+        page = GalleryPage(emptyList(), null)
+        showAlbums = false
+        reload++
+    }
+
+    LaunchedEffect(data, permissionRevision) {
+        // A permission change may revoke previously selected media. Force reselection.
+        selection.clear()
+        thumbnailLoader?.clear()
+        page = GalleryPage(emptyList(), null)
+        history = emptyList()
+        before = null
+        showAlbums = false
+        active = null
+        scopes = emptyList()
+        albums = emptyList()
+        loading = true
+        error = false
+        try {
+            if (!isAuthorized()) throw ImportAccessDenied()
+            grants = data.permissions()
+            scopes = data.scopes()
+            active = scopes.firstOrNull()
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { error = true }
+        finally { loading = false }
+    }
+
+    LaunchedEffect(data, active, before, reload, permissionRevision, showAlbums) {
+        val scope = active ?: return@LaunchedEffect
+        loading = true
+        error = false
+        page = GalleryPage(emptyList(), null)
+        albums = emptyList()
+        try {
+            if (!isAuthorized()) throw ImportAccessDenied()
+            if (showAlbums) albums = data.albums(scope.copy(bucket = null))
+            else page = data.page(scope, before)
+            if (!isAuthorized()) throw ImportAccessDenied()
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { error = true }
+        finally { loading = false }
+    }
+
+    val busy = loading || bulkJob != null || submitting
+    fun cancelOrBack() {
+        when {
+            submitting -> Unit
+            bulkJob != null -> bulkJob?.cancel()
+            confirming -> confirming = false
+            showAlbums -> showAlbums = false
+            else -> onCancel()
+        }
+    }
+    BackHandler { cancelOrBack() }
+
+    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.import_gallery), style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.weight(1f))
+            TextButton(onClick = ::cancelOrBack, enabled = !submitting) {
+                Text(stringResource(R.string.import_cancel))
+            }
+        }
+        if (grants.images == GalleryAccess.SELECTED || grants.videos == GalleryAccess.SELECTED) {
+            Text(stringResource(R.string.import_partial_access), style = MaterialTheme.typography.bodySmall)
+        }
+        if (grants.images != GalleryAccess.FULL || grants.videos != GalleryAccess.FULL) {
+            OutlinedButton(onClick = onRequestPermissions, enabled = !busy) {
+                Text(stringResource(R.string.import_permissions))
+            }
+        }
+        if (scopes.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                scopes.forEach { scope ->
+                    val type = stringResource(if (scope.kind == SourceKind.IMAGE) R.string.import_images else R.string.import_videos)
+                    FilterChip(selected = active?.copy(bucket = null) == scope, onClick = { chooseScope(scope) },
+                        enabled = !busy, label = {
+                            Text(if (scopes.map { it.volume }.distinct().size > 1)
+                                stringResource(R.string.import_volume_type, type, scope.volume) else type)
+                        })
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { showAlbums = !showAlbums }, enabled = !busy && active != null,
+                    modifier = Modifier.weight(1f)) {
+                    Text(stringResource(if (showAlbums) R.string.import_materials else R.string.import_albums))
+                }
+                OutlinedButton(onClick = { active?.let { chooseScope(it.copy(bucket = null)) } },
+                    enabled = !busy && active?.bucket != null, modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.import_all_type))
+                }
+            }
+        }
+
+        if (error) {
+            Text(stringResource(R.string.import_read_error), color = MaterialTheme.colorScheme.error)
+            TextButton(onClick = { reload++ }, enabled = !busy && active != null) {
+                Text(stringResource(R.string.import_retry))
+            }
+        }
+
+        Box(Modifier.fillMaxWidth().weight(1f)) {
+            when {
+                loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                scopes.isEmpty() -> Text(stringResource(R.string.import_no_gallery),
+                    Modifier.align(Alignment.Center))
+                showAlbums -> LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(albums, key = { it.scope.bucket.orEmpty() }) { album ->
+                        Card(onClick = { chooseScope(album.scope) }, enabled = !busy) {
+                            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(album.name ?: stringResource(R.string.import_unnamed_album),
+                                    Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(stringResource(R.string.import_album_count, album.count))
+                            }
+                        }
+                    }
+                }
+                page.items.isEmpty() -> Text(stringResource(R.string.import_no_items), Modifier.align(Alignment.Center))
+                else -> LazyVerticalGrid(columns = GridCells.Fixed(3), modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(page.items, key = { it.uri }) { source ->
+                        GalleryTile(source, selection.contains(source), !busy, thumbnailLoader) {
+                            selection.toggle(source)
+                        }
+                    }
+                }
+            }
+        }
+        if (!showAlbums && active != null) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = {
+                    before = history.last()
+                    history = history.dropLast(1)
+                }, enabled = !busy && history.isNotEmpty()) { Text(stringResource(R.string.import_previous)) }
+                Text(stringResource(R.string.import_page, history.size + 1))
+                TextButton(onClick = {
+                    val next = page.nextBeforeId
+                    if (next != null) { history = history + listOf(before); before = next }
+                }, enabled = !busy && page.nextBeforeId != null) { Text(stringResource(R.string.import_next)) }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { selection.togglePage(page.items) },
+                    enabled = !busy && page.items.isNotEmpty(), modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.import_select_page))
+                }
+                OutlinedButton(onClick = {
+                    val scope = active ?: return@OutlinedButton
+                    bulkCount = 0
+                    error = false
+                    bulkJob = coroutineScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+                        try {
+                            val all = collectGalleryScope(data, scope, isAuthorized) { bulkCount = it }
+                            selection.addAll(all)
+                        } catch (cancelled: CancellationException) { throw cancelled }
+                        catch (_: Exception) { error = true }
+                        finally { bulkJob = null }
+                    }
+                    bulkJob?.start()
+                }, enabled = !busy, modifier = Modifier.weight(1f)) {
+                    Text(stringResource(if (active?.bucket != null) R.string.import_select_album else R.string.import_select_all))
+                }
+            }
+        }
+        if (bulkJob != null) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            Text(stringResource(R.string.import_scanned, bulkCount))
+            TextButton(onClick = { bulkJob?.cancel() }) { Text(stringResource(R.string.import_cancel_selection)) }
+        }
+
+        HorizontalDivider()
+        val summary = selection.summary()
+        Text(pluralStringResource(R.plurals.import_selected_count, summary.count, summary.count))
+        Text(importSizeText(summary), style = MaterialTheme.typography.bodySmall)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = selection::clear, enabled = !busy && selection.count > 0) {
+                Text(stringResource(R.string.import_clear))
+            }
+            Button(onClick = { confirming = true }, enabled = !busy && selection.count > 0,
+                modifier = Modifier.weight(1f)) {
+                Text(stringResource(R.string.import_continue))
+            }
+        }
+    }
+
+    if (confirming) {
+        ImportConfirmationDialog(selection.summary(), busy = submitting, onDismiss = {
+            if (!submitting) confirming = false
+        }, onConfirm = { mode ->
+            if (!submitting) {
+                submitting = true
+                coroutineScope.launch {
+                    try {
+                        if (!isAuthorized()) throw ImportAccessDenied()
+                        onConfirm(selection.snapshot(), mode)
+                        selection.clear()
+                        confirming = false
+                    } catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Exception) { error = true; confirming = false }
+                    finally { submitting = false }
+                }
+            }
+        })
+    }
+}
+
+@Composable
+private fun GalleryTile(source: ImportSource, selected: Boolean, enabled: Boolean,
+                        loader: GalleryThumbnailLoader?, onClick: () -> Unit) {
+    val bitmap by produceState<android.graphics.Bitmap?>(null, source.uri, loader) {
+        value = loader?.load(source)
+    }
+    Card(Modifier.fillMaxWidth().semantics { this.selected = selected }
+        .clickable(enabled = enabled, role = Role.Checkbox, onClick = onClick)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1f).background(MaterialTheme.colorScheme.surfaceVariant)) {
+            val image = bitmap
+            if (image != null) Image(image.asImageBitmap(), contentDescription = null,
+                modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            else Icon(if (source.kind == SourceKind.IMAGE) Icons.Default.Image else Icons.Default.VideoLibrary,
+                contentDescription = null, modifier = Modifier.align(Alignment.Center).size(32.dp))
+            if (selected) Icon(Icons.Default.CheckCircle, contentDescription = stringResource(R.string.import_selected),
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(24.dp))
+        }
+        Text(source.name, Modifier.padding(6.dp), maxLines = 2, overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+/** Shared with the SAF/Share confirmation; each fresh confirmation defaults to MOVE. */
+@Composable
+internal fun ImportConfirmationDialog(summary: SourceSummary, busy: Boolean,
+                                      onDismiss: () -> Unit, onConfirm: (ImportMode) -> Unit) {
+    var mode by remember { mutableStateOf(ImportMode.MOVE) }
+    AlertDialog(onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text(stringResource(R.string.import_confirmation)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(pluralStringResource(R.plurals.material_count, summary.count, summary.count))
+                Text(importSizeText(summary))
+                ImportMode.entries.forEach { option ->
+                    Row(Modifier.fillMaxWidth().selectable(selected = mode == option,
+                        enabled = !busy, role = Role.RadioButton, onClick = { mode = option }),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = mode == option, onClick = null, enabled = !busy)
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(if (option == ImportMode.MOVE) R.string.import_move else R.string.import_copy))
+                    }
+                }
+                Text(stringResource(if (mode == ImportMode.MOVE) R.string.import_move_notice else R.string.import_copy_notice),
+                    style = MaterialTheme.typography.bodySmall)
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onConfirm(mode) }, enabled = !busy && summary.count > 0) {
+                Text(stringResource(R.string.import_enqueue))
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) {
+            Text(stringResource(R.string.import_cancel))
+        } })
+}
+
+@Composable
+private fun importSizeText(summary: SourceSummary): String {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val known = android.text.format.Formatter.formatFileSize(context, summary.knownBytes)
+    return when {
+        summary.overflow -> stringResource(R.string.import_size_overflow)
+        summary.unknownCount > 0 -> stringResource(R.string.import_size_unknown, known, summary.unknownCount)
+        else -> known
+    }
+}
