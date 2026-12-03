@@ -33,14 +33,24 @@ class PrivateFileStore(
 ) {
     private val context = context.applicationContext
     private val filesDirectory = this.context.filesDir.canonicalFile
+    private var directoryReady = false
 
-    private fun directory(): File {
+    private fun directory(): File = synchronized(publicationLock) {
         val root = File(filesDirectory, "private-media")
         require(root.canonicalFile == root.absoluteFile && root.canonicalFile.parentFile == filesDirectory) {
             "Invalid private directory"
         }
-        if (!root.isDirectory && !root.mkdirs()) throw IOException("Cannot create private media directory")
-        return root.canonicalFile
+        val created = !root.isDirectory
+        if (created && !root.mkdirs()) throw IOException("Cannot create private media directory")
+        if (created || !directoryReady) {
+            // A synced file/child directory does not persist its own name in
+            // the parent. Include the platform-created files/ entry too.
+            val appData = filesDirectory.parentFile ?: throw IOException("Missing app data directory")
+            syncDirectory(appData)
+            syncDirectory(filesDirectory)
+            directoryReady = true
+        }
+        root.canonicalFile
     }
 
     suspend fun importUri(

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
+import org.junit.Assume.assumeFalse
 import org.junit.Test
 import org.junit.Before
 import org.junit.runner.RunWith
@@ -11,6 +12,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.SQLiteMode
 import org.robolectric.shadows.ShadowSQLiteConnection
+import java.nio.file.Files
+import java.nio.file.attribute.PosixFilePermission
 
 /** Checks actual on-disk production configuration, not a power-loss simulation. */
 @RunWith(RobolectricTestRunner::class)
@@ -53,6 +56,31 @@ class CatalogDurabilityTest {
             db = CatalogDatabase.open(context)
             assertEquals(42L, db.mediaDao().find("saved")!!.sizeBytes)
         } finally { db.close() }
+    }
+
+    @Test fun ownedDatabaseDirectoryEntryMustBeDurableBeforeCatalogOpens() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.deleteDatabase("arcanum-catalog.db")
+        var db = CatalogDatabase.open(context)
+        db.mediaDao().insert(MediaEntity("keep", "IMAGE", "keep.bin", "Фото", "image.jpg", "image/jpeg", 7L, 1L))
+        db.close()
+        val parent = context.dataDir.canonicalFile
+        val permissions = Files.getPosixFilePermissions(parent.toPath())
+        try {
+            Files.setPosixFilePermissions(parent.toPath(), permissions - setOf(
+                PosixFilePermission.OWNER_READ, PosixFilePermission.GROUP_READ,
+                PosixFilePermission.OTHERS_READ))
+            assumeFalse("Root/privileged test user cannot exercise this fault", parent.canRead())
+            db = CatalogDatabase.open(context)
+            val failure = runCatching { db.openHelper.writableDatabase }.exceptionOrNull()
+            assertNotNull("Do not claim durable catalog when its owned parent cannot be synced", failure)
+        } finally {
+            Files.setPosixFilePermissions(parent.toPath(), permissions)
+            db.close()
+        }
+        db = CatalogDatabase.open(context)
+        try { assertEquals(7L, db.mediaDao().find("keep")!!.sizeBytes) }
+        finally { db.close() }
     }
 
     @Test fun reopeningKeepsCommittedCatalogAndQueueCheckpoint() = runBlocking {

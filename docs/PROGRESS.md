@@ -1,3 +1,17 @@
+# Контрольная точка: durable parents и быстрый HOME
+
+**Общая локальная проверка этой группы:**214/214 по XML,0 failures/errors/skipped; testDebugUnitTest + core:model:test + lintDebug + assembleDebug + assembleRelease BUILD SUCCESSFUL3m43s (482 задачи,84 выполнены/398 up-to-date). Lint0 ошибок,22 предупреждения (app12/database7/security1/storage2), без baseline/suppression. Фактический unsigned release проверен: нет INTERNET, backup запрещён, правильный ID, подписи нет. Python16/16 и syntax warnings-as-errors успешны.
+
+Локальный debug APK19,362,161B SHA256 c510294c98ebd31c986c1c706f479839407d31465cceb3536a72f4351aa105f5; unsigned release13,476,512B SHA256 063d0d0d36aa4d56cdd805699de3f911ca85eaae656a98ff007eb556e1f9efa6. Debug подписан временным стандартным тестовым сертификатом, release без подписи для будущей локальной подписи. Не использовать сменяемый debug сертификат для постоянной медиатеки. Никакие ключи/пароли с Диска не читались.
+
+- Full29 на a9eada1: https://github.com/DomEnota-hub/VD/actions/runs/47222365498 завершился failure. Build/tests/lint/APK/privacy прошли; установленный API35 APK прошёл onboarding, Settings, PIN, rotation, wrong/correct PIN и manual lock. HOME/быстрый возврат оставил каталог открытым. System log: pause23:12:44.359 → resume23:12:44.904 без onStop. Screen-off/cold/throttle после этой точки не исполнялись.
+- Исправление Activity: onUserLeaveHint применяет тот же идемпотентный уход/таймер и privacy, что onStop. Обычный onPause без user hint не блокирует собственный диалог. MainActivityGateTest: новая регрессия RED→GREEN, всего5/5; поворот и пауза без ухода сохранены. Это host/Robolectric доказательство, следующий Full должен подтвердить установленный APK.
+- PrivateFileStore синхронизирует owned app-data/files parents при первом использовании (включая уже существующий root). Неудача не запоминается как успешная; повтор вновь синхронизирует. Room onOpen после EXTRA проверяет и синхронизирует databases/ и его app-data parent. Схема2 и миграция не менялись. Восемь новых fault-case API26/35 сначала RED, затем GREEN: реальные chmod faults с сохранением исходника/записи и повтором, без skipped. Это не имитация power-cut телефона.
+- Native Full теперь начинает с настоящего PIN6 onboarding и отказа реальных OS permissions; проверяет отсутствие ложной блокировки собственного диалога. Visual остаётся отдельным NONE-сценарием. Селектор принимает только известные системные permissioncontroller package/resource;16 Python tests и compile с warnings-as-errors проходят. Новые OS сценарии ещё не проведены.
+- Импортные entry points, worker и внешнее удаление ещё не включены. MOVE сохраняет источник. Native sensor/system fallback, >4GiB, provider interruptions, нагрузка, аппаратное обновление и визуальная приёмка открыты.
+
+---
+
 # Актуальная проверка общего сеанса
 
 ## Общий app-session перед внешним импортом (послеf9317b0)

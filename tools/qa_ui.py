@@ -32,3 +32,14 @@ def password_field(tree, package, label):
                   and any(_label(child, label) for child in node.iter('node'))]
     # Never type a PIN into a normal field or into an ambiguous target.
     return candidates[0] if len(candidates) == 1 else None
+
+
+def permission_deny_button(tree):
+    """Only known system permission controllers, never a same-label app button."""
+    for package in ('com.android.permissioncontroller', 'com.google.android.permissioncontroller'):
+        for node in _visible_nodes(tree, package):
+            resource = node.get('resource-id', '')
+            if resource in (package + ':id/permission_deny_button',
+                            package + ':id/permission_deny_and_dont_ask_again_button'):
+                return node
+    return None

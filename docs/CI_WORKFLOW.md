@@ -1,3 +1,9 @@
+# Уточнение Full native QA после29
+
+Full29 действительно установил APK: launcher/Room0/drawer/About/PIN settings/rotation/manual/wrong/correct PIN прошли; затем HOME вернулся без onStop и каталог остался открыт. Run failure, последующие security cases не выполнены. Новый checkpoint исправляет userLeaveHint и усиливает Full: PIN6 через первоначальную настройку → реальный отказ OS permissions без ложной блокировки → остальные security cases. Visual остаётся отдельным NONE-путём, не визуальной приёмкой Full. Python helpers16/16; фактический новый Full ещё ожидается.
+
+---
+
 # CI v2 — Arcanum
 Утверждено владельцем 03.12.2026. Применяется после проверки новой конфигурации.
 

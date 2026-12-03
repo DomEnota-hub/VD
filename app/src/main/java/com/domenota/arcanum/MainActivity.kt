@@ -146,17 +146,28 @@ class MainActivity : FragmentActivity() {
         if (security.requestBiometric(automatic = true)) showPrompt()
     }
 
-    override fun onStop() {
-        // Rotation preserves a process-local session. Ordinary backgrounding locks immediately.
-        // onPause is intentionally not used: permission/biometric dialogs may pause the Activity.
-        if (!isChangingConfigurations) {
-            if (security.options.hideRecents || security.options.blockScreenshots) {
-                window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            }
-            if (security.leaveForeground()) prompt.cancelAuthentication()
-            applyPrivacy(security.options, false,
-                entryScreen(security.access.value, security.setup.value) == EntryScreen.CATALOG)
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        // HOME can be followed by resume before Android delivers onStop.
+        // This callback denotes a user-chosen departure, unlike ordinary
+        // pauses caused by our own permission or biometric dialogs.
+        leaveForeground()
+    }
+
+    private fun leaveForeground() {
+        if (!::security.isInitialized) return
+        if (security.options.hideRecents || security.options.blockScreenshots) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
+        if (security.leaveForeground() && ::prompt.isInitialized) prompt.cancelAuthentication()
+        applyPrivacy(security.options, false,
+            entryScreen(security.access.value, security.setup.value) == EntryScreen.CATALOG)
+    }
+
+    override fun onStop() {
+        // Rotation retains the VM. A prior user-leave hint keeps the original
+        // deadline: leaveForeground is idempotent until the next resume.
+        if (!isChangingConfigurations) leaveForeground()
         super.onStop()
     }
 

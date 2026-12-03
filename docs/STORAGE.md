@@ -1,3 +1,13 @@
+# Долговечность собственных каталогов
+
+PrivateFileStore до публикации синхронизирует app-data и files/ при первом использовании; затем прежний порядок fd.sync → повторное чтение/SHA → rename → fsync private root. Ошибку parent sync нельзя считать готовой копией, повтор не пропускает проверку. Room onOpen дополнительно синхронизирует databases/ и его app-data parent после проверенной synchronous=EXTRA политики. Нет destructive migration/удаления источника.
+
+Новые6 storage и2 database теста API26/35 используют настоящие POSIX permission faults, сначала падают без исправления, проходят с ним. Storage36 и database29 проходят вместе; chmod возвращается в finally, источник/сохранённая строка проверяются после восстановления. Это host filesystem/native SQLite, не аппаратный power-cut.
+
+[Linux fsync: directory entry needs directory synchronization](https://man7.org/linux/man-pages/man2/fsync.2.html). Устройства/ФС Android требуют отдельной проверки Full/provider/обновления.
+
+---
+
 # Файловый компонент — контрольная точка 3a
 
 Источник: ML PrivateFileStore/PrivateFileStoreTest, commit7f72377bd6c7be8d2264d8825a19350246047de5. ML не изменён.

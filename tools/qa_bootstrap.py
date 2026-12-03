@@ -8,7 +8,7 @@ import struct
 import sys
 import time
 import xml.etree.ElementTree as ET
-from qa_ui import find_label, password_field
+from qa_ui import find_label, password_field, permission_deny_button
 
 repo = Path(__file__).resolve().parents[1]
 sdk = Path(sys.argv[1]).resolve()
@@ -231,19 +231,28 @@ def wait_rotation(expected, name):
     raise AssertionError("Requested rotation did not occur")
 
 
+def deny_setup_permissions(package):
+    denied = 0
+    for attempt in range(20):
+        tree = dump(f"permissions-denial-{attempt:02d}.xml")
+        if find_label(tree, package, "Arcanum заблокирован") is not None:
+            raise AssertionError("Own permission dialog falsely locked the authorized setup")
+        button = permission_deny_button(tree)
+        if button is not None:
+            tap(button)
+            denied += 1
+        elif denied and find_label(tree, package, "Предоставить разрешения") is not None:
+            # The app button is enabled only after the complete permission
+            # launcher result; do not confuse a gap between two OS dialogs.
+            return denied
+        time.sleep(1)
+    raise AssertionError("Actual OS permission denial/result was not observed")
+
+
 def native_pin_flow(package):
-    # Runs only after explicit NONE onboarding on this fresh test installation.
-    # No preferences injection, clearing data, signing secrets or biometric simulation.
+    # PIN6 was configured through the actual fresh onboarding above.
+    # No preferences injection, clearing data or biometric simulation.
     pin = "246810"  # public synthetic fixture, never a user's PIN
-    navigate_visual(package, "Настройки")
-    tap_wizard_label(package, "Изменить способ доступа", "pin-change-start")
-    tap_wizard_label(package, "PIN-код", "pin-select")
-    fill_pin(package, "Новый PIN-код", pin, "pin-new")
-    fill_pin(package, "Подтвердите PIN-код", pin, "pin-confirm")
-    tap_wizard_label(package, "Сохранить способ доступа", "pin-save")
-    wait_label_absent(package, "Новый способ доступа", "pin-config-dialog-closed")
-    wait_label(package, "Текущий способ доступа", "pin-configured")
-    wait_label(package, "PIN-код", "pin-configured-mode")
     navigate_visual(package, "Все материалы")
     wait_label(package, "0 материалов", "pin-library")
     # Rotation must not lock an authorized foreground session.
@@ -361,11 +370,20 @@ with (out / "emulator.log").open("w") as log:
                      package + "/com.domenota.arcanum.MainActivity", timeout=120)
         (out / "launch.txt").write_text(launch)
         assert "Error" not in launch, launch
-        # Fresh CI emulator: explicitly choose NONE, then finish without optional permissions.
-        # Do not silently downgrade an already protected installation.
+        # Fresh disposable CI install. Visual keeps explicit NONE. Full tests
+        # protected onboarding and real OS permission refusal without clearing data.
         tap_wizard_label(package, "Продолжить", "welcome")
-        tap_wizard_label(package, "Без защиты", "protection")
+        if visual:
+            tap_wizard_label(package, "Без защиты", "protection")
+        else:
+            tap_wizard_label(package, "PIN-код", "protection")
+            fill_pin(package, "Новый PIN-код", "246810", "setup-pin-new")
+            fill_pin(package, "Подтвердите PIN-код", "246810", "setup-pin-confirm")
         tap_wizard_label(package, "Сохранить способ доступа", "save-protection")
+        denied_permissions = 0
+        if not visual:
+            tap_wizard_label(package, "Предоставить разрешения", "request-permissions")
+            denied_permissions = deny_setup_permissions(package)
         tap_wizard_label(package, "Завершить настройку", "permissions")
         deadline = time.monotonic() + 120
         while time.monotonic() < deadline:
@@ -376,6 +394,10 @@ with (out / "emulator.log").open("w") as log:
             time.sleep(2)
         else:
             raise AssertionError("Actual launcher UI did not show the empty Room catalog")
+        if not visual:
+            (out / "permissions-result.txt").write_text(
+                f"PASS: PIN6 onboarding; {denied_permissions} actual OS permission dialogs denied; "
+                "own dialog did not force reauthentication; setup completed to real empty Room catalog.\n")
         if visual:
             # Authorization has completed through the real wizard. Use only the
             # ordinary visible preference; no adb run-as, preference edits or bypass.
@@ -445,8 +467,10 @@ with (out / "emulator.log").open("w") as log:
         (out / "crash.log").write_text(crash)
         assert "Process: " + package not in crash, crash
         (out / "result.txt").write_text(
-            ("PASS: API35 existing CI emulator; " if existing else "PASS: API35 software emulator; ") + "debug install; real resolved launcher; airplane mode; "
-            "explicit NONE onboarding; optional permissions skipped; empty Room catalog 0 материалов; menu and About show actual version; no app crash.\n"
+            ("PASS: API35 existing CI emulator; " if existing else "PASS: API35 software emulator; ") + "debug install; real resolved launcher; airplane mode; " +
+            ("explicit NONE onboarding, optional permissions skipped; " if visual else
+             "PIN6 onboarding, actual OS permissions denied; ") +
+            "empty Room catalog 0 материалов; menu and About show actual version; no app crash.\n"
             "Not a physical-device test. No import/viewer/performance/update scenario tested.\n"
         )
         print("PASS: real launcher, empty catalog, menu, About, airplane mode; no app crash", flush=True)

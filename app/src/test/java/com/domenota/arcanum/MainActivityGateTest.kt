@@ -8,6 +8,7 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
 import com.domenota.arcanum.database.MediaEntity
 import com.domenota.arcanum.security.AccessManager
 import com.domenota.arcanum.security.ProtectionMode
@@ -95,6 +96,28 @@ class MainActivityGateTest {
         launch()
         compose.onNodeWithText("1 материал").assertDoesNotExist()
         compose.onNodeWithTag(SecurityTags.PIN).assertExists()
+    }
+
+    @Test fun userLeaveHintThenQuickResumeLocksEvenWithoutStop() {
+        launch()
+        unlock()
+        scenario!!.onActivity {
+            InstrumentationRegistry.getInstrumentation().callActivityOnUserLeaving(it)
+        }
+        // Actual CI29 HOME/return had pause/resume with no onStop.
+        scenario!!.moveToState(Lifecycle.State.STARTED)
+        scenario!!.moveToState(Lifecycle.State.RESUMED)
+        compose.onNodeWithText("1 материал").assertDoesNotExist()
+        compose.onNodeWithTag(SecurityTags.PIN).assertExists()
+    }
+
+    @Test fun pauseWithoutUserLeaveHintDoesNotFalselyLockOwnedDialogReturn() {
+        launch()
+        unlock()
+        scenario!!.moveToState(Lifecycle.State.STARTED)
+        scenario!!.moveToState(Lifecycle.State.RESUMED)
+        compose.onNodeWithText("1 материал").assertExists()
+        compose.onNodeWithTag(SecurityTags.PIN).assertDoesNotExist()
     }
 
     @Test fun configurationRecreationKeepsAuthorizedSession() {

@@ -5,6 +5,8 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
+import java.nio.channels.FileChannel
+import java.nio.file.StandardOpenOption
 
 @Database(entities = [MediaEntity::class, CategoryEntity::class, TagEntity::class, MediaTagEntity::class,
     ImportBatchEntity::class, ImportItemEntity::class],
@@ -15,8 +17,11 @@ abstract class CatalogDatabase : RoomDatabase() {
     abstract fun importDao(): ImportDao
 
     companion object {
-        fun open(context: Context): CatalogDatabase =
-            Room.databaseBuilder(context.applicationContext, CatalogDatabase::class.java, "arcanum-catalog.db")
+        private const val DATABASE_NAME = "arcanum-catalog.db"
+
+        fun open(context: Context): CatalogDatabase {
+            val app = context.applicationContext
+            return Room.databaseBuilder(app, CatalogDatabase::class.java, DATABASE_NAME)
                 .addMigrations(MIGRATION_1_2)
                 // One connection makes synchronous policy apply to every reader/writer.
                 // EXTRA also syncs rollback-journal directory changes on supported storage.
@@ -37,8 +42,16 @@ abstract class CatalogDatabase : RoomDatabase() {
                             journal in setOf("delete", "truncate", "persist")) {
                             "Durable catalog configuration unavailable: synchronous=$sync, journal=$journal, wal=${db.isWriteAheadLoggingEnabled}"
                         }
+                        // SQLite synchronizes database/journal contents. Also
+                        // persist the owned databases/ directory entry itself.
+                        val databaseDirectory = requireNotNull(app.getDatabasePath(DATABASE_NAME).parentFile).canonicalFile
+                        val appData = requireNotNull(databaseDirectory.parentFile)
+                        for (directory in listOf(databaseDirectory, appData)) {
+                            FileChannel.open(directory.toPath(), StandardOpenOption.READ).use { it.force(true) }
+                        }
                     }
                 })
                 .build() // Never add fallbackToDestructiveMigration: user data must survive upgrades.
+        }
     }
 }

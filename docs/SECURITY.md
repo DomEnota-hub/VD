@@ -1,3 +1,11 @@
+# Быстрый HOME: подтверждённый lifecycle gap
+
+Full29 (a9eada1, run47222365498) действительно установил/запустил APK и обнаружил открытый каталог после HOME/быстрого возврата: Android pause/resume без onStop. Это дефект gate приложения, не доказанная ошибка Quickstep. Исправлен onUserLeaveHint с общей идемпотентной обработкой ухода, privacy и существующего таймера; onStop остаётся страховкой и сохраняет rotation guard. Обычный onPause сам по себе не закрывает собственные системные диалоги.
+
+MainActivityGateTest5/5: новая userLeaveHint/no-stop регрессия RED→GREEN, no-hint pause остаётся разрешённой, rotation сохраняет VM, прежние PIN/фон/cold Activity проходят. Настоящий OS permission denial при PIN onboarding добавлен в Full script, но ещё требует API35 результата. В Full29 screen-off/cold/throttle после HOME failure не исполнялись. Физический сенсор/credential fallback/recents OEM не проверены.
+
+---
+
 # Дополнение: единый process-local сеанс
 
 ## Общий app-session перед внешним импортом (послеf9317b0)

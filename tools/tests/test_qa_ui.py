@@ -3,7 +3,7 @@ from pathlib import Path
 import unittest
 import xml.etree.ElementTree as ET
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from qa_ui import find_label, password_field
+from qa_ui import find_label, password_field, permission_deny_button
 
 PKG = 'com.domenota.arcanum.debug'
 def tree(body):
@@ -35,5 +35,19 @@ class UiSelectionTest(unittest.TestCase):
     def test_ambiguous_password_fields_are_rejected(self):
         xml = node('Введите PIN-код', extra='class="android.widget.EditText" password="true"')
         self.assertIsNone(password_field(tree(xml+xml), PKG, 'Введите PIN-код'))
+
+class PermissionButtonTest(unittest.TestCase):
+    def test_known_system_deny_button_is_selected(self):
+        p = 'com.android.permissioncontroller'
+        t = tree(node("Don't allow", package=p, extra='resource-id="'+p+':id/permission_deny_button"'))
+        self.assertIsNotNone(permission_deny_button(t))
+    def test_same_resource_suffix_in_app_is_not_a_system_dialog(self):
+        t = tree(node("Don't allow", extra='resource-id="'+PKG+':id/permission_deny_button"'))
+        self.assertIsNone(permission_deny_button(t))
+    def test_disabled_system_button_is_not_selected(self):
+        p = 'com.android.permissioncontroller'
+        t = tree('<node enabled="false">'+node("Don't allow", package=p,
+            extra='resource-id="'+p+':id/permission_deny_button"')+'</node>')
+        self.assertIsNone(permission_deny_button(t))
 
 if __name__ == '__main__': unittest.main()

@@ -6,9 +6,9 @@
 |---|---|---|---|---|
 | 01 | галерея/SAF/share, массовый выбор | 3,4 | CI23: source/picker/Inbox tests; реальные entry points, providers и regrant ещё не подключены | Частично: адаптеры/Compose picker и подтверждение, без установленного ingress |
 | 02 | move default, copy, отказ удаления | 3 | Диалог MOVE default/COPY, MOVE заканчивается SOURCE_RETAINED; docs/SOURCE_REMOVAL.md | Частично: безопасное сохранение исходника; delete не активирован, Full/provider QA предстоит |
-| 03 | bytes, поток, восстановление очереди | 3 | Storage22 + import76 в CI23; новые durability6 API26/35 локально; реальные interruption/provider/>4GiB предстоят | Частично: store, Room v2/миграция, coordinator/recovery; worker/progress и подключение UI предстоят |
+| 03 | bytes, поток, восстановление очереди | 3 | Storage22 + import76 в CI23; durability8 database +6 storage parent faults API26/35 локально; реальные interruption/provider/>4GiB предстоят | Частично: store, Room v2/миграция, coordinator/recovery; worker/progress и подключение UI предстоят |
 | 04 | сетка/лента/PDF, сохранение контекста | 4,7,8 | query/state / pinch, rotation | Не реализовано |
-| 05 | боковое меню A04 | 2,10 | Собираемая навигация; native QA последней защиты не подтверждён | Частично: drawer/маршруты/Settings/About; многие разделы пока пустые |
+| 05 | боковое меню A04 | 2,10 | Full29 реальный launcher/drawer/About пройдены; HOME gate failure исправлен локально, ожидает Full | Частично: drawer/маршруты/Settings/About; многие разделы пока пустые |
 | 06 | поиск по всем полям, filters/sort | 4 | AND/OR/NOT, е/ё / 50000 записей | Не реализовано |
 | 07 | info/edit/bulk/series | 5 | transactions / формы и отмена | Не реализовано |
 | 08 | категории/коллекции/сериалы | 5,6 | graph/links/order / переходы | Не реализовано |
