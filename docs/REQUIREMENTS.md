@@ -6,7 +6,7 @@
 |---|---|---|---|---|
 | 01 | галерея/SAF/share, массовый выбор | 3,4 | URI grants, выбор / launcher и share | Не реализовано |
 | 02 | move default, copy, отказ удаления | 3 | delete ordering / MediaStore confirmation | Не реализовано |
-| 03 | bytes, поток, восстановление очереди | 3 | hash/crash/Long / reboot, >4 GiB | Не реализовано |
+| 03 | bytes, поток, восстановление очереди | 3 | store:22 Robolectric tests API26/35; queue/reboot/>4GiB ещё не проверены | Частично: файловый компонент, без UI/очереди |
 | 04 | сетка/лента/PDF, сохранение контекста | 4,7,8 | query/state / pinch, rotation | Не реализовано |
 | 05 | боковое меню A04 | 2,10 | navigation / реальные gestures | Не реализовано |
 | 06 | поиск по всем полям, filters/sort | 4 | AND/OR/NOT, е/ё / 50000 записей | Не реализовано |

@@ -1,0 +1,229 @@
+package com.domenota.arcanum.storage
+
+import android.content.Context
+import android.net.Uri
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.io.InputStream
+import java.nio.channels.FileChannel
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.StandardOpenOption
+import java.security.MessageDigest
+import kotlin.coroutines.CoroutineContext
+
+data class VerifiedFile(val uri: String, val sizeBytes: Long, val sha256: String)
+
+class InsufficientStorageException(val availableBytes: Long, val requiredBytes: Long) :
+    IOException("Недостаточно свободного места")
+
+/**
+ * Adapted from ML PrivateFileStore at 7f72377bd6c7be8d2264d8825a19350246047de5.
+ * Stores original bytes only. Imports never remove sources; explicit remove accepts owned targets only.
+ * The transfer coordinator must durably commit the returned fingerprint before any cleanup.
+ */
+class PrivateFileStore(
+    context: Context,
+    private val freeBytes: () -> Long = { context.filesDir.usableSpace }
+) {
+    private val context = context.applicationContext
+    private val filesDirectory = this.context.filesDir.canonicalFile
+
+    private fun directory(): File {
+        val root = File(filesDirectory, "private-media")
+        require(root.canonicalFile == root.absoluteFile && root.canonicalFile.parentFile == filesDirectory) {
+            "Invalid private directory"
+        }
+        if (!root.isDirectory && !root.mkdirs()) throw IOException("Cannot create private media directory")
+        return root.canonicalFile
+    }
+
+    suspend fun importUri(
+        id: String,
+        sourceUri: String,
+        expectedSize: Long? = null,
+        onProgress: suspend (Long) -> Unit = {}
+    ): VerifiedFile = withContext(Dispatchers.IO) {
+        val uri = Uri.parse(sourceUri)
+        importStream(id, expectedSize, onProgress) {
+            when (uri.scheme) {
+                "file" -> localFile(uri).inputStream()
+                "content" -> context.contentResolver.openInputStream(uri) ?: throw IOException("Cannot open source")
+                else -> throw IllegalArgumentException("Source must be a file or content URI")
+            }
+        }
+    }
+
+    suspend fun importFile(id: String, source: File): VerifiedFile = withContext(Dispatchers.IO) {
+        require(source.isFile) { "Source must be a regular file" }
+        importStream(id, source.length(), {}) { source.inputStream() }
+    }
+
+    private suspend fun importStream(
+        id: String,
+        expectedSize: Long?,
+        onProgress: suspend (Long) -> Unit,
+        open: () -> InputStream
+    ): VerifiedFile {
+        require(BASENAME.matches(id)) { "Invalid private media ID" }
+        require(expectedSize == null || expectedSize >= 0L) { "Invalid expected size" }
+        val name = if ('.' in id) id else "$id.bin"
+        val root = directory()
+        val target = File(root, name)
+        val uri = Uri.fromFile(target).toString()
+        require(file(uri) == target) { "Invalid private target" }
+        val coroutineContext = currentCoroutineContext()
+
+        // A retry verifies the existing bytes without allocating another full physical copy.
+        if (Files.exists(target.toPath(), NOFOLLOW_LINKS)) {
+            if (!target.isFile) throw IOException("Private media ID is not a regular file")
+            val sourceHash = open().use { fingerprint(it, coroutineContext) }
+            if (expectedSize != null && sourceHash.size != expectedSize) throw IOException("Source size changed")
+            require(file(uri) == target)
+            val savedHash = target.inputStream().use { fingerprint(it, coroutineContext) }
+            if (savedHash.size != sourceHash.size || !MessageDigest.isEqual(savedHash.hash, sourceHash.hash)) {
+                throw IOException("Private media ID already contains different bytes")
+            }
+            coroutineContext.ensureActive()
+            syncDirectory(root)
+            onProgress(savedHash.size)
+            return VerifiedFile(uri, savedHash.size, hex(savedHash.hash))
+        }
+
+        requireSpace(expectedSize ?: 0L)
+        val temporary = File.createTempFile(".import-", ".tmp", root)
+        try {
+            val digest = MessageDigest.getInstance("SHA-256")
+            var length = 0L
+            var reported = 0L
+            var checkedAt = 0L
+            open().use { input ->
+                FileOutputStream(temporary).use { output ->
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    while (true) {
+                        coroutineContext.ensureActive()
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        if (count == 0) continue
+                        if (length - checkedAt >= PROGRESS_STEP) {
+                            requireSpace(count.toLong())
+                            checkedAt = length
+                        }
+                        output.write(buffer, 0, count)
+                        digest.update(buffer, 0, count)
+                        length = Math.addExact(length, count.toLong())
+                        if (length - reported >= PROGRESS_STEP) {
+                            onProgress(length)
+                            reported = length
+                        }
+                    }
+                    if (reported != length || length == 0L) onProgress(length)
+                    output.flush()
+                    output.fd.sync()
+                }
+            }
+            val expectedHash = digest.digest()
+            if (expectedSize != null && expectedSize != length) throw IOException("Source size changed")
+            val actual = temporary.inputStream().use { fingerprint(it, coroutineContext) }
+            if (temporary.length() != length || actual.size != length ||
+                !MessageDigest.isEqual(actual.hash, expectedHash)) {
+                throw IOException("Private media verification failed")
+            }
+            coroutineContext.ensureActive()
+            synchronized(publicationLock) {
+                require(file(uri) == target) { "Invalid private target" }
+                if (Files.exists(target.toPath(), NOFOLLOW_LINKS)) {
+                    if (!target.isFile) throw IOException("Private target conflict")
+                    val current = target.inputStream().use { fingerprint(it, coroutineContext) }
+                    if (current.size != length || !MessageDigest.isEqual(current.hash, expectedHash)) {
+                        throw IOException("Private media ID already contains different bytes")
+                    }
+                } else if (!temporary.renameTo(target)) {
+                    throw IOException("Cannot publish private media")
+                }
+                // File contents and the directory entry must reach storage before catalog/source cleanup.
+                syncDirectory(root)
+            }
+            return VerifiedFile(uri, length, hex(expectedHash))
+        } finally {
+            temporary.delete()
+        }
+    }
+
+    private fun requireSpace(incomingBytes: Long) {
+        val available = freeBytes().coerceAtLeast(0L)
+        val required = if (incomingBytes > Long.MAX_VALUE - RESERVE_BYTES) Long.MAX_VALUE
+                       else incomingBytes + RESERVE_BYTES
+        if (available < required) throw InsufficientStorageException(available, required)
+    }
+
+    fun owns(uri: String): Boolean = try { file(uri); true } catch (_: Exception) { false }
+
+    /** Includes missing targets for idempotent crash recovery; rejects traversal and links. */
+    fun file(uri: String): File {
+        val candidate = localFile(Uri.parse(uri))
+        require(candidate.path.split('/').none { it == "." || it == ".." }) { "Traversal is forbidden" }
+        val root = directory()
+        require(BASENAME.matches(candidate.name) && candidate.parentFile?.canonicalFile == root) {
+            "URI is outside private media"
+        }
+        val canonical = candidate.canonicalFile
+        require(canonical.parentFile == root && canonical == candidate.absoluteFile) {
+            "URI is not a canonical private media file"
+        }
+        return canonical
+    }
+
+    suspend fun remove(uri: String): Boolean = withContext(Dispatchers.IO) {
+        val target = file(uri)
+        if (Files.notExists(target.toPath(), NOFOLLOW_LINKS)) true
+        else if (target.isFile && target.delete()) {
+            syncDirectory(directory())
+            true
+        } else false
+    }
+
+    private fun localFile(uri: Uri): File {
+        require(uri.scheme == "file" && uri.authority.isNullOrEmpty() && uri.query == null && uri.fragment == null) {
+            "Expected a local file URI"
+        }
+        val path = requireNotNull(uri.path) { "Missing file path" }
+        require(path.startsWith('/')) { "Expected an absolute file path" }
+        return File(path)
+    }
+
+    private data class Fingerprint(val size: Long, val hash: ByteArray)
+
+    private fun fingerprint(input: InputStream, coroutineContext: CoroutineContext): Fingerprint {
+        val digest = MessageDigest.getInstance("SHA-256")
+        var size = 0L
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        while (true) {
+            coroutineContext.ensureActive()
+            val count = input.read(buffer)
+            if (count < 0) break
+            if (count == 0) continue
+            digest.update(buffer, 0, count)
+            size = Math.addExact(size, count.toLong())
+        }
+        return Fingerprint(size, digest.digest())
+    }
+
+    private fun syncDirectory(root: File) {
+        FileChannel.open(root.toPath(), StandardOpenOption.READ).use { it.force(true) }
+    }
+
+    private fun hex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
+    private companion object {
+        val BASENAME = Regex("[A-Za-z0-9_-]{1,100}(\\.[A-Za-z0-9]{1,10})?")
+        const val RESERVE_BYTES = 32L * 1024 * 1024
+        const val PROGRESS_STEP = 1024L * 1024
+        val publicationLock = Any()
+    }
+}

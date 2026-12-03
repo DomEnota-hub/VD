@@ -5,3 +5,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "Arcanum"
 include(":app", ":core:model", ":core:database", ":core:designsystem")
+include(":core:storage")

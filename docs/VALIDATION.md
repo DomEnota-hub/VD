@@ -25,3 +25,8 @@ Kapt предупреждает о fallback language1.9 и неиспользо�
 
 ## CI запуск1
 https://github.com/DomEnota-hub/VD/actions/runs/47162263631 — failure на установке SDK: sdkmanager отсутствует на runner26.04; build/tests не выполнялись. Артефакт этого запуска содержит только схему, не APK. Workflow исправлен на явную установку SDK и закреплённый ubuntu24.04; результат следующего запуска проверить отдельно.
+
+## CI запуск2 и компонент3a
+CI2 прошёл: https://github.com/DomEnota-hub/VD/actions/runs/47162893648, BUILD SUCCESSFUL9m35s и release privacy/signature PASS. APK/отчёты: https://github.com/DomEnota-hub/VD/actions/runs/47162893648/artifacts/15755163269 (ZIP28.8MB, debug test + unsigned release).
+Новый storage-компонент добавляет22 теста: локально31/31, полный test/lint/оба assemble прошли51s. Подробности docs/STORAGE.md; это не интегрированный импорт.
+Локальный API35 software emulator: timeout600s до boot, launcher/menu не проверены, установка APK не выполнялась. Нужен CI KVM/реальное устройство.
