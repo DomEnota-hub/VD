@@ -1,0 +1,109 @@
+package com.domenota.arcanum
+
+import android.content.Context
+import android.content.Intent
+import android.view.WindowManager
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.lifecycle.Lifecycle
+import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
+import com.domenota.arcanum.database.MediaEntity
+import com.domenota.arcanum.security.AccessManager
+import com.domenota.arcanum.security.ProtectionMode
+import com.domenota.arcanum.security.SetupStore
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.SQLiteMode
+import org.robolectric.shadows.ShadowSQLiteConnection
+import java.io.File
+
+/** Real Activity, kernel, setup store and Room; not an OS biometric/provider test. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "ru-w411dp-h731dp")
+@SQLiteMode(SQLiteMode.Mode.NATIVE)
+class MainActivityGateTest {
+    @get:Rule val compose = createEmptyComposeRule()
+    private lateinit var app: ArcanumApplication
+    private var scenario: ActivityScenario<MainActivity>? = null
+
+    @Before fun preparePrivateCatalog() = runBlocking {
+        ShadowSQLiteConnection.setDefaultJournalMode("TRUNCATE")
+        app = ApplicationProvider.getApplicationContext()
+        for (name in listOf("arcanum_access", "arcanum_setup", "arcanum_security_options")) {
+            app.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
+        }
+        File(app.filesDir, "arcanum-access.configured").delete()
+        val access = AccessManager(app)
+        access.configure(ProtectionMode.PIN, access.initialConfigurationPermit(), "246810", "246810")
+        SetupStore(app).finishPermissions(access.state.value)
+        app.catalog.mediaDao().insert(MediaEntity("gate-fixture", "IMAGE", "gate-fixture.bin",
+            "Синтетическая запись", "fixture.jpg", "image/jpeg", 1L, 100L))
+    }
+
+    @After fun close() {
+        scenario?.close()
+        if (::app.isInitialized) app.catalog.close()
+    }
+
+    private fun launch() {
+        scenario = ActivityScenario.launch(Intent(app, MainActivity::class.java))
+        compose.waitUntil(15_000) {
+            compose.onAllNodesWithTag(SecurityTags.PIN).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun unlock() {
+        compose.onNodeWithTag(SecurityTags.PIN).performTextInput("246810")
+        compose.waitUntil(15_000) {
+            compose.onAllNodesWithText("1 материал").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test fun actualEntryHidesRoomCatalogUntilRealPinVerification() {
+        launch()
+        compose.onNodeWithText("1 материал").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Открыть меню").assertDoesNotExist()
+        scenario!!.onActivity {
+            assertTrue(it.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
+        }
+        compose.onNodeWithTag(SecurityTags.PIN).performTextInput("111111")
+        compose.waitUntil(15_000) {
+            compose.onAllNodesWithText("Неверный PIN-код.").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("1 материал").assertDoesNotExist()
+        unlock()
+        compose.onNodeWithContentDescription("Открыть меню").assertExists()
+    }
+
+    @Test fun backgroundAndColdActivityRequirePinAgain() {
+        launch()
+        unlock()
+        scenario!!.moveToState(Lifecycle.State.CREATED)
+        scenario!!.moveToState(Lifecycle.State.RESUMED)
+        compose.onNodeWithText("1 материал").assertDoesNotExist()
+        compose.onNodeWithTag(SecurityTags.PIN).assertExists()
+        unlock()
+        scenario!!.close()
+        launch()
+        compose.onNodeWithText("1 материал").assertDoesNotExist()
+        compose.onNodeWithTag(SecurityTags.PIN).assertExists()
+    }
+
+    @Test fun configurationRecreationKeepsAuthorizedSession() {
+        launch()
+        unlock()
+        scenario!!.recreate()
+        compose.waitUntil(15_000) {
+            compose.onAllNodesWithText("1 материал").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag(SecurityTags.PIN).assertDoesNotExist()
+    }
+}

@@ -100,7 +100,8 @@ class MainActivity : FragmentActivity() {
                     if (route == EntryScreen.UNLOCK && access.mode.hasPin) {
                         while (true) {
                             remaining = security.remainingBlockMillis()
-                            delay(250)
+                            if (remaining == 0L) break
+                            delay(minOf(1000L, remaining))
                         }
                     } else remaining = 0L
                 }

@@ -1,3 +1,20 @@
+# Текущий шаг ночного продолжения
+
+## Проверенная группа после62fd267 (03–04.12.2026)
+- Полный локальный testDebugUnitTest + core:model:test + lintDebug + assembleDebug + assembleRelease: BUILD SUCCESSFUL5m33s,482 задачи (131 выполнена,2 cache,349 up-to-date).
+-192 теста,0 failures/errors/skipped по всем XML. Включены MainActivityGateTest3 (настоящие Activity/PIN/SetupStore/Room, native SQLite) и CatalogDurabilityTest6 (API26/35, повторное открытие и fail-closed без стирания).
+- Lint0 ошибок;19 предупреждений: app9, database7, security1, storage2 (зависимости/kapt, monochrome/obsoleteSDK и консервативный UsableSpace). Не считать предупреждения исправленными; версии не обновлялись ради одной проверки.
+- GalleryTile: produceState с явным присваиванием всё равно отклонялся lint; keyed remember + LaunchedEffect компилируется и проходит lint, сбрасывает старую миниатюру при смене URI/loader. Suppression/baseline не добавлялись.
+- PIN countdown завершается при0, обновляет только реальную блокировку раз в секунду до deadline. Kernel/срок блокировки не ослаблены. В полном наборе найден отдельный Compose1.7.4 preflight AppNotIdle ДО тела теста; fresh-class JVM устранил order-dependent сбой. app Test.forkEvery=1 сохраняет все тесты, может увеличить время Fast. Более глубокая причина состояния Compose/SQLite harness не доказана; это не приёмка Android.
+- tools/check_release.py: фактический release APK без INTERNET, backup запрещён, правильный release ID, подписи нет. Ничего не подписывалось релизным ключом и не публиковалось.
+- Локальные APK: debug19,149,619B, SHA256 a5f1ff33a1898de76534ef57868c8d44dc7e64d972eda599c8639b02d7df4d51; unsigned release13,476,488B, SHA256 2ca6b3151e4c47730d33a85999e240b12ba166a34e26ef13f43ccba7e0aeca3e. Debug использует временный стандартный тестовый сертификат; CI APK может иметь другой сертификат/hash, для постоянной медиатеки не использовать. См. LOCAL_SIGNING.md.
+- Python QA helpers8/8 и синтаксис проверены. Native PIN/UI-скрипт подготовлен, но CI25 остановился в lint старого кода, эмулятор не запускался. Следующий Full должен проверить фактический APK; не считать его успешным заранее.
+- Не проведены: physical sensor/system fallback, OEM recents, реальные SAF/Share/provider grants, файл >4GiB,100–500GiB/50000 материалов, power-cut/аппаратное обновление, визуальная приёмка. Import entry points и внешнее удаление по-прежнему выключены.
+
+Следующее действие: отправить проверенную группу с [ci full], получить результат native gate QA и артефакты. Затем wiring Activity/manifest/launchers и очереди по плану продолжения. Не включать delete до отдельного provider QA и durable attempt journal.
+
+---
+
 # Журнал исполнения — docs/superpowers/plans/2026-12-03-arcanum.md
 
 - Этап1: аудит/план/матрица сохранены: 66875c3b954468dfc0dee77aef148fcf390cb0f7. Drive Сводка обновлена и прочитана обратно.

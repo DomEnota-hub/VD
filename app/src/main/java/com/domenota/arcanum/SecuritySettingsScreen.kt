@@ -32,7 +32,8 @@ internal fun SecuritySettingsScreen(
         if (security.changeStage == ChangeStage.VERIFY_CURRENT && access.mode.hasPin) {
             while (true) {
                 remaining = security.remainingBlockMillis()
-                kotlinx.coroutines.delay(250)
+                if (remaining == 0L) break
+                kotlinx.coroutines.delay(minOf(1000L, remaining))
             }
         } else remaining = 0L
     }

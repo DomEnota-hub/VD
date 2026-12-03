@@ -290,8 +290,10 @@ internal fun GalleryPickerScreen(
 @Composable
 private fun GalleryTile(source: ImportSource, selected: Boolean, enabled: Boolean,
                         loader: GalleryThumbnailLoader?, onClick: () -> Unit) {
-    val bitmap by produceState<android.graphics.Bitmap?>(null, source.uri, loader) {
-        value = loader?.load(source)
+    // Reset immediately when identity changes; the old image must not label a new item.
+    var bitmap by remember(source.uri, loader) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    LaunchedEffect(source.uri, loader) {
+        bitmap = loader?.load(source)
     }
     Card(Modifier.fillMaxWidth().semantics { this.selected = selected }
         .clickable(enabled = enabled, role = Role.Checkbox, onClick = onClick)) {

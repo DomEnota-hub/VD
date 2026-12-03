@@ -167,6 +167,16 @@ def wait_label(package, label, name, scroll=False):
                          name, scroll=scroll)
 
 
+def wait_label_absent(package, label, name):
+    for attempt in range(12):
+        tree = dump(f"{name}-{attempt:02d}.xml")
+        if not any(node.get("package") == package and node.get("text") == label
+                   for node in tree.iter("node")):
+            return
+        time.sleep(1)
+    raise AssertionError("Dialog/control did not close: " + name)
+
+
 def fill_pin(package, label, pin, name):
     # Only the masked, unambiguous password EditText found in a fresh hierarchy.
     for attempt in range(12):
@@ -214,6 +224,7 @@ def native_pin_flow(package):
     fill_pin(package, "Новый PIN-код", pin, "pin-new")
     fill_pin(package, "Подтвердите PIN-код", pin, "pin-confirm")
     tap_wizard_label(package, "Сохранить способ доступа", "pin-save")
+    wait_label_absent(package, "Новый способ доступа", "pin-config-dialog-closed")
     wait_label(package, "Текущий способ доступа", "pin-configured")
     wait_label(package, "PIN-код", "pin-configured-mode")
     navigate_visual(package, "Все материалы")
@@ -274,6 +285,7 @@ def native_pin_flow(package):
     fill_pin(package, "Введите PIN-код", pin, "pin-reauth-correct")
     wait_label(package, "Новый способ доступа", "pin-reauth-accepted")
     tap_wizard_label(package, "Отмена", "pin-reauth-cancel")
+    wait_label_absent(package, "Новый способ доступа", "pin-reauth-dialog-closed")
     wait_label(package, "PIN-код", "pin-mode-retained")
     tap_wizard_label(package, "Заблокировать", "pin-throttle-lock")
     assert_locked(package, "pin-throttle-before")

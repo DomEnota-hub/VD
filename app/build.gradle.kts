@@ -48,3 +48,10 @@ dependencies {
     testImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
+
+// Robolectric/Compose preflight is order-sensitive when native SQLite follows
+// legacy SQLite in a reused JVM (AppNotIdle before the test body runs).
+// Keep every class and scenario; give each class its own worker process.
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    forkEvery = 1
+}
