@@ -8,6 +8,7 @@ import struct
 import sys
 import time
 import xml.etree.ElementTree as ET
+from qa_ui import find_label, password_field
 
 repo = Path(__file__).resolve().parents[1]
 sdk = Path(sys.argv[1]).resolve()
@@ -93,15 +94,9 @@ def tap_wizard_label(package, label, name):
     for attempt in range(10):
         tree = dump(f"{name}-{attempt:02d}.xml")
         nodes = list(tree.iter("node"))
-        matches = [node for node in nodes if node.attrib.get("text") == label]
-        if not matches:
-            matches = [node for node in nodes
-                       if node.attrib.get("text", "").startswith(label + "\n") or
-                       node.attrib.get("text", "").startswith(label + ", ")]
-        visible = [n for n in matches if n.attrib.get("enabled") == "true" and n.attrib.get("bounds") and
-                   bounds(n)[2] > bounds(n)[0] and bounds(n)[3] > bounds(n)[1]]
-        if visible:
-            tap(visible[0])
+        control = find_label(tree, package, label)
+        if control is not None:
+            tap(control)
             return
         scrolls = [n for n in nodes if n.attrib.get("scrollable") == "true" and
                    n.attrib.get("package") == package and n.attrib.get("bounds")]
@@ -114,9 +109,9 @@ def tap_wizard_label(package, label, name):
         time.sleep(1)
     raise AssertionError(f"Wizard label not found: {label}; inspect {name}-*.xml")
 
-def wait_visual_node(package, predicate, name, scroll=False):
+def wait_app_node(package, predicate, name, scroll=False):
     for attempt in range(12):
-        tree = dump(f"visual-{name}-{attempt:02d}.xml")
+        tree = dump(f"{name}-{attempt:02d}.xml")
         nodes = [node for node in tree.iter("node") if node.attrib.get("package") == package]
         found = next((node for node in nodes if predicate(node)), None)
         if found is not None:
@@ -131,23 +126,23 @@ def wait_visual_node(package, predicate, name, scroll=False):
                     str((x1+x2)//2), str(y1+(y2-y1)*9//10),
                     str((x1+x2)//2), str(y1+(y2-y1)//10), "450")
         time.sleep(1)
-    raise AssertionError(f"Visual screen/control not found: {name}")
+    raise AssertionError(f"App screen/control not found: {name}")
 
 def navigate_visual(package, destination):
-    tap(wait_visual_node(package, lambda n: n.attrib.get("content-desc") == "Открыть меню", "menu"))
-    tap(wait_visual_node(package, lambda n: n.attrib.get("text") == destination, "destination", scroll=True))
+    tap(wait_app_node(package, lambda n: n.attrib.get("content-desc") == "Открыть меню", "menu"))
+    tap(wait_app_node(package, lambda n: n.attrib.get("text") == destination, "destination", scroll=True))
 
 def set_screenshot_block(package, blocked):
     label = "Запрет скриншотов и записи экрана"
     def switch(node):
         return node.attrib.get("content-desc") == label and node.attrib.get("checkable") == "true"
-    node = wait_visual_node(package, switch, "screenshot-switch", scroll=True)
+    node = wait_app_node(package, switch, "screenshot-switch", scroll=True)
     desired = str(blocked).lower()
     if node.attrib.get("checked") != desired:
         if node.attrib.get("enabled") != "true":
             raise AssertionError("Screenshot setting is disabled")
         tap(node)
-    wait_visual_node(package, lambda n: switch(n) and n.attrib.get("checked") == desired,
+    wait_app_node(package, lambda n: switch(n) and n.attrib.get("checked") == desired,
                      "screenshot-switch-confirmed")
 
 def capture_visual(package, name, expected):
@@ -166,6 +161,139 @@ def capture_visual(package, name, expected):
     (visual_out / f"{name}.png").write_bytes(png)
     (visual_out / f"{name}.xml").write_bytes(ET.tostring(tree, encoding="utf-8"))
     print(f"Captured {name}: {width}x{height}; manual review required", flush=True)
+
+def wait_label(package, label, name, scroll=False):
+    return wait_app_node(package, lambda node: node.attrib.get("text") == label,
+                         name, scroll=scroll)
+
+
+def fill_pin(package, label, pin, name):
+    # Only the masked, unambiguous password EditText found in a fresh hierarchy.
+    for attempt in range(12):
+        tree = dump(f"{name}-field-{attempt:02d}.xml")
+        field = password_field(tree, package, label)
+        if field is not None:
+            tap(field)
+            run("-s", "emulator-5554", "shell", "input", "text", pin)
+            return
+        scrolls = [n for n in tree.iter("node") if n.get("package") == package and
+                   n.get("scrollable") == "true" and n.get("bounds")]
+        if scrolls:
+            x1,y1,x2,y2 = bounds(max(scrolls, key=lambda n:
+                (bounds(n)[2]-bounds(n)[0])*(bounds(n)[3]-bounds(n)[1])))
+            run("-s", "emulator-5554", "shell", "input", "swipe",
+                str((x1+x2)//2), str(y1+(y2-y1)*9//10),
+                str((x1+x2)//2), str(y1+(y2-y1)//10), "450")
+        time.sleep(1)
+    raise AssertionError("Masked PIN field not found; inspect " + name)
+
+
+def assert_locked(package, name):
+    wait_label(package, "Arcanum заблокирован", name)
+    tree = dump(name + "-private-content-hidden.xml")
+    app_nodes = [n for n in tree.iter("node") if n.get("package") == package]
+    assert not any(n.get("text") == "0 материалов" or
+                   n.get("content-desc") == "Открыть меню" for n in app_nodes), "Catalog leaked behind gate"
+
+
+def wait_rotation(expected, name):
+    for attempt in range(12):
+        if dump(f"{name}-{attempt:02d}.xml").get("rotation") == str(expected):
+            return
+        time.sleep(1)
+    raise AssertionError("Requested rotation did not occur")
+
+
+def native_pin_flow(package):
+    # Runs only after explicit NONE onboarding on this fresh test installation.
+    # No preferences injection, clearing data, signing secrets or biometric simulation.
+    pin = "246810"  # public synthetic fixture, never a user's PIN
+    navigate_visual(package, "Настройки")
+    tap_wizard_label(package, "Изменить способ доступа", "pin-change-start")
+    tap_wizard_label(package, "PIN-код", "pin-select")
+    fill_pin(package, "Новый PIN-код", pin, "pin-new")
+    fill_pin(package, "Подтвердите PIN-код", pin, "pin-confirm")
+    tap_wizard_label(package, "Сохранить способ доступа", "pin-save")
+    wait_label(package, "Текущий способ доступа", "pin-configured")
+    wait_label(package, "PIN-код", "pin-configured-mode")
+    navigate_visual(package, "Все материалы")
+    wait_label(package, "0 материалов", "pin-library")
+    # Rotation must not lock an authorized foreground session.
+    run("-s", "emulator-5554", "shell", "settings", "put", "system", "accelerometer_rotation", "0")
+    run("-s", "emulator-5554", "shell", "settings", "put", "system", "user_rotation", "1")
+    wait_rotation(1, "pin-landscape")
+    wait_label(package, "0 материалов", "pin-rotation-authorized")
+    run("-s", "emulator-5554", "shell", "settings", "put", "system", "user_rotation", "0")
+    wait_rotation(0, "pin-portrait")
+    navigate_visual(package, "Заблокировать")
+    assert_locked(package, "pin-manual-locked")
+    fill_pin(package, "Введите PIN-код", "111111", "pin-wrong")
+    wait_label(package, "Неверный PIN-код.", "pin-wrong-result")
+    assert_locked(package, "pin-still-locked")
+    fill_pin(package, "Введите PIN-код", pin, "pin-correct")
+    wait_label(package, "0 материалов", "pin-unlocked")
+    run("-s", "emulator-5554", "shell", "input", "keyevent", "3")
+    for _ in range(12):
+        activities = run("-s", "emulator-5554", "shell", "dumpsys", "activity", "activities")
+        resumed = [line for line in activities.splitlines() if "topResumedActivity=" in line]
+        if resumed and all(package not in line for line in resumed):
+            break
+        time.sleep(1)
+    else:
+        raise AssertionError("Activity did not leave foreground; background scenario untested")
+    run("-s", "emulator-5554", "shell", "am", "start", "-W", "-n",
+        package + "/com.domenota.arcanum.MainActivity")
+    assert_locked(package, "pin-background-return")
+    fill_pin(package, "Введите PIN-код", pin, "pin-background-unlock")
+    wait_label(package, "0 материалов", "pin-background-catalog")
+    run("-s", "emulator-5554", "shell", "input", "keyevent", "223")
+    for _ in range(10):
+        power = run("-s", "emulator-5554", "shell", "dumpsys", "power")
+        if "mWakefulness=Asleep" in power or "mWakefulness=Dozing" in power:
+            break
+        time.sleep(1)
+    else:
+        raise AssertionError("Screen did not enter sleep; screen-off scenario untested")
+    run("-s", "emulator-5554", "shell", "input", "keyevent", "224")
+    run("-s", "emulator-5554", "shell", "input", "keyevent", "82")
+    assert_locked(package, "pin-screen-off-return")
+    fill_pin(package, "Введите PIN-код", pin, "pin-screen-off-unlock")
+    wait_label(package, "0 материалов", "pin-screen-off-catalog")
+    run("-s", "emulator-5554", "shell", "am", "force-stop", package)
+    run("-s", "emulator-5554", "shell", "am", "start", "-W", "-n",
+        package + "/com.domenota.arcanum.MainActivity")
+    assert_locked(package, "pin-cold-start")
+    fill_pin(package, "Введите PIN-код", pin, "pin-cold-unlock")
+    wait_label(package, "0 материалов", "pin-cold-catalog")
+    navigate_visual(package, "Настройки")
+    tap_wizard_label(package, "Изменить способ доступа", "pin-reauth-start")
+    wait_label(package, "Подтвердите текущий способ доступа", "pin-reauth-required")
+    fill_pin(package, "Введите PIN-код", "111111", "pin-reauth-wrong")
+    wait_label(package, "Неверный PIN-код.", "pin-reauth-wrong-result")
+    wait_label(package, "Подтвердите текущий способ доступа", "pin-reauth-not-bypassed")
+    fill_pin(package, "Введите PIN-код", pin, "pin-reauth-correct")
+    wait_label(package, "Новый способ доступа", "pin-reauth-accepted")
+    tap_wizard_label(package, "Отмена", "pin-reauth-cancel")
+    wait_label(package, "PIN-код", "pin-mode-retained")
+    tap_wizard_label(package, "Заблокировать", "pin-throttle-lock")
+    assert_locked(package, "pin-throttle-before")
+    for attempt in range(5):
+        fill_pin(package, "Введите PIN-код", "111111", f"pin-throttle-{attempt+1}")
+        wait_label(package, "Неверный PIN-код.", f"pin-throttle-error-{attempt+1}")
+    blocked = lambda n: n.get("text", "").startswith("Повторите попытку через ")
+    wait_app_node(package, blocked, "pin-throttle-active")
+    run("-s", "emulator-5554", "shell", "am", "force-stop", package)
+    run("-s", "emulator-5554", "shell", "am", "start", "-W", "-n",
+        package + "/com.domenota.arcanum.MainActivity")
+    assert_locked(package, "pin-throttle-cold")
+    wait_app_node(package, blocked, "pin-throttle-persisted")
+    (out / "security-result.txt").write_text(
+        "PASS: actual Activity/UI PIN6 setup; wrong/correct PIN; manual lock; foreground rotation; "
+        "HOME/return; screen-off/return; cold start; current-PIN reauthorization/cancel; "
+        "five-failure throttle retained after force-stop. Airplane mode.\n"
+        "Not tested: physical sensor, OS credential fallback, real phone/OEM recents, "
+        "SAF/Share/provider lifecycle, imports or performance. No visual acceptance.\n")
+
 
 with (out / "emulator.log").open("w") as log:
     emulator = None if existing else subprocess.Popen([
@@ -227,7 +355,7 @@ with (out / "emulator.log").open("w") as log:
             capture_visual(package, "01-privacy-settings", lambda n:
                 n.attrib.get("content-desc") == "Запрет скриншотов и записи экрана" and n.attrib.get("checked") == "false")
             navigate_visual(package, "Все материалы")
-            wait_visual_node(package, lambda n: n.attrib.get("text") == "0 материалов", "library")
+            wait_app_node(package, lambda n: n.attrib.get("text") == "0 материалов", "library")
             capture_visual(package, "02-empty-library", lambda n: n.attrib.get("text") == "0 материалов")
             tree = dump("library.xml")
         menu = next(node for node in tree.iter("node") if node.attrib.get("content-desc") == "Открыть меню")
@@ -236,7 +364,7 @@ with (out / "emulator.log").open("w") as log:
         # Wait for the drawer and keep bounded UI dumps for diagnosis.
         tree = dump("drawer.xml")
         if visual:
-            wait_visual_node(package, lambda n: n.attrib.get("text") == "Персональная медиатека", "drawer")
+            wait_app_node(package, lambda n: n.attrib.get("text") == "Персональная медиатека", "drawer")
             capture_visual(package, "03-drawer", lambda n: n.attrib.get("text") == "Персональная медиатека")
             tree = dump("drawer.xml")
         about = None
@@ -282,6 +410,8 @@ with (out / "emulator.log").open("w") as log:
                 "Actual debug screens; fresh CI emulator; synthetic/empty catalog only.\n"
                 "Screenshot setting restored through UI. No automatic visual acceptance.\n"
                 "Review all PNGs for visible app content, clipping, spacing, colors and reference match.\n")
+        if not visual:
+            native_pin_flow(package)
         crash = run("-s", "emulator-5554", "logcat", "-b", "crash", "-d")
         (out / "crash.log").write_text(crash)
         assert "Process: " + package not in crash, crash
@@ -294,11 +424,19 @@ with (out / "emulator.log").open("w") as log:
     finally:
         # Preserve evidence also when QA fails before its normal logcat collection.
         for filename, args in [("crash-final.log", ("logcat", "-b", "crash", "-d")),
-                               ("activity-final.txt", ("shell", "dumpsys", "activity", "activities"))]:
+                               ("activity-final.txt", ("shell", "dumpsys", "activity", "activities")),
+                               ("anr-final.txt", ("shell", "dumpsys", "activity", "lastanr")),
+                               ("window-final.txt", ("shell", "dumpsys", "window", "windows")),
+                               ("memory-final.txt", ("shell", "dumpsys", "meminfo")),
+                               ("system-final.log", ("logcat", "-b", "all", "-d"))]:
             try:
                 (out / filename).write_text(run("-s", "emulator-5554", *args, check=False, timeout=15))
             except Exception as diagnostic_error:
                 print(f"Could not collect {filename}: {type(diagnostic_error).__name__}", flush=True)
+        try:
+            run("-s", "emulator-5554", "shell", "settings", "put", "system", "user_rotation", "0", check=False, timeout=10)
+        except Exception:
+            pass
         if emulator is not None and emulator.poll() is None:
             emulator.terminate()
             try: emulator.wait(timeout=10)

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Explicit scope: never infer a complete stage from the final commit's diff.
 set -euo pipefail
+python3 -m unittest discover -s tools/tests -v
 tier="${1:-integration}"
 scope="${2:-all}"
 tasks=()
