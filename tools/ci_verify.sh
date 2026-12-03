@@ -17,6 +17,7 @@ case "$tier" in
     ;;
   integration) tasks=(:core:model:test testDebugUnitTest lintDebug assembleDebug) ;;
   full) tasks=(:core:model:test testDebugUnitTest lintDebug assembleDebug assembleRelease) ;;
+  visual) tasks=(:app:assembleDebug) ;;
   *) echo "Unknown CI tier: $tier" >&2; exit 2 ;;
 esac
 printf 'Verification tier=%s scope=%s\n' "$tier" "$scope"

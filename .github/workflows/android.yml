@@ -9,7 +9,7 @@ on:
       tier:
         description: Verification level
         type: choice
-        options: [fast, integration, full]
+        options: [fast, integration, full, visual]
         default: integration
         required: true
       scope:
@@ -30,14 +30,15 @@ jobs:
       (github.event_name == 'push' && (
         contains(github.event.head_commit.message, '[ci fast]') ||
         contains(github.event.head_commit.message, '[ci integration]') ||
-        contains(github.event.head_commit.message, '[ci full]')))
+        contains(github.event.head_commit.message, '[ci full]') ||
+        contains(github.event.head_commit.message, '[ci visual]')))
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     concurrency:
       group: android-${{ github.ref }}
       cancel-in-progress: false
     env:
-      CI_TIER: ${{ github.event_name == 'workflow_dispatch' && inputs.tier || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci full]') && 'full') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci integration]') && 'integration') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci fast]') && 'fast') || 'integration' }}
+      CI_TIER: ${{ github.event_name == 'workflow_dispatch' && inputs.tier || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci full]') && 'full') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci integration]') && 'integration') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci visual]') && 'visual') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci fast]') && 'fast') || 'integration' }}
       CI_SCOPE: ${{ github.event_name == 'workflow_dispatch' && inputs.scope || 'all' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -67,20 +68,20 @@ jobs:
         if: env.CI_TIER == 'full'
         run: python3 tools/check_release.py app/build/outputs/apk/release/app-release-unsigned.apk
       - name: Reserve disk for the Android 35 data image
-        if: env.CI_TIER == 'full'
+        if: env.CI_TIER == 'full' || env.CI_TIER == 'visual'
         run: |
           test "$GITHUB_ACTIONS" = true
           test "$RUNNER_ENVIRONMENT" = github-hosted
           sudo rm -rf -- /usr/share/dotnet
           df -h "$HOME"
       - name: Enable KVM for native launcher QA
-        if: env.CI_TIER == 'full'
+        if: env.CI_TIER == 'full' || env.CI_TIER == 'visual'
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Check actual Android launcher
-        if: env.CI_TIER == 'full'
+        if: env.CI_TIER == 'full' || env.CI_TIER == 'visual'
         uses: reactivecircus/android-emulator-runner@4c44018e59b437e86cdfc41da381398f93ed8808 # v2
         with:
           api-level: 35
@@ -90,7 +91,12 @@ jobs:
           emulator-boot-timeout: 300
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics
-          script: python3 tools/qa_bootstrap.py "$ANDROID_HOME" "${ANDROID_AVD_HOME:-$HOME/.android/avd}" --existing-emulator
+          script: |
+            if [ "$CI_TIER" = visual ]; then
+              python3 tools/qa_bootstrap.py "$ANDROID_HOME" "${ANDROID_AVD_HOME:-$HOME/.android/avd}" --existing-emulator --visual
+            else
+              python3 tools/qa_bootstrap.py "$ANDROID_HOME" "${ANDROID_AVD_HOME:-$HOME/.android/avd}" --existing-emulator
+            fi
       - name: Record verification scope
         if: always()
         shell: bash
@@ -112,3 +118,4 @@ jobs:
             core/database/schemas/
             docs/qa/ci/
             docs/qa/foundation/
+            docs/qa/visual/

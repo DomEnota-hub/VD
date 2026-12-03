@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import struct
 import sys
 import time
 import xml.etree.ElementTree as ET
@@ -17,6 +18,13 @@ env = os.environ.copy()
 env.update(ANDROID_HOME=str(sdk), ANDROID_AVD_HOME=str(avd_home), ANDROID_I_WANT_MY_TCG="yes")
 adb = str(sdk / "platform-tools/adb")
 existing = "--existing-emulator" in sys.argv
+visual = "--visual" in sys.argv
+visual_out = repo / "docs/qa/visual"
+if visual:
+    # Never run the screenshot-permission scenario on a personal device.
+    if not existing or os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
+        raise RuntimeError("Visual QA requires a disposable GitHub-hosted CI emulator")
+    visual_out.mkdir(parents=True, exist_ok=True)
 
 def run(*args, check=True, timeout=60):
     return subprocess.run([adb, *args], env=env, check=check,
@@ -106,6 +114,59 @@ def tap_wizard_label(package, label, name):
         time.sleep(1)
     raise AssertionError(f"Wizard label not found: {label}; inspect {name}-*.xml")
 
+def wait_visual_node(package, predicate, name, scroll=False):
+    for attempt in range(12):
+        tree = dump(f"visual-{name}-{attempt:02d}.xml")
+        nodes = [node for node in tree.iter("node") if node.attrib.get("package") == package]
+        found = next((node for node in nodes if predicate(node)), None)
+        if found is not None:
+            return found
+        if scroll:
+            candidates = [node for node in nodes if node.attrib.get("scrollable") == "true"
+                          and node.attrib.get("bounds")]
+            if candidates:
+                x1, y1, x2, y2 = bounds(max(candidates, key=lambda node:
+                    (bounds(node)[2]-bounds(node)[0]) * (bounds(node)[3]-bounds(node)[1])))
+                run("-s", "emulator-5554", "shell", "input", "swipe",
+                    str((x1+x2)//2), str(y1+(y2-y1)*9//10),
+                    str((x1+x2)//2), str(y1+(y2-y1)//10), "450")
+        time.sleep(1)
+    raise AssertionError(f"Visual screen/control not found: {name}")
+
+def navigate_visual(package, destination):
+    tap(wait_visual_node(package, lambda n: n.attrib.get("content-desc") == "Открыть меню", "menu"))
+    tap(wait_visual_node(package, lambda n: n.attrib.get("text") == destination, "destination", scroll=True))
+
+def set_screenshot_block(package, blocked):
+    label = "Запрет скриншотов и записи экрана"
+    def switch(node):
+        return node.attrib.get("content-desc") == label and node.attrib.get("checkable") == "true"
+    node = wait_visual_node(package, switch, "screenshot-switch", scroll=True)
+    desired = str(blocked).lower()
+    if node.attrib.get("checked") != desired:
+        if node.attrib.get("enabled") != "true":
+            raise AssertionError("Screenshot setting is disabled")
+        tap(node)
+    wait_visual_node(package, lambda n: switch(n) and n.attrib.get("checked") == desired,
+                     "screenshot-switch-confirmed")
+
+def capture_visual(package, name, expected):
+    # A screenshot is evidence for manual review, not a visual pass.
+    tree = dump(f"visual-{name}.xml")
+    nodes = [node for node in tree.iter("node") if node.attrib.get("package") == package]
+    if not any(expected(node) for node in nodes):
+        raise AssertionError(f"Wrong app screen before screenshot: {name}")
+    png = subprocess.run([adb, "-s", "emulator-5554", "exec-out", "screencap", "-p"],
+                         env=env, check=True, capture_output=True, timeout=30).stdout
+    if len(png) < 33 or png[:8] != b"\\x89PNG\\r\\n\\x1a\\n" or png[12:16] != b"IHDR":
+        raise AssertionError("Invalid PNG screenshot")
+    width, height = struct.unpack(">II", png[16:24])
+    if not (width > 0 and height > 0):
+        raise AssertionError("Empty screenshot dimensions")
+    (visual_out / f"{name}.png").write_bytes(png)
+    (visual_out / f"{name}.xml").write_bytes(ET.tostring(tree, encoding="utf-8"))
+    print(f"Captured {name}: {width}x{height}; manual review required", flush=True)
+
 with (out / "emulator.log").open("w") as log:
     emulator = None if existing else subprocess.Popen([
         str(sdk / "emulator/emulator"), "-avd", "arcanum-workspace35",
@@ -127,6 +188,8 @@ with (out / "emulator.log").open("w") as log:
         else:
             raise TimeoutError("Emulator did not complete boot in 600 seconds")
         print("Android boot completed", flush=True)
+        if visual and run("-s", "emulator-5554", "shell", "getprop", "ro.kernel.qemu").strip() != "1":
+            raise RuntimeError("Visual QA refuses non-emulator devices")
         run("-s", "emulator-5554", "shell", "input", "keyevent", "82")
         apk = repo / "app/build/outputs/apk/debug/app-debug.apk"
         assert apk.is_file(), "Debug APK must be built before QA"
@@ -156,11 +219,26 @@ with (out / "emulator.log").open("w") as log:
             time.sleep(2)
         else:
             raise AssertionError("Actual launcher UI did not show the empty Room catalog")
+        if visual:
+            # Authorization has completed through the real wizard. Use only the
+            # ordinary visible preference; no adb run-as, preference edits or bypass.
+            navigate_visual(package, "Настройки")
+            set_screenshot_block(package, False)
+            capture_visual(package, "01-privacy-settings", lambda n:
+                n.attrib.get("content-desc") == "Запрет скриншотов и записи экрана" and n.attrib.get("checked") == "false")
+            navigate_visual(package, "Все материалы")
+            wait_visual_node(package, lambda n: n.attrib.get("text") == "0 материалов", "library")
+            capture_visual(package, "02-empty-library", lambda n: n.attrib.get("text") == "0 материалов")
+            tree = dump("library.xml")
         menu = next(node for node in tree.iter("node") if node.attrib.get("content-desc") == "Открыть меню")
         tap(menu)
         # Drawer content can be taller than a single swipe, even at API 35.
         # Wait for the drawer and keep bounded UI dumps for diagnosis.
         tree = dump("drawer.xml")
+        if visual:
+            wait_visual_node(package, lambda n: n.attrib.get("text") == "Персональная медиатека", "drawer")
+            capture_visual(package, "03-drawer", lambda n: n.attrib.get("text") == "Персональная медиатека")
+            tree = dump("drawer.xml")
         about = None
         for attempt in range(10):
             nodes = list(tree.iter("node"))
@@ -196,6 +274,14 @@ with (out / "emulator.log").open("w") as log:
             if time.monotonic() >= deadline:
                 raise AssertionError("About did not display the expected version: " + repr(texts))
             time.sleep(1)
+        if visual:
+            capture_visual(package, "04-about", lambda n: n.attrib.get("text") == "Версия 0.1.0-test")
+            navigate_visual(package, "Настройки")
+            set_screenshot_block(package, True)
+            (visual_out / "review.txt").write_text(
+                "Actual debug screens; fresh CI emulator; synthetic/empty catalog only.\\n"
+                "Screenshot setting restored through UI. No automatic visual acceptance.\\n"
+                "Review all PNGs for visible app content, clipping, spacing, colors and reference match.\\n")
         crash = run("-s", "emulator-5554", "logcat", "-b", "crash", "-d")
         (out / "crash.log").write_text(crash)
         assert "Process: " + package not in crash, crash
