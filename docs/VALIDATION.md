@@ -33,3 +33,7 @@ CI2 прошёл: https://github.com/DomEnota-hub/VD/actions/runs/47162893648, B
 
 ## Реальная точка входа
 После local TCG timeout добавлен CI KVM-сценарий tools/qa_bootstrap.py --existing-emulator. Проверяет установку debug APK, системное разрешение launcher Activity, am start, 0 материалов из Room, drawer/About, авиарежим и crash-buffer. До успешного run это только подготовленная проверка, не результат.
+
+## Ядро защиты3b1
+36 тестов API26/35, полный проект67/67; lint и assembleDebug/assembleRelease прошли1m10s. Критичные регрессии потери preferences/сохранённого UNCONFIGURED проверены сначала падающими тестами, затем всем зелёным набором. Реальные BiometricPrompt/сенсор/автоблокировка и вход перед контентом ещё не подключены; details docs/SECURITY.md.
+CI3 https://github.com/DomEnota-hub/VD/actions/runs/47166393083 success. CI4 https://github.com/DomEnota-hub/VD/actions/runs/47166929814 failure: build/tests/release-check прошли, emulator до старта APK отказал из-за недостатка места под7.37GB userdata. Workflow теперь задаёт2GB для пустого launcher QA. Это не нагрузочный тест медиа.

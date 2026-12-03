@@ -19,7 +19,7 @@
 | 13 | PDF/text/search/outline/bookmarks | 8 | document fixtures / large/password/scanned | Не реализовано |
 | 14 | favourites/resume/next episode | 5–8 | progress/ordering / lifecycle | Не реализовано |
 | 15 | trash/restore/export | 9 | cutoff/hash/fault injection / SAF | Не реализовано |
-| 16 | четыре режима защиты/изоляция | 3,10 | PBKDF2/throttle / biometric/surfaces | Не реализовано |
+| 16 | четыре режима защиты/изоляция | 3,10 | 36 policy-тестов API26/35; настоящий prompt/поверхности ещё не проверены | Частично: ядро, без UI-интеграции |
 | 17 | storage/cache | 9 | unique counts/prune / ENOSPC | Не реализовано |
 | 18 | onboarding/errors/queue states | 10 | state tests / реальный entry point | Не реализовано |
 | 19 | русские словоформы | сквозное | plurals boundaries / font scale | Не реализовано |
