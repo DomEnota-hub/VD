@@ -54,3 +54,6 @@ CI2 прошёл: https://github.com/DomEnota-hub/VD/actions/runs/47162893648, B
 CI3 https://github.com/DomEnota-hub/VD/actions/runs/47166393083 success. CI4 https://github.com/DomEnota-hub/VD/actions/runs/47166929814 failure: build/tests/release-check прошли, emulator до старта APK отказал из-за недостатка места под7.37GB userdata. Workflow теперь задаёт2GB для пустого launcher QA. Это не нагрузочный тест медиа.
 
 CI5 https://github.com/DomEnota-hub/VD/actions/runs/47173023103: build67/tests/privacy PASS, общий failure из-за userdata boot: Emulator37 переписал размер обратно6GB. Native script ещё не выполнился. Две локальные диагностические попытки подтвердили, что INI и partition-size не уменьшают фактический минимум; не считать их эмуляторными сценариями приложения. CI резервирует место за счёт неиспользуемого .NET SDK на изолированном hosted runner.
+
+## Дополнение только тестов после2a2e870
+Storage30/30 (8 новых actual-filesystem проверок PublishedVerificationTest +22 прежних) пройдены23s; production/APK не менялись. Совокупно200 тестов по XML с предыдущим полным набором192, без нового общего прогона200. Full27 ещё выполняется на2a2e870. Подробности docs/STORAGE.md.
