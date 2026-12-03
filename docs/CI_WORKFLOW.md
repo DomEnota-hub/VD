@@ -3,7 +3,7 @@
 
 ## Запуск
 - Обычные коммиты в arcanum/** сохраняют код. Runner не выделяется, job skipped НЕ означает пройденные тесты.
-- Последний коммит контрольной точки содержит один маркер: `[ci fast]`, `[ci integration]`, `[ci full]`. Если маркеров несколько, приоритет full > integration > visual > fast.
+- Последний коммит контрольной точки содержит один маркер: `[ci fast]`, `[ci integration]`, `[ci full]`, `[ci visual]`. Если маркеров несколько, приоритет full > integration > visual > fast.
 - Fast по push проверяет компиляцию app (с транзитивными зависимостями) и все unit tests, но без lint/APK/эмулятора. Это безопасный default для пакетов из нескольких коммитов: не выводить список изменённых модулей только из последнего diff.
 - Ручной workflow_dispatch поддерживает fast scope all/app/model/database/designsystem/storage/security; Integration и Full всегда all. Ручной выбор доступен после попадания этого workflow в default branch arcanum/develop. До этого использовать маркеры. GitHub-коннектор не поддерживает dispatch.
 - PR к arcanum/develop (не draft) — Integration. Не дублировать без причины с push-маркером. Не принимать skipped job за доказательство успешного CI; перед объединением проверять фактический SHA и артефакты. Существующие правила защиты ветки не менять.

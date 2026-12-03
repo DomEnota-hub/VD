@@ -158,7 +158,7 @@ def capture_visual(package, name, expected):
         raise AssertionError(f"Wrong app screen before screenshot: {name}")
     png = subprocess.run([adb, "-s", "emulator-5554", "exec-out", "screencap", "-p"],
                          env=env, check=True, capture_output=True, timeout=30).stdout
-    if len(png) < 33 or png[:8] != b"\\x89PNG\\r\\n\\x1a\\n" or png[12:16] != b"IHDR":
+    if len(png) < 33 or png[:8] != b"\x89PNG\r\n\x1a\n" or png[12:16] != b"IHDR":
         raise AssertionError("Invalid PNG screenshot")
     width, height = struct.unpack(">II", png[16:24])
     if not (width > 0 and height > 0):
@@ -279,9 +279,9 @@ with (out / "emulator.log").open("w") as log:
             navigate_visual(package, "Настройки")
             set_screenshot_block(package, True)
             (visual_out / "review.txt").write_text(
-                "Actual debug screens; fresh CI emulator; synthetic/empty catalog only.\\n"
-                "Screenshot setting restored through UI. No automatic visual acceptance.\\n"
-                "Review all PNGs for visible app content, clipping, spacing, colors and reference match.\\n")
+                "Actual debug screens; fresh CI emulator; synthetic/empty catalog only.\n"
+                "Screenshot setting restored through UI. No automatic visual acceptance.\n"
+                "Review all PNGs for visible app content, clipping, spacing, colors and reference match.\n")
         crash = run("-s", "emulator-5554", "logcat", "-b", "crash", "-d")
         (out / "crash.log").write_text(crash)
         assert "Process: " + package not in crash, crash
