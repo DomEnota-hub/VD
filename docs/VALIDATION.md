@@ -1,3 +1,12 @@
+# Небольшая подготовка прогресса очереди после d830a33
+
+- Room SQL projection ImportBatchProgress: количество файлов отдельно QUEUED/COPYING/VERIFIED/CATALOG_COMMITTED/COMPLETED/SOURCE_RETAINED/FAILED/DUPLICATE_PENDING; известный исходный объём и число неизвестных размеров отдельно, фактически опубликованные bytes из verifiedSize. SOURCE_RETAINED не становится успешным перемещением. Нет имён/URI в projection.
+- Keyset pageItems по existing unique(batchId,ordinal), не OFFSET: лимит1–200, стабильный курсор с пропусками. Для UI не требуется читать весь items(batchId). Никаких entity/schema/migration изменений, worker/entry points/delete не подключены.
+- ImportProgressTest6 API26/35: состояния/объёмы25GB и10GB, неизвестный исходный размер с5GB после реальной commit-транзакции, пауза/новая подписка, отсутствующая batch, границы и порядок страниц. Сначала compile RED отсутствующего API, затем GREEN. Весь database35/35,0 failures/errors/skipped; database lint и app assembleDebug успешны53s (157 задач,19 выполнены). Это локальная проверка модуля и собираемости, не новый полный прогон220 и не устройство.
+- Full30 на d830a33 продолжает самостоятельную проверку gate; эта группа меняет только read API очереди. Следующий шаг: фактический Full30 native результат, затем подключение входов и foreground import согласно A05/A18/A19. Агрегат читает batch в SQLite; частоту refresh UI нужно ограничить при wiring, нагрузочный benchmark ещё не проведён.
+
+---
+
 # Контрольная точка: durable parents и быстрый HOME
 
 **Общая локальная проверка этой группы:**214/214 по XML,0 failures/errors/skipped; testDebugUnitTest + core:model:test + lintDebug + assembleDebug + assembleRelease BUILD SUCCESSFUL3m43s (482 задачи,84 выполнены/398 up-to-date). Lint0 ошибок,22 предупреждения (app12/database7/security1/storage2), без baseline/suppression. Фактический unsigned release проверен: нет INTERNET, backup запрещён, правильный ID, подписи нет. Python16/16 и syntax warnings-as-errors успешны.

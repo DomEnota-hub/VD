@@ -24,6 +24,34 @@ abstract class ImportDao {
     @Query("SELECT COUNT(*) FROM import_items WHERE batchId = :batchId")
     abstract fun observeCount(batchId: String): Flow<Int>
 
+    /** Aggregate in SQLite; never load a whole queue just to draw its progress. */
+    @Query("""SELECT b.id AS batchId, b.mode, b.runState, COUNT(i.id) AS totalCount,
+        COALESCE(SUM(CASE WHEN i.state = 'QUEUED' THEN 1 ELSE 0 END), 0) AS queuedCount,
+        COALESCE(SUM(CASE WHEN i.state = 'COPYING' THEN 1 ELSE 0 END), 0) AS copyingCount,
+        COALESCE(SUM(CASE WHEN i.state = 'VERIFIED' THEN 1 ELSE 0 END), 0) AS verifiedCount,
+        COALESCE(SUM(CASE WHEN i.state = 'CATALOG_COMMITTED' THEN 1 ELSE 0 END), 0) AS committedCount,
+        COALESCE(SUM(CASE WHEN i.state = 'COMPLETED' THEN 1 ELSE 0 END), 0) AS completedCount,
+        COALESCE(SUM(CASE WHEN i.state = 'SOURCE_RETAINED' THEN 1 ELSE 0 END), 0) AS retainedCount,
+        COALESCE(SUM(CASE WHEN i.state = 'FAILED' THEN 1 ELSE 0 END), 0) AS failedCount,
+        COALESCE(SUM(CASE WHEN i.state = 'DUPLICATE_PENDING' THEN 1 ELSE 0 END), 0) AS duplicateCount,
+        COALESCE(SUM(i.expectedSize), 0) AS knownSourceBytes,
+        COALESCE(SUM(CASE WHEN i.id IS NOT NULL AND i.expectedSize IS NULL THEN 1 ELSE 0 END), 0) AS unknownSizeCount,
+        COALESCE(SUM(CASE WHEN i.state IN ('CATALOG_COMMITTED', 'COMPLETED', 'SOURCE_RETAINED')
+            THEN i.verifiedSize ELSE 0 END), 0) AS publishedBytes
+        FROM import_batches b LEFT JOIN import_items i ON i.batchId = b.id
+        WHERE b.id = :batchId GROUP BY b.id""")
+    abstract fun observeProgress(batchId: String): Flow<ImportBatchProgress?>
+
+    @Query("""SELECT * FROM import_items WHERE batchId = :batchId AND ordinal > :afterOrdinal
+        ORDER BY ordinal LIMIT :limit""")
+    protected abstract suspend fun queryPage(batchId: String, afterOrdinal: Int, limit: Int): List<ImportItemEntity>
+
+    /** Keyset pagination uses the existing unique (batchId, ordinal) index. */
+    suspend fun pageItems(batchId: String, afterOrdinal: Int = -1, limit: Int = 100): List<ImportItemEntity> {
+        require(afterOrdinal >= -1 && limit in 1..200)
+        return queryPage(batchId, afterOrdinal, limit)
+    }
+
     @Transaction
     open suspend fun enqueue(batch: ImportBatchEntity, items: List<ImportItemEntity>) {
         require(batch.id.isNotBlank() && batch.runState == "READY")
