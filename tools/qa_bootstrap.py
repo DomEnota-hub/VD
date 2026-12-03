@@ -82,20 +82,44 @@ with (out / "emulator.log").open("w") as log:
             raise AssertionError("Actual launcher UI did not show the empty Room catalog")
         menu = next(node for node in tree.iter("node") if node.attrib.get("content-desc") == "Открыть меню")
         tap(menu)
+        # Drawer content can be taller than a single swipe, even at API 35.
+        # Wait for the drawer and keep bounded UI dumps for diagnosis.
         tree = dump("drawer.xml")
-        about = next((node for node in tree.iter("node") if node.attrib.get("text") == "О приложении"), None)
+        about = None
+        for attempt in range(10):
+            nodes = list(tree.iter("node"))
+            about = next((node for node in nodes
+                          if node.attrib.get("text") == "О приложении"), None)
+            if about is not None:
+                break
+            candidates = [node for node in nodes
+                          if node.attrib.get("scrollable") == "true"
+                          and node.attrib.get("package") == package
+                          and node.attrib.get("bounds")]
+            if candidates:
+                scroll = max(candidates, key=lambda node:
+                             (bounds(node)[2]-bounds(node)[0]) *
+                             (bounds(node)[3]-bounds(node)[1]))
+                x1, y1, x2, y2 = bounds(scroll)
+                run("-s", "emulator-5554", "shell", "input", "swipe",
+                    str((x1+x2)//2), str(y1+(y2-y1)*9//10),
+                    str((x1+x2)//2), str(y1+(y2-y1)//10), "450")
+            time.sleep(1)
+            tree = dump(f"drawer-scrolled-{attempt+1:02d}.xml")
         if about is None:
-            scroll = next(node for node in tree.iter("node") if node.attrib.get("scrollable") == "true")
-            x1, y1, x2, y2 = bounds(scroll)
-            run("-s", "emulator-5554", "shell", "input", "swipe",
-                str((x1+x2)//2), str(y1+(y2-y1)*4//5),
-                str((x1+x2)//2), str(y1+(y2-y1)//4), "500")
-            tree = dump("drawer-scrolled.xml")
-            about = next(node for node in tree.iter("node") if node.attrib.get("text") == "О приложении")
+            raise AssertionError("About not visible after bounded drawer navigation; "
+                                 "inspect drawer*.xml: " +
+                                 repr([node.attrib.get("text", "") for node in tree.iter("node")]))
         tap(about)
-        tree = dump("about.xml")
-        texts = [node.attrib.get("text", "") for node in tree.iter("node")]
-        assert "Версия 0.1.0-test" in texts, texts
+        deadline = time.monotonic() + 30
+        while True:
+            tree = dump("about.xml")
+            texts = [node.attrib.get("text", "") for node in tree.iter("node")]
+            if "Версия 0.1.0-test" in texts:
+                break
+            if time.monotonic() >= deadline:
+                raise AssertionError("About did not display the expected version: " + repr(texts))
+            time.sleep(1)
         crash = run("-s", "emulator-5554", "logcat", "-b", "crash", "-d")
         (out / "crash.log").write_text(crash)
         assert "Process: " + package not in crash, crash
