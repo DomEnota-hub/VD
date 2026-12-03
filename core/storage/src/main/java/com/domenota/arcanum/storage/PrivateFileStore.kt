@@ -162,6 +162,18 @@ class PrivateFileStore(
         if (available < required) throw InsufficientStorageException(available, required)
     }
 
+    /** Verify a previously published file without reopening or modifying its source. */
+    suspend fun verifyPublished(id: String, expectedSize: Long, expectedSha256: String): Boolean =
+        withContext(Dispatchers.IO) {
+            require(Regex("[A-Za-z0-9_-]{1,100}").matches(id))
+            require(expectedSize >= 0L && Regex("[0-9a-f]{64}").matches(expectedSha256))
+            val target = file(Uri.fromFile(File(directory(), "$id.bin")).toString())
+            if (!target.isFile || target.length() != expectedSize) return@withContext false
+            val coroutineContext = currentCoroutineContext()
+            val actual = target.inputStream().use { fingerprint(it, coroutineContext) }
+            actual.size == expectedSize && hex(actual.hash) == expectedSha256
+        }
+
     fun owns(uri: String): Boolean = try { file(uri); true } catch (_: Exception) { false }
 
     /** Includes missing targets for idempotent crash recovery; rejects traversal and links. */

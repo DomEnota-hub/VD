@@ -1,0 +1,181 @@
+package com.domenota.arcanum
+
+import android.os.SystemClock
+import com.domenota.arcanum.database.ImportDao
+import com.domenota.arcanum.database.ImportItemEntity
+import com.domenota.arcanum.database.ImportMode
+import com.domenota.arcanum.storage.InsufficientStorageException
+import com.domenota.arcanum.storage.PrivateFileStore
+import com.domenota.arcanum.storage.VerifiedFile
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.io.FileNotFoundException
+import java.io.IOException
+
+/** This interface deliberately has no delete operation. */
+internal interface ImportFileAccess {
+    suspend fun copy(row: ImportItemEntity, progress: suspend (Long) -> Unit): VerifiedFile
+    suspend fun verify(row: ImportItemEntity): Boolean
+}
+
+internal class PrivateImportFiles(private val store: PrivateFileStore) : ImportFileAccess {
+    override suspend fun copy(row: ImportItemEntity, progress: suspend (Long) -> Unit): VerifiedFile =
+        store.importUri(row.id, row.sourceUri, row.expectedSize, progress)
+
+    override suspend fun verify(row: ImportItemEntity): Boolean =
+        store.verifyPublished(row.id, requireNotNull(row.verifiedSize), requireNotNull(row.verifiedSha256))
+}
+
+internal data class ImportProgress(val batchId: String, val itemId: String, val copiedBytes: Long,
+                                  val expectedBytes: Long?, val phase: String)
+internal class ImportAccessDenied : CancellationException("Import access is no longer authorized")
+private class BatchPaused : Exception()
+
+/**
+ * A bounded, sequential consumer for the single app process. The future worker
+ * must use this coordinator, not call DAO state transitions independently.
+ * No external deletion; MOVE is explicitly reported as SOURCE_RETAINED here.
+ * Authorization is supplied by the actual gate, never inferred from URI access.
+ */
+internal class TransferCoordinator(
+    private val dao: ImportDao,
+    private val files: ImportFileAccess,
+    private val isAuthorized: () -> Boolean,
+    private val elapsedNow: () -> Long = SystemClock::elapsedRealtime,
+    private val wallNow: () -> Long = System::currentTimeMillis
+) {
+    private val mutableProgress = MutableStateFlow<ImportProgress?>(null)
+    val progress = mutableProgress.asStateFlow()
+
+    private suspend fun requireAccess() {
+        currentCoroutineContext().ensureActive()
+        if (!isAuthorized()) throw ImportAccessDenied()
+    }
+
+    private suspend fun requireReady(row: ImportItemEntity) {
+        requireAccess()
+        if (dao.batch(row.batchId)?.runState != "READY") throw BatchPaused()
+        requireAccess()
+    }
+
+    /**
+     * Reconcile only under the process-wide consumer lock. A canceled operation
+     * leaves its durable checkpoint for the next authorized drain. No busy loop:
+     * callers choose a bounded amount of work and schedule the next drain.
+     */
+    suspend fun drain(maxItems: Int = 32): Int = consumer.withLock {
+        require(maxItems in 1..256)
+        requireAccess()
+        dao.recoverInterruptedCopies()
+        var handled = 0
+        try {
+            while (handled < maxItems) {
+                requireAccess()
+                val committed = dao.nextCommitted()
+                if (committed != null) {
+                    recoverCommitted(committed)
+                    handled++
+                    continue
+                }
+                val next = dao.claimNext() ?: break
+                process(next)
+                handled++
+            }
+            handled
+        } finally {
+            mutableProgress.value = null
+        }
+    }
+
+    private suspend fun process(row: ImportItemEntity) {
+        try {
+            requireReady(row)
+            // A new import ID must never republish bytes over an existing catalog item.
+            check(dao.findMedia(row.id) == null) { "Catalog ID conflict before copy" }
+            mutableProgress.value = ImportProgress(row.batchId, row.id, 0, row.expectedSize, "COPYING")
+            var lastCheck = elapsedNow()
+            val verified = files.copy(row) { bytes ->
+                requireAccess()
+                val now = elapsedNow()
+                if (now < lastCheck || now - lastCheck >= 250L) {
+                    requireReady(row)
+                    mutableProgress.value = ImportProgress(row.batchId, row.id, bytes, row.expectedSize, "COPYING")
+                    lastCheck = now
+                }
+            }
+            requireReady(row)
+            mutableProgress.value = ImportProgress(row.batchId, row.id, verified.sizeBytes,
+                row.expectedSize, "VERIFIED")
+            dao.markVerified(row.id, verified.sizeBytes, verified.sha256)
+            requireReady(row)
+            dao.commitVerified(row.id, wallNow())
+            requireReady(row)
+            // Fresh copy has already been checked and fsynced by PrivateFileStore.
+            finishCommitted(requireNotNull(dao.item(row.id)))
+        } catch (_: BatchPaused) {
+            // If commit already succeeded this is a no-op; resume reconciles it.
+            dao.requeueInterrupted(row.id)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            requireAccess()
+            val reason = when (failure) {
+                is InsufficientStorageException -> "LOW_SPACE"
+                is SecurityException -> "SOURCE_PERMISSION"
+                is FileNotFoundException -> "SOURCE_UNAVAILABLE"
+                is IOException -> "COPY_OR_VERIFY_FAILED"
+                else -> "IMPORT_STATE_ERROR"
+            }
+            if (dao.failBeforeCommit(row.id, reason) != 1) {
+                // Commit may already have succeeded. Do not rewind or remove anything.
+                if (dao.flagCommittedError(row.id, reason) != 1) throw failure
+            }
+        } finally {
+            mutableProgress.value = null
+        }
+    }
+
+    private suspend fun recoverCommitted(row: ImportItemEntity) {
+        try {
+            requireReady(row)
+            val media = dao.findMedia(row.id)
+            val validCatalog = media != null && media.trashedAt == null &&
+                media.storageName == "${row.id}.bin" &&
+                media.sizeBytes == row.verifiedSize && media.sha256 == row.verifiedSha256
+            val validFile = validCatalog && files.verify(row)
+            requireReady(row)
+            if (!validFile) {
+                check(dao.flagCommittedError(row.id, "PRIVATE_FILE_UNVERIFIED") == 1)
+                return
+            }
+            finishCommitted(row)
+        } catch (_: BatchPaused) {
+            // A paused committed item remains durable, excluded from nextCommitted.
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            requireAccess()
+            check(dao.flagCommittedError(row.id, "COMMITTED_CHECK_FAILED") == 1)
+        }
+    }
+
+    private suspend fun finishCommitted(row: ImportItemEntity) {
+        requireReady(row)
+        val mode = ImportMode.valueOf(requireNotNull(dao.batch(row.batchId)).mode)
+        requireAccess()
+        val updated = when (mode) {
+            ImportMode.COPY -> dao.finishCopy(row.id)
+            ImportMode.MOVE -> dao.retainMoveSource(row.id, "SOURCE_DELETE_NOT_ENABLED")
+        }
+        check(updated == 1) { "Unexpected committed checkpoint" }
+    }
+
+    private companion object {
+        val consumer = Mutex()
+    }
+}

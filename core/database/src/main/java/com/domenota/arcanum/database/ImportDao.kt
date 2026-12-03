@@ -128,6 +128,23 @@ abstract class ImportDao {
         WHERE state IN ('COPYING', 'VERIFIED')""")
     abstract suspend fun recoverInterruptedCopies(): Int
 
+    @Query("""SELECT i.* FROM import_items i JOIN import_batches b ON i.batchId = b.id
+        WHERE i.state = 'CATALOG_COMMITTED' AND i.errorCode IS NULL AND b.runState = 'READY'
+        ORDER BY b.createdAt, b.id, i.ordinal LIMIT 1""")
+    abstract suspend fun nextCommitted(): ImportItemEntity?
+
+    @Query("""UPDATE import_items SET state = 'QUEUED', verifiedSize = NULL, verifiedSha256 = NULL, errorCode = NULL
+        WHERE id = :id AND state IN ('COPYING', 'VERIFIED')""")
+    abstract suspend fun requeueInterrupted(id: String): Int
+
+    @Query("""UPDATE import_items SET errorCode = :reason
+        WHERE id = :id AND state = 'CATALOG_COMMITTED'""")
+    abstract suspend fun flagCommittedError(id: String, reason: String): Int
+
+    @Query("""UPDATE import_items SET errorCode = NULL
+        WHERE id = :id AND state = 'CATALOG_COMMITTED' AND errorCode IS NOT NULL""")
+    abstract suspend fun retryCommittedVerification(id: String): Int
+
     private companion object {
         val ID = Regex("[A-Za-z0-9_-]{1,100}")
         val SHA = Regex("[0-9a-f]{64}")
