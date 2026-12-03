@@ -40,4 +40,14 @@
         <item quantity="many">Выбрано %d материалов</item>
         <item quantity="other">Выбрано %d материалов</item>
     </plurals>
+    <string name="import_files">Из файлов</string>
+    <string name="import_shared">Полученные материалы</string>
+    <string name="import_temporary_warning">Часть материалов доступна временно. При утрате доступа потребуется выбрать их снова. Исходники не будут удалены при ошибке.</string>
+    <string name="import_rejected_count">Не удалось добавить: %1$d</string>
+    <string name="import_reject_detail">%1$s: %2$d</string>
+    <string name="import_reject_uri">Неподдерживаемая ссылка</string>
+    <string name="import_reject_type">Неподдерживаемый тип</string>
+    <string name="import_reject_metadata">Нет сведений о файле</string>
+    <string name="import_reject_permission">Нет разрешения на чтение</string>
+    <string name="import_reject_grant">Нет устойчивого доступа</string>
 </resources>

@@ -82,6 +82,10 @@ internal fun GalleryPickerScreen(
 
     LaunchedEffect(data, permissionRevision) {
         // A permission change may revoke previously selected media. Force reselection.
+        val oldBulk = bulkJob
+        oldBulk?.cancel()
+        oldBulk?.join()
+        confirming = false
         selection.clear()
         thumbnailLoader?.clear()
         page = GalleryPage(emptyList(), null)

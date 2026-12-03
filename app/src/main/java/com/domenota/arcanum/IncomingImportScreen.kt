@@ -1,0 +1,120 @@
+package com.domenota.arcanum
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.domenota.arcanum.database.ImportMode
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+/** Shared SAF/Share surface. Caller must mount it only after the actual access gate. */
+@Composable
+internal fun IncomingImportScreen(
+    request: IncomingImport,
+    documents: DocumentSources,
+    isAuthorized: () -> Boolean,
+    onCancel: () -> Unit,
+    onConfirm: suspend (List<ImportSource>, ImportMode) -> Unit
+) {
+    var selection by remember(request.id) { mutableStateOf<DocumentSelection?>(null) }
+    var loading by remember(request.id) { mutableStateOf(true) }
+    var failure by remember(request.id) { mutableStateOf(false) }
+    var confirming by remember(request.id) { mutableStateOf(false) }
+    var busy by remember(request.id) { mutableStateOf(false) }
+    var submitted by remember(request.id) { mutableStateOf(false) }
+    var revision by remember(request.id) { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(request.id, revision, documents) {
+        loading = true
+        failure = false
+        selection = null
+        try {
+            if (!isAuthorized()) throw ImportAccessDenied()
+            val resolved = request.resolve(documents)
+            if (!isAuthorized()) throw ImportAccessDenied()
+            selection = resolved
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { failure = true }
+        finally { loading = false }
+    }
+    BackHandler(enabled = !busy) {
+        if (confirming) confirming = false else onCancel()
+    }
+    val result = selection
+    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(if (request.kind == IncomingImportKind.DOCUMENTS)
+                R.string.import_files else R.string.import_shared), style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.weight(1f))
+            TextButton(onClick = onCancel, enabled = !busy) { Text(stringResource(R.string.import_cancel)) }
+        }
+        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (failure) {
+            Text(stringResource(R.string.import_read_error), color = MaterialTheme.colorScheme.error)
+            TextButton(onClick = { revision++ }, enabled = !busy && !loading && result == null) {
+                Text(stringResource(R.string.import_retry))
+            }
+        }
+        if (result != null) {
+            val count = result.accepted.size
+            Text(pluralStringResource(R.plurals.import_selected_count, count, count))
+            if (result.temporaryUris.isNotEmpty())
+                Text(stringResource(R.string.import_temporary_warning), style = MaterialTheme.typography.bodySmall)
+            if (result.rejected.isNotEmpty()) {
+                Text(stringResource(R.string.import_rejected_count, result.rejected.size),
+                    color = MaterialTheme.colorScheme.error)
+                result.rejected.groupingBy { it.reason }.eachCount().forEach { (reason, amount) ->
+                    val label = when (reason) {
+                        SourceRejection.INVALID_URI -> R.string.import_reject_uri
+                        SourceRejection.UNSUPPORTED_TYPE -> R.string.import_reject_type
+                        SourceRejection.METADATA_UNAVAILABLE -> R.string.import_reject_metadata
+                        SourceRejection.READ_PERMISSION -> R.string.import_reject_permission
+                        SourceRejection.TEMPORARY_GRANT -> R.string.import_reject_grant
+                    }
+                    Text(stringResource(R.string.import_reject_detail, stringResource(label), amount),
+                        style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            if (count == 0) Text(stringResource(R.string.import_no_items))
+            LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+                items(result.accepted, key = { it.uri }) { source ->
+                    Text(source.name, Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    HorizontalDivider()
+                }
+            }
+            Button(onClick = { confirming = true }, enabled = !busy && !submitted && count > 0,
+                modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.import_continue)) }
+        }
+    }
+
+    if (confirming && result != null) {
+        ImportConfirmationDialog(summarizeSources(result.accepted), busy, onDismiss = {
+            if (!busy) confirming = false
+        }, onConfirm = { mode ->
+            if (!busy && !submitted) {
+                busy = true
+                scope.launch {
+                    try {
+                        if (!isAuthorized()) throw ImportAccessDenied()
+                        // The caller must consume request.id only after durable enqueue succeeds.
+                        onConfirm(result.accepted, mode)
+                        submitted = true
+                        confirming = false
+                    } catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Exception) { failure = true; confirming = false }
+                    finally { busy = false }
+                }
+            }
+        })
+    }
+}

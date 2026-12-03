@@ -216,7 +216,8 @@ internal class GallerySources(context: Context, private val isAuthorized: () -> 
 
 internal enum class SourceRejection { INVALID_URI, UNSUPPORTED_TYPE, METADATA_UNAVAILABLE, READ_PERMISSION, TEMPORARY_GRANT }
 internal data class RejectedSource(val uri: String, val reason: SourceRejection)
-internal data class DocumentSelection(val accepted: List<ImportSource>, val rejected: List<RejectedSource>)
+internal data class DocumentSelection(val accepted: List<ImportSource>, val rejected: List<RejectedSource>,
+                                      val temporaryUris: Set<String> = emptySet())
 
 /** ACTION_OPEN_DOCUMENT rather than GET_CONTENT; only read access is requested. */
 internal fun documentPickerIntent(): Intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -235,7 +236,8 @@ internal fun documentResultUris(data: Intent): List<Uri> = linkedSetOf<Uri>().ap
 }.toList()
 
 internal class DocumentSources(context: Context, private val isAuthorized: () -> Boolean) {
-    private val resolver = context.applicationContext.contentResolver
+    private val appContext = context.applicationContext
+    private val resolver = appContext.contentResolver
 
     private suspend fun requireAccess() {
         currentCoroutineContext().ensureActive()
@@ -246,11 +248,20 @@ internal class DocumentSources(context: Context, private val isAuthorized: () ->
      * Called only after unlock, on RESULT_OK. Return temporary grants separately,
      * rather than promise recovery after process death. Never request write/delete.
      */
-    suspend fun readResult(data: Intent): DocumentSelection = withContext(Dispatchers.IO) {
+    suspend fun readResult(data: Intent): DocumentSelection =
+        readSelection(data, fromShare = false)
+
+    suspend fun readShare(data: Intent): DocumentSelection =
+        readSelection(data, fromShare = true)
+
+    private suspend fun readSelection(data: Intent, fromShare: Boolean): DocumentSelection =
+        withContext(Dispatchers.IO) {
         requireAccess()
         val accepted = mutableListOf<ImportSource>()
         val rejected = mutableListOf<RejectedSource>()
-        for (uri in documentResultUris(data)) {
+        val temporary = mutableSetOf<String>()
+        val uris = if (fromShare) shareResultUris(data) else documentResultUris(data)
+        for (uri in uris) {
             requireAccess()
             val key = uri.toString()
             if (uri.scheme != ContentResolver.SCHEME_CONTENT || uri.authority.isNullOrBlank()) {
@@ -286,8 +297,16 @@ internal class DocumentSources(context: Context, private val isAuthorized: () ->
                         // Provider did not allow a durable grant; keep the rejection explicit.
                     }
                 }
-                if (!persisted()) rejected += RejectedSource(key, SourceRejection.TEMPORARY_GRANT)
-                else accepted += source
+                if (persisted()) {
+                    accepted += source
+                } else if (fromShare && appContext.checkUriPermission(uri, android.os.Process.myPid(),
+                        android.os.Process.myUid(), Intent.FLAG_GRANT_READ_URI_PERMISSION) ==
+                        PackageManager.PERMISSION_GRANTED) {
+                    // A share grant is temporary. Queue must report a lost source and
+                    // request reselection after death/reboot, never assume durable access.
+                    temporary += key
+                    accepted += source
+                } else rejected += RejectedSource(key, SourceRejection.TEMPORARY_GRANT)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: SecurityException) {
@@ -297,7 +316,7 @@ internal class DocumentSources(context: Context, private val isAuthorized: () ->
             }
         }
         requireAccess()
-        DocumentSelection(accepted, rejected)
+        DocumentSelection(accepted, rejected, temporary)
     }
 }
 
