@@ -1,0 +1,19 @@
+package com.domenota.arcanum.database
+
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
+import androidx.room.PrimaryKey
+
+@Entity(tableName = "categories")
+data class CategoryEntity(@PrimaryKey val id: String, val name: String)
+
+@Entity(tableName = "tags", indices = [Index(value = ["normalizedName"], unique = true)])
+data class TagEntity(@PrimaryKey val id: String, val name: String, val normalizedName: String)
+
+@Entity(tableName = "media_tags", primaryKeys = ["mediaId", "tagId"],
+    foreignKeys = [
+        ForeignKey(entity = MediaEntity::class, parentColumns = ["id"], childColumns = ["mediaId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(entity = TagEntity::class, parentColumns = ["id"], childColumns = ["tagId"], onDelete = ForeignKey.CASCADE)
+    ], indices = [Index("tagId")])
+data class MediaTagEntity(val mediaId: String, val tagId: String)

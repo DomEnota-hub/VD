@@ -1,0 +1,21 @@
+#!/usr/bin/env python3
+"""Check the actual merged release manifest and require an unsigned release artifact."""
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+apk = Path(sys.argv[1]).resolve()
+sdk = Path(os.environ["ANDROID_HOME"])
+build_tools = sdk / "build-tools" / "35.0.0"
+result = subprocess.run([str(build_tools / "aapt"), "dump", "xmltree", str(apk), "AndroidManifest.xml"],
+                        check=True, text=True, capture_output=True).stdout
+assert "android.permission.INTERNET" not in result, "INTERNET permission in release"
+assert re.search(r"android:allowBackup.*=\(type 0x12\)0x0", result), "backup must be disabled"
+assert "com.domenota.arcanum.debug" not in result, "debug package in release"
+assert "com.domenota.arcanum" in result, "unexpected release applicationId"
+verification = subprocess.run([str(build_tools / "apksigner"), "verify", str(apk)],
+                              capture_output=True)
+assert verification.returncode != 0, "release must remain unsigned for future local signing"
+print("PASS: merged release has no INTERNET, backup disabled, release ID and unsigned APK")

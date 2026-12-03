@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""Exercise the real launcher in one process/network namespace with the emulator."""
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+
+repo = Path(__file__).resolve().parents[1]
+sdk = Path(sys.argv[1]).resolve()
+avd_home = Path(sys.argv[2]).resolve()
+out = repo / "docs/qa/foundation"
+out.mkdir(parents=True, exist_ok=True)
+env = os.environ.copy()
+env.update(ANDROID_HOME=str(sdk), ANDROID_AVD_HOME=str(avd_home), ANDROID_I_WANT_MY_TCG="yes")
+adb = str(sdk / "platform-tools/adb")
+
+def run(*args, check=True, timeout=60):
+    return subprocess.run([adb, *args], env=env, check=check,
+                          capture_output=True, text=True, timeout=timeout).stdout
+
+def bounds(node):
+    values = list(map(int, re.findall(r"\d+", node.attrib["bounds"])))
+    return values
+
+def dump(name):
+    run("-s", "emulator-5554", "shell", "uiautomator", "dump", "/sdcard/arcanum-ui.xml", timeout=45)
+    xml = run("-s", "emulator-5554", "exec-out", "cat", "/sdcard/arcanum-ui.xml")
+    (out / name).write_text(xml)
+    return ET.fromstring(xml)
+
+def tap(node):
+    x1, y1, x2, y2 = bounds(node)
+    run("-s", "emulator-5554", "shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2))
+
+with (out / "emulator.log").open("w") as log:
+    emulator = subprocess.Popen([
+        str(sdk / "emulator/emulator"), "-avd", "arcanum-workspace35",
+        "-accel", "off", "-gpu", "swiftshader_indirect", "-no-window", "-no-audio",
+        "-no-snapshot", "-no-metrics", "-read-only", "-memory", "1536", "-cores", "2"
+    ], env=env, stdout=log, stderr=subprocess.STDOUT)
+    try:
+        run("start-server")
+        deadline = time.monotonic() + 600
+        while time.monotonic() < deadline:
+            if emulator.poll() is not None:
+                raise RuntimeError("Emulator exited; inspect emulator.log")
+            try:
+                if run("-s", "emulator-5554", "shell", "getprop", "sys.boot_completed", check=False, timeout=10).strip() == "1":
+                    break
+            except subprocess.TimeoutExpired:
+                pass
+            time.sleep(2)
+        else:
+            raise TimeoutError("Emulator did not complete boot in 600 seconds")
+        print("Android boot completed", flush=True)
+        run("-s", "emulator-5554", "shell", "input", "keyevent", "82")
+        apk = repo / "app/build/outputs/apk/debug/app-debug.apk"
+        assert apk.is_file(), "Debug APK must be built before QA"
+        install = run("-s", "emulator-5554", "install", "-r", str(apk), timeout=120)
+        assert "Success" in install, install
+        package = "com.domenota.arcanum.debug"
+        resolved = run("-s", "emulator-5554", "shell", "cmd", "package", "resolve-activity", "--brief", package)
+        (out / "resolved-activity.txt").write_text(resolved)
+        assert "com.domenota.arcanum.MainActivity" in resolved, resolved
+        run("-s", "emulator-5554", "shell", "cmd", "connectivity", "airplane-mode", "enable")
+        launch = run("-s", "emulator-5554", "shell", "am", "start", "-W", "-n",
+                     package + "/com.domenota.arcanum.MainActivity", timeout=120)
+        (out / "launch.txt").write_text(launch)
+        assert "Error" not in launch, launch
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            tree = dump("library.xml")
+            texts = [node.attrib.get("text", "") for node in tree.iter("node")]
+            if "Arcanum" in texts and "0 материалов" in texts:
+                break
+            time.sleep(2)
+        else:
+            raise AssertionError("Actual launcher UI did not show the empty Room catalog")
+        menu = next(node for node in tree.iter("node") if node.attrib.get("content-desc") == "Открыть меню")
+        tap(menu)
+        tree = dump("drawer.xml")
+        about = next((node for node in tree.iter("node") if node.attrib.get("text") == "О приложении"), None)
+        if about is None:
+            scroll = next(node for node in tree.iter("node") if node.attrib.get("scrollable") == "true")
+            x1, y1, x2, y2 = bounds(scroll)
+            run("-s", "emulator-5554", "shell", "input", "swipe",
+                str((x1+x2)//2), str(y1+(y2-y1)*4//5),
+                str((x1+x2)//2), str(y1+(y2-y1)//4), "500")
+            tree = dump("drawer-scrolled.xml")
+            about = next(node for node in tree.iter("node") if node.attrib.get("text") == "О приложении")
+        tap(about)
+        tree = dump("about.xml")
+        texts = [node.attrib.get("text", "") for node in tree.iter("node")]
+        assert "Версия 0.1.0-test" in texts, texts
+        crash = run("-s", "emulator-5554", "logcat", "-b", "crash", "-d")
+        (out / "crash.log").write_text(crash)
+        assert "Process: " + package not in crash, crash
+        (out / "result.txt").write_text(
+            "PASS: API35 software emulator; debug install; real resolved launcher; airplane mode; "
+            "empty Room catalog 0 материалов; menu and About show actual version; no app crash.\n"
+            "Not a physical-device test. No import/viewer/performance/update scenario tested.\n"
+        )
+        print("PASS: real launcher, empty catalog, menu, About, airplane mode; no app crash", flush=True)
+    finally:
+        if emulator.poll() is None:
+            emulator.terminate()
+            try: emulator.wait(timeout=10)
+            except subprocess.TimeoutExpired: emulator.kill()
+        run("kill-server", check=False)

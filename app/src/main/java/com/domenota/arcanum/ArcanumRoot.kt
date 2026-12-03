@@ -1,0 +1,108 @@
+package com.domenota.arcanum
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.domenota.arcanum.database.CatalogDatabase
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+private enum class Destination(val title: Int) {
+    LIBRARY(R.string.library), FAVORITES(R.string.favorites), CONTINUE(R.string.continue_watching),
+    CATEGORIES(R.string.categories), COLLECTIONS(R.string.collections), TAGS(R.string.tags),
+    PEOPLE(R.string.people), MARKERS(R.string.markers), TRASH(R.string.trash),
+    SETTINGS(R.string.settings), ABOUT(R.string.about)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ArcanumRoot(catalog: CatalogDatabase) {
+    var destination by rememberSaveable { mutableStateOf(Destination.LIBRARY) }
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    var count by remember { mutableStateOf<Int?>(null) }
+    var catalogError by remember { mutableStateOf(false) }
+    LaunchedEffect(catalog) {
+        try { catalog.mediaDao().observeActiveCount().collect { count = it } }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { catalogError = true }
+    }
+    ModalNavigationDrawer(
+        drawerState = drawer,
+        drawerContent = {
+            ModalDrawerSheet(Modifier.fillMaxWidth(.85f).widthIn(max = 360.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 16.dp)) {
+                    Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.padding(horizontal = 16.dp))
+                    Text(stringResource(R.string.personal_library), style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                    Destination.entries.forEach { item ->
+                        if (item in listOf(Destination.CATEGORIES, Destination.TRASH, Destination.SETTINGS)) {
+                            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                        }
+                        NavigationDrawerItem(
+                            label = { Text(stringResource(item.title)) },
+                            selected = destination == item,
+                            onClick = { destination = item; scope.launch { drawer.close() } },
+                            modifier = Modifier.padding(horizontal = 12.dp)
+                        )
+                    }
+                }
+            }
+        }
+    ) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = { Text(stringResource(if (destination == Destination.LIBRARY) R.string.app_name else destination.title)) },
+                    navigationIcon = { IconButton(onClick = { scope.launch { drawer.open() } }) {
+                        Icon(Icons.Default.Menu, contentDescription = stringResource(R.string.menu))
+                    } },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
+                )
+            },
+            containerColor = MaterialTheme.colorScheme.background
+        ) { insets ->
+            Column(Modifier.fillMaxSize().padding(insets).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                when (destination) {
+                    Destination.LIBRARY -> {
+                        if (catalogError) Text(stringResource(R.string.catalog_error), color = MaterialTheme.colorScheme.error)
+                        else if (count == null) {
+                            CircularProgressIndicator()
+                            Text(stringResource(R.string.loading))
+                        }
+                        else {
+                            Text(pluralStringResource(R.plurals.material_count, count!!, count!!),
+                                style = MaterialTheme.typography.bodySmall)
+                            if (count == 0) EmptyState(stringResource(R.string.empty_library))
+                        }
+                    }
+                    Destination.ABOUT -> {
+                        Text(stringResource(R.string.version, BuildConfig.VERSION_NAME))
+                        Text(stringResource(R.string.offline_description))
+                        Text(stringResource(R.string.development_status), style = MaterialTheme.typography.bodySmall)
+                    }
+                    else -> EmptyState(stringResource(R.string.empty_section))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.EmptyState(text: String) {
+    Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+        Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}

@@ -1,0 +1,24 @@
+# Проверки — фундамент этапа 2, 03.12.2026
+
+## Выполнено автоматически
+Команда: `JAVA_HOME=<Temurin17> ANDROID_HOME=<SDK> python3 tools/gradle_local.py :core:model:test testDebugUnitTest lintDebug assembleDebug assembleRelease --no-daemon --console=plain`.
+Результат: BUILD SUCCESSFUL, 292 задачи, 2m36s. 9 тестов, 0 failures/errors:
+- CatalogRulesTest: 4 — е/ё/регистр/пробелы, Long >4GiB/неизвестный размер, границы меток, запрет удаления до каталога.
+- CatalogDatabaseTest (Robolectric API35): 3 — удаление категории сохраняет материал, trash/restore сохраняет связи и прогресс, повторная связь не дублируется.
+- MainActivityTest (Robolectric API35): 2 — launcher Activity создаёт secure window и не требует INTERNET; русские счётчики независимо от системного языка.
+
+Схема Room1 экспортирована, разрушительные миграции не включены. Проверка реального merged release APK `tools/check_release.py`: нет INTERNET, allowBackup=false, release ID com.domenota.arcanum, APK не подписан.
+
+## Артефакты и типы
+- `app/build/outputs/apk/debug/app-debug.apk`: стандартная тестовая debug-подпись, package com.domenota.arcanum.debug, версия0.1.0-test. SHA256 b038619bdaad4479dda340db1c198a4ff5e3a3b345d358406f1707b4ed87ab25.
+- `app/build/outputs/apk/release/app-release-unsigned.apk`: без подписи, package com.domenota.arcanum, версия0.1.0. SHA256 9be5d0b1c865610a207748ea54c786930991125cec5623c4ffa5b35f5a584809.
+Это ранний фундамент, не готовое приложение для личных данных. Импорт/просмотрщики/полные разделы ещё не реализованы. Итоговый релиз не публиковался. Ключ и пароли не использованы.
+
+## Замечания
+Lint app: 0 errors, 3 warnings — закреплённый старый Compose BOM, избыточный -v26 qualifier при min26, отсутствующая monochrome-версия иконки. Утверждённый PNG не изменён; добавлена adaptive-оболочка. Monochrome остаётся открытой деталью до подготовки финальной иконки.
+Kapt предупреждает о fallback language1.9 и неиспользованных processor options при test-compilation. Сборку и тесты не блокирует.
+Нативная libandroidx.graphics.path.so упакована без stripping; совместимость страниц16KiB и работа на реальном устройстве пока отдельно не проверены.
+
+## Ещё не проверено
+Реальный launcher/навигация в эмуляторе сейчас проверяются отдельным QA. Физическое устройство, импорт/экспорт, восстановление после сбоя, PIN/биометрия, медиапросмотр, миграции между версиями, обновление с сохранением пользовательских файлов, 100–500+GiB / 50000+ / >4GiB на Android не проверены.
+Полные критерии FR-01…FR-20 не закрыты. Наличие схемы, экрана или helper-функции не означает готовность функции.

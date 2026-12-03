@@ -1,0 +1,29 @@
+<resources>
+    <string name="app_name">Arcanum</string>
+    <string name="library">Все материалы</string>
+    <string name="favorites">Избранное</string>
+    <string name="continue_watching">Продолжить просмотр</string>
+    <string name="categories">Категории</string>
+    <string name="collections">Коллекции</string>
+    <string name="tags">Теги</string>
+    <string name="people">Люди</string>
+    <string name="markers">Метки и закладки</string>
+    <string name="trash">Корзина</string>
+    <string name="settings">Настройки</string>
+    <string name="about">О приложении</string>
+    <string name="menu">Открыть меню</string>
+    <string name="personal_library">Персональная медиатека</string>
+    <string name="loading">Загрузка каталога…</string>
+    <string name="empty_library">Здесь будут ваши фотографии, видео и PDF</string>
+    <string name="empty_section">В этом разделе пока нет записей</string>
+    <string name="version">Версия %1$s</string>
+    <string name="offline_description">Автономная медиатека. Материалы и каталог хранятся на устройстве.</string>
+    <string name="development_status">Ранняя тестовая сборка. Реализация функций продолжается.</string>
+    <string name="catalog_error">Не удалось открыть каталог. Перезапустите приложение. Данные не удалены.</string>
+    <plurals name="material_count">
+        <item quantity="one">%d материал</item>
+        <item quantity="few">%d материала</item>
+        <item quantity="many">%d материалов</item>
+        <item quantity="other">%d материалов</item>
+    </plurals>
+</resources>

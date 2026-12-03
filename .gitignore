@@ -1,0 +1,13 @@
+*.iml
+.gradle/
+**/build/
+local.properties
+.idea/
+.superpowers/
+*.jks
+*.keystore
+*.p12
+*signing-private*
+__pycache__/
+*.pyc
+.working/
