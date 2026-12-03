@@ -34,6 +34,12 @@ jobs:
         run: ./gradlew --no-daemon :core:model:test testDebugUnitTest lintDebug assembleDebug assembleRelease
       - name: Check release privacy and signature
         run: python3 tools/check_release.py app/build/outputs/apk/release/app-release-unsigned.apk
+      - name: Reserve disk for the Android 35 data image
+        run: |
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          sudo rm -rf -- /usr/share/dotnet
+          df -h "$HOME"
       - name: Enable KVM for native launcher QA
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -46,7 +52,6 @@ jobs:
           target: default
           arch: x86_64
           profile: pixel_2
-          disk-size: 2048M
           emulator-boot-timeout: 300
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics
