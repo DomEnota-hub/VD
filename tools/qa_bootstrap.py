@@ -509,6 +509,13 @@ with (out / "emulator.log").open("w") as log:
         run("-s", "emulator-5554", "shell", "wm", "dismiss-keyguard")
         apk = repo / "app/build/outputs/apk/debug/app-debug.apk"
         assert apk.is_file(), "Debug APK must be built before QA"
+        # Validate About against the actual debug APK, not a hard-coded release name.
+        badging = subprocess.check_output(
+            [str(sdk / "build-tools/35.0.0/aapt"), "dump", "badging", str(apk)],
+            env=env, text=True, timeout=30)
+        version = re.search(r"^package: .*\bversionName='([^']+)'", badging, re.MULTILINE)
+        assert version is not None, "Debug APK must report a versionName"
+        expected_about = "Версия " + version.group(1)
         install = run("-s", "emulator-5554", "install", "-r", str(apk), timeout=120)
         assert "Success" in install, install
         package = "com.domenota.arcanum.debug"
@@ -599,13 +606,13 @@ with (out / "emulator.log").open("w") as log:
         while True:
             tree = dump("about.xml")
             texts = [node.attrib.get("text", "") for node in tree.iter("node")]
-            if "Версия 0.1.0-test" in texts:
+            if expected_about in texts:
                 break
             if time.monotonic() >= deadline:
                 raise AssertionError("About did not display the expected version: " + repr(texts))
             time.sleep(1)
         if visual:
-            capture_visual(package, "04-about", lambda n: n.attrib.get("text") == "Версия 0.1.0-test")
+            capture_visual(package, "04-about", lambda n: n.attrib.get("text") == expected_about)
             navigate_visual(package, "Настройки")
             set_screenshot_block(package, True)
             (visual_out / "review.txt").write_text(
