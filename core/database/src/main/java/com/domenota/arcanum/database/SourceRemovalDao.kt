@@ -83,6 +83,37 @@ abstract class SourceRemovalDao {
         return saveOutcome(id, state, outcome.name, now) == 1
     }
 
+    @Query("""UPDATE import_items SET state = 'COMPLETED', errorCode = NULL
+        WHERE id = :itemId AND state = 'SOURCE_RETAINED' AND errorCode = 'SOURCE_DELETE_NOT_ENABLED'
+        AND EXISTS (SELECT 1 FROM import_batches b WHERE b.id = import_items.batchId AND b.mode = 'MOVE')""")
+    protected abstract suspend fun markMoveComplete(itemId: String): Int
+
+    /**
+     * Atomically record terminal evidence and, only for a verified provider
+     * result, complete MOVE. Caller must independently recheck private bytes,
+     * correlate the real result and hold the shared operation lock.
+     * Remains disconnected until provider/device acceptance.
+     */
+    @Transaction
+    open suspend fun finishMoveAttempt(id: String, outcome: SourceRemovalOutcome, now: Long): Boolean {
+        require(now >= 0L)
+        val a = attempt(id) ?: return false
+        if (a.state != "REQUESTED") return false
+        if (outcome == SourceRemovalOutcome.REMOVED_VERIFIED) {
+            val row = requireNotNull(importItem(a.itemId))
+            val current = requireNotNull(media(a.itemId))
+            check(row.state == "SOURCE_RETAINED" && row.errorCode == "SOURCE_DELETE_NOT_ENABLED" &&
+                row.sourceUri == a.sourceUri && row.verifiedSize == a.verifiedSize &&
+                row.verifiedSha256 == a.verifiedSha256)
+            check(current.trashedAt == null && current.storageName == a.storageName &&
+                current.sizeBytes == a.verifiedSize && current.sha256 == a.verifiedSha256)
+        }
+        if (!recordOutcome(id, outcome, maxOf(now, a.createdAt))) return false
+        if (outcome == SourceRemovalOutcome.REMOVED_VERIFIED)
+            check(markMoveComplete(a.itemId) == 1) { "MOVE checkpoint conflict" }
+        return true
+    }
+
     /**
      * Call ONLY after proving the previous consumer and any associated system
      * request are no longer owned by a live run. An interrupted intent is UNKNOWN,

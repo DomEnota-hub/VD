@@ -239,7 +239,9 @@ internal class TransferCoordinator(
         check(updated == 1) { "Unexpected committed checkpoint" }
     }
 
-    private companion object {
-        val consumer = Mutex()
+    internal companion object {
+        // Shared by import and the future foreground source-removal owner.
+        // Never hold this mutex while waiting for an OS confirmation dialog.
+        internal val consumer = Mutex()
     }
 }

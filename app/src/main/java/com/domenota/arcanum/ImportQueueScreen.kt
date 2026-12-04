@@ -176,6 +176,9 @@ internal fun ImportQueueScreen(
                 if (value.runState == "PAUSED") Text(stringResource(R.string.import_paused))
                 if (active != null) CurrentImportProgress(active.progress)
                 val work = value.queuedCount + value.copyingCount + value.verifiedCount + value.committedCount
+                // The exact claim guard lives in Room; this notice is conservative.
+                if (value.mode == "MOVE" && value.retainedCount > 0 && value.queuedCount > 0)
+                    Text(stringResource(R.string.import_move_waiting_source), style = MaterialTheme.typography.bodySmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (value.runState == "READY" && active != null)
                         OutlinedButton(onClick = { action { onPause(id) } }, enabled = !busy) {

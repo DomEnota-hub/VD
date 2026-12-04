@@ -1,3 +1,9 @@
+# Минимум: MOVE backpressure / reconciliation
+
+Добавлен обязательный Room claim guard: MOVE не начинает следующий файл, пока предшествующий CATALOG_COMMITTED, SOURCE_RETAINED (кроме явно выбранного KEEP_BOTH) или DUPLICATE_PENDING. COPY unchanged. Перезапуск drain не обходит guard. SourceRemovalDao.finishMoveAttempt атомарно фиксирует verified provider outcome и COMPLETED, denial/unknown остаются retained. Shared consumer lock подготовлен для будущего foreground owner. 5 test methods × API26/35 (10 новых invocations), не запускались. Необратимые операции по-прежнему отключены. Full55 immutable earlier SHA; no new CI marker. Следующий шаг конкретные Android consent/SAF routes, wiring and actual QA.
+
+---
+
 # Минимум: видео и PDF, подготовленная группа
 
 Full55 run47317920711 на7bce36f проверяет исправление нейтрального busy ожидания и фото, не этот код. ML pinned7f72377 LocalVideoPlayer reviewed; Media3 1.9.0 (same as donor) progressive file-only, no extra copy, secure dialog, pause/release, 10s seek, 3s controls, periodic active-only resume. PDF platform PdfRenderer read-only seekable FD, bounded lazy vertical pages, original colors, secure dialog. Library cards now open image/video/PDF viewers, metadata via separate ⋮. 2 new pure tests not run. No schema change, no gate/source-delete/ML changes. No CI marker while Full55 active. Remaining viewer functionality and actual QA described docs/MINIMUM_VIEWERS.md. Next: actual transfer path without permanent duplicates, source removal must not be enabled without verified provider QA. 

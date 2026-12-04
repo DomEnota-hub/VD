@@ -259,6 +259,28 @@ class TransferCoordinatorTest {
         assertEquals(1, db.mediaDao().activeCount())
     }
 
+    @Test fun moveStopsAfterOneRetainedFileEvenWhenExplicitlyDrainedAgain() = runBlocking<Unit> {
+        enqueue(ImportMode.MOVE, 3)
+        val c = coordinator()
+        assertEquals(1, c.drain("b"))
+        assertEquals("SOURCE_RETAINED", dao.item("i0")!!.state)
+        assertEquals("QUEUED", dao.item("i1")!!.state)
+        assertEquals(0, c.drain("b"))
+        assertEquals(0, dao.claim("i1"))
+        assertEquals(1, copies)
+    }
+
+    @Test fun moveStopsAtUnresolvedDuplicateWithoutCopyingNextItem() = runBlocking<Unit> {
+        existing()
+        enqueue(ImportMode.MOVE, 2)
+        val c = coordinator()
+        assertEquals(1, c.drain("b"))
+        assertEquals("DUPLICATE_PENDING", dao.item("i0")!!.state)
+        assertEquals("QUEUED", dao.item("i1")!!.state)
+        assertEquals(0, c.drain("b"))
+        assertEquals(1, copies)
+    }
+
     @Test fun explicitKeepBothCopyPublishesExistingVerifiedBytesWithoutCopyingAgain() = runBlocking<Unit> {
         existing()
         enqueue()

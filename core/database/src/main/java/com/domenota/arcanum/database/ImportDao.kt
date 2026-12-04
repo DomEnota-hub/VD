@@ -113,12 +113,25 @@ abstract class ImportDao {
     @Query("""SELECT i.* FROM import_items i JOIN import_batches b ON i.batchId = b.id
         WHERE i.state = 'QUEUED' AND b.runState = 'READY'
         AND (:batchId IS NULL OR b.id = :batchId)
+        AND (b.mode != 'MOVE' OR NOT EXISTS (
+            SELECT 1 FROM import_items waiting WHERE waiting.batchId = b.id
+            AND (waiting.state IN ('CATALOG_COMMITTED', 'DUPLICATE_PENDING')
+                OR (waiting.state = 'SOURCE_RETAINED'
+                    AND COALESCE(waiting.errorCode, '') != 'DUPLICATE_KEEP_BOTH_SOURCE_RETAINED'))))
         AND NOT EXISTS (SELECT 1 FROM import_items busy WHERE busy.state IN ('COPYING', 'VERIFIED')
             AND (:batchId IS NULL OR busy.batchId = :batchId))
         ORDER BY b.createdAt, b.id, i.ordinal LIMIT 1""")
     abstract suspend fun nextQueued(batchId: String? = null): ImportItemEntity?
 
-    @Query("UPDATE import_items SET state = 'COPYING', errorCode = NULL WHERE id = :id AND state = 'QUEUED'")
+    /** Same backpressure at the atomic claim boundary, not just in the selection query. */
+    @Query("""UPDATE import_items SET state = 'COPYING', errorCode = NULL
+        WHERE id = :id AND state = 'QUEUED'
+        AND EXISTS (SELECT 1 FROM import_batches b WHERE b.id = import_items.batchId
+            AND b.runState = 'READY' AND (b.mode != 'MOVE' OR NOT EXISTS (
+                SELECT 1 FROM import_items waiting WHERE waiting.batchId = b.id
+                AND (waiting.state IN ('COPYING', 'VERIFIED', 'CATALOG_COMMITTED', 'DUPLICATE_PENDING')
+                    OR (waiting.state = 'SOURCE_RETAINED'
+                        AND COALESCE(waiting.errorCode, '') != 'DUPLICATE_KEEP_BOTH_SOURCE_RETAINED')))))""")
     abstract suspend fun claim(id: String): Int
 
     @Transaction

@@ -128,6 +128,40 @@ class SourceRemovalDaoTest {
         assertEquals("SOURCE_RETAINED", imports.item("i")!!.state)
     }
 
+    @Test fun liveVerifiedMoveOutcomeAtomicallyCompletesExactlyOneItem() = runBlocking<Unit> {
+        prepare()
+        journal.recordIntent("a", "i", proof, 10)
+        val before = db.mediaDao().find("i")
+        assertTrue(journal.finishMoveAttempt("a", SourceRemovalOutcome.REMOVED_VERIFIED, 5))
+        assertEquals("REMOVED", journal.attempt("a")!!.state)
+        assertEquals("COMPLETED", imports.item("i")!!.state)
+        assertNull(imports.item("i")!!.errorCode)
+        assertEquals(before, db.mediaDao().find("i"))
+        assertFalse(journal.finishMoveAttempt("a", SourceRemovalOutcome.REMOVED_VERIFIED, 11))
+    }
+
+    @Test fun deniedMoveResultNeverCompletesQueue() = runBlocking<Unit> {
+        prepare()
+        journal.recordIntent("a", "i", proof, 3)
+        assertTrue(journal.finishMoveAttempt("a", SourceRemovalOutcome.USER_DENIED, 4))
+        assertEquals("SOURCE_RETAINED", imports.item("i")!!.state)
+        assertFalse(journal.finishMoveAttempt("a", SourceRemovalOutcome.REMOVED_VERIFIED, 5))
+        assertNotNull(db.mediaDao().find("i"))
+    }
+
+    @Test fun changedCatalogRollsBackOutcomeAndKeepsDurableIntent() = runBlocking<Unit> {
+        prepare()
+        journal.recordIntent("a", "i", proof, 3)
+        db.mediaDao().setTrashed("i", 4)
+        assertTrue(runCatching {
+            journal.finishMoveAttempt("a", SourceRemovalOutcome.REMOVED_VERIFIED, 5)
+        }.isFailure)
+        assertEquals("REQUESTED", journal.attempt("a")!!.state)
+        assertEquals("SOURCE_RETAINED", imports.item("i")!!.state)
+        assertEquals(1, journal.recoverInterrupted(6))
+        assertEquals("UNKNOWN", journal.attempt("a")!!.state)
+    }
+
     @Test fun recordedVerifiedRemovalDoesNotYetAdvanceQueueOrRemovePrivateRecord() = runBlocking<Unit> {
         prepare()
         journal.recordIntent("a", "i", proof, 3)
