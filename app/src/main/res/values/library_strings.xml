@@ -15,4 +15,8 @@
     <string name="library_undo">Отменить</string>
     <string name="library_restore">Восстановить</string>
     <string name="library_close">Закрыть</string>
+    <string name="library_display">Вид медиатеки</string>
+    <string name="library_grid">Сетка: %1$d в ряд</string>
+    <string name="library_feed">Крупная лента</string>
+    <string name="library_labels">Названия и размер в сетке</string>
 </resources>

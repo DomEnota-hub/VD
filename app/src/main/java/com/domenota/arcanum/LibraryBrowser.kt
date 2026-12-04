@@ -3,6 +3,9 @@ package com.domenota.arcanum
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -12,6 +15,11 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.ViewStream
+import androidx.compose.material.icons.filled.Sort
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -42,14 +50,17 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     var applied by remember(section) { mutableStateOf("") }
     var kind by remember(section) { mutableStateOf(LibraryKind.ALL) }
     var sort by remember(section) { mutableStateOf(LibrarySort.NEWEST) }
-    var columns by remember(section) { mutableIntStateOf(3) }
+    val context = LocalContext.current
+    val preferences = remember(context) { context.getSharedPreferences("library_display", android.content.Context.MODE_PRIVATE) }
+    var columns by remember(preferences) { mutableIntStateOf(preferences.getInt("grid", 3).coerceIn(2, 4)) }
+    var feed by remember(preferences) { mutableStateOf(preferences.getBoolean("feed", false)) }
+    var labels by remember(preferences) { mutableStateOf(preferences.getBoolean("labels", false)) }
     var viewing by remember(section) { mutableStateOf<MediaEntity?>(null) }
     var selected by remember(section) { mutableStateOf<MediaEntity?>(null) }
     var undo by remember(section) { mutableStateOf<List<TrashStamp>>(emptyList()) }
     var error by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
     val photos = remember(catalog) { PrivatePhotos(context, isAuthorized) }
     DisposableEffect(photos) { onDispose { photos.clearMemory() } }
@@ -76,7 +87,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
         }
     }
 
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         OutlinedTextField(value = typed, onValueChange = { typed = it.take(200) },
             label = { Text(stringResource(R.string.library_search)) },
             singleLine = true, modifier = Modifier.fillMaxWidth(),
@@ -99,7 +110,11 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             var menu by remember { mutableStateOf(false) }
             Box {
-                TextButton(onClick = { menu = true }) { Text(stringResource(sortLabel(sort))) }
+                TextButton(onClick = { menu = true }) {
+                    Icon(Icons.Default.Sort, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(sortLabel(sort)))
+                }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     LibrarySort.entries.forEach { value ->
                         DropdownMenuItem(text = { Text(stringResource(sortLabel(value))) },
@@ -108,8 +123,29 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 }
             }
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = { columns = if (columns == 4) 2 else columns + 1 }) {
-                Text(stringResource(R.string.library_columns, columns))
+            var displayMenu by remember { mutableStateOf(false) }
+            Box {
+                IconButton(onClick = { displayMenu = true }) {
+                    Icon(if (feed) Icons.Default.ViewStream else Icons.Default.GridView,
+                        stringResource(R.string.library_display))
+                }
+                DropdownMenu(expanded = displayMenu, onDismissRequest = { displayMenu = false }) {
+                    listOf(2, 3, 4).forEach { n ->
+                        DropdownMenuItem(text = { Text(stringResource(R.string.library_grid, n)) },
+                            trailingIcon = { if (!feed && columns == n) Icon(Icons.Default.Check, null) },
+                            onClick = {
+                                columns = n; feed = false
+                                preferences.edit().putInt("grid", n).putBoolean("feed", false).apply()
+                                displayMenu = false
+                            })
+                    }
+                    DropdownMenuItem(text = { Text(stringResource(R.string.library_feed)) },
+                        trailingIcon = { if (feed) Icon(Icons.Default.Check, null) },
+                        onClick = { feed = true; preferences.edit().putBoolean("feed", true).apply(); displayMenu = false })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.library_labels)) },
+                        trailingIcon = { Switch(checked = labels, onCheckedChange = null) },
+                        onClick = { labels = !labels; preferences.edit().putBoolean("labels", labels).apply() })
+                }
             }
         }
         if (error) {
@@ -136,7 +172,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                     R.string.empty_library else R.string.empty_section),
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        LazyVerticalGrid(columns = GridCells.Fixed(columns), modifier = Modifier.fillMaxWidth().weight(1f),
+        LazyVerticalGrid(columns = GridCells.Fixed(if (feed) 1 else columns), modifier = Modifier.fillMaxWidth().weight(1f),
             verticalArrangement = Arrangement.spacedBy(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(media.itemCount, key = media.itemKey { it.id }) { index ->
                 val item = media[index]
@@ -148,21 +184,27 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                         Column(Modifier.fillMaxWidth()) {
                             Box(Modifier.fillMaxWidth().aspectRatio(1f),
                                 contentAlignment = Alignment.Center) {
-                                if (item.kind == "IMAGE") PrivatePhotoThumbnail(item, photos)
-                                else Icon(when (item.kind) {
-                                    "VIDEO" -> Icons.Default.VideoLibrary
-                                    else -> Icons.Default.PictureAsPdf
-                                }, contentDescription = null, modifier = Modifier.size(36.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                PrivateMediaThumbnail(item, photos, if (feed) ContentScale.Fit else ContentScale.Crop)
+                                if (item.kind == "VIDEO") Icon(Icons.Default.PlayCircle, null,
+                                    tint = androidx.compose.ui.graphics.Color.White,
+                                    modifier = Modifier.align(Alignment.BottomStart).padding(6.dp)
+                                        .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = .65f), CircleShape).size(28.dp))
+                                if (item.kind == "PDF") Text("PDF", color = androidx.compose.ui.graphics.Color.White,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    modifier = Modifier.align(Alignment.BottomStart).padding(6.dp)
+                                        .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = .75f), RoundedCornerShape(4.dp)).padding(4.dp))
                                 IconButton(onClick = { if (isAuthorized()) selected = item },
-                                    modifier = Modifier.align(Alignment.TopEnd)) {
-                                    Icon(Icons.Default.MoreVert, stringResource(R.string.photo_actions, item.title))
+                                    modifier = Modifier.align(Alignment.TopEnd).padding(3.dp).size(32.dp)
+                                        .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = .6f), CircleShape)) {
+                                    Icon(Icons.Default.MoreVert, stringResource(R.string.photo_actions, item.title), tint = androidx.compose.ui.graphics.Color.White)
                                 }
                             }
-                            Text(item.title, modifier = Modifier.padding(horizontal = 8.dp), maxLines = 2,
-                                overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                            Text(Formatter.formatFileSize(context, item.sizeBytes),
-                                modifier = Modifier.padding(8.dp), style = MaterialTheme.typography.bodySmall)
+                            if (labels || feed) {
+                                Text(item.title, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                                Text(Formatter.formatFileSize(context, item.sizeBytes),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall)
+                            }
                         }
                     }
                 }
@@ -237,7 +279,7 @@ private fun sortLabel(sort: LibrarySort): Int = when (sort) {
 
 /** Async owned-file decode; no resolver or original-file mutation from a lazy card. */
 @Composable
-private fun PrivatePhotoThumbnail(item: MediaEntity, photos: PrivatePhotos) {
+private fun PrivateMediaThumbnail(item: MediaEntity, photos: PrivatePhotos, scale: ContentScale) {
     var bitmap by remember(item.id, item.sha256) { mutableStateOf<android.graphics.Bitmap?>(null) }
     var failed by remember(item.id, item.sha256) { mutableStateOf(false) }
     LaunchedEffect(item.id, item.sha256, photos) {
@@ -248,7 +290,7 @@ private fun PrivatePhotoThumbnail(item: MediaEntity, photos: PrivatePhotos) {
     }
     val ready = bitmap
     if (ready != null) Image(ready.asImageBitmap(), stringResource(R.string.photo_thumbnail, item.title),
-        modifier = Modifier.fillMaxSize().testTag("photo_thumbnail_${item.id}"), contentScale = ContentScale.Crop)
-    else Icon(Icons.Default.Image, contentDescription = if (failed) stringResource(R.string.photo_thumbnail_failed) else null,
+        modifier = Modifier.fillMaxSize().testTag("photo_thumbnail_${item.id}"), contentScale = scale)
+    else Icon(when (item.kind) { "VIDEO" -> Icons.Default.VideoLibrary; "PDF" -> Icons.Default.PictureAsPdf; else -> Icons.Default.Image }, contentDescription = if (failed) stringResource(R.string.photo_thumbnail_failed) else null,
         modifier = Modifier.size(36.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
 }

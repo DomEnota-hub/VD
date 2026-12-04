@@ -163,6 +163,9 @@ private fun OptionSwitch(label: Int, checked: Boolean, enabled: Boolean, onChang
         Text(stringResource(label), modifier = Modifier.weight(1f))
         val accessibleLabel = stringResource(label)
         Switch(checked = checked, onCheckedChange = onChange, enabled = enabled,
+            colors = SwitchDefaults.colors(uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                uncheckedTrackColor = MaterialTheme.colorScheme.surface,
+                uncheckedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant),
             modifier = Modifier.semantics { contentDescription = accessibleLabel })
     }
 }

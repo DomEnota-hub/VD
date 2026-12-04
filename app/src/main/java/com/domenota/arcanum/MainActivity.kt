@@ -157,6 +157,12 @@ class MainActivity : FragmentActivity() {
                 val route = entryScreen(access, setup)
                 val options = security.options
                 val foreground = security.foreground
+                LaunchedEffect(importNotice) {
+                    if (importNotice == R.string.import_queue_saved) {
+                        delay(2500)
+                        importNotice = null
+                    }
+                }
                 SideEffect { applyPrivacy(options, foreground, route == EntryScreen.CATALOG) }
                 var remaining by remember { mutableLongStateOf(0L) }
                 LaunchedEffect(route, access.mode, security.resetToken, security.busy) {

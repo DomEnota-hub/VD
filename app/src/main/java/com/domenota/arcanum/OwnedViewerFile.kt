@@ -1,7 +1,6 @@
 package com.domenota.arcanum
 
 import android.content.Context
-import android.net.Uri
 import com.domenota.arcanum.database.MediaEntity
 import com.domenota.arcanum.storage.PrivateFileStore
 import java.io.File
@@ -13,8 +12,7 @@ import java.nio.file.LinkOption.NOFOLLOW_LINKS
 internal fun ownedViewerFile(context: Context, item: MediaEntity, kind: String): File {
     require(item.kind == kind && kind in setOf("IMAGE", "VIDEO", "PDF"))
     require(item.storageName == "${item.id}.bin")
-    val file = PrivateFileStore(context.applicationContext).file(Uri.fromFile(
-        File(File(context.applicationContext.filesDir, "private-media"), item.storageName)).toString())
+    val file = PrivateFileStore(context.applicationContext).fileByStorageName(item.storageName)
     if (!Files.isRegularFile(file.toPath(), NOFOLLOW_LINKS) || file.length() != item.sizeBytes)
         throw IOException("PRIVATE_VIEWER_FILE_UNAVAILABLE")
     return file

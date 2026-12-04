@@ -59,6 +59,28 @@ class PrivatePhotosTest {
         assertArrayEquals(original,File(app.filesDir,"private-media/${row.storageName}").readBytes())
         image.bitmap.recycle()
     }
+    @Test fun importedMediaOpensThroughAliasedAndroidFilesDirectory() = runBlocking {
+        val alias = File(app.cacheDir, "files-alias")
+        java.nio.file.Files.createSymbolicLink(alias.toPath(), app.filesDir.canonicalFile.toPath())
+        try {
+            val wrapped = object : android.content.ContextWrapper(app) {
+                override fun getApplicationContext(): Context = this
+                override fun getFilesDir(): File = alias
+            }
+            val original = source()
+            val row = imported("alias-photo", original)
+            val photos = PrivatePhotos(wrapped) { true }
+            val image = photos.photo(row)
+            assertEquals(Color.GREEN, image.bitmap.getPixel(400, 200))
+            assertTrue(photos.thumbnail(row).width <= 320)
+            assertEquals(File(app.filesDir.canonicalFile, "private-media/${row.storageName}"),
+                ownedViewerFile(wrapped, row, "IMAGE"))
+            assertTrue(runCatching { ownedViewerFile(wrapped, row.copy(storageName = "../alias-photo.bin"), "IMAGE") }.isFailure)
+            assertArrayEquals(original.readBytes(), ownedViewerFile(wrapped, row, "IMAGE").readBytes())
+            image.bitmap.recycle()
+        } finally { java.nio.file.Files.deleteIfExists(alias.toPath()) }
+    }
+
     @Test fun jpegExifIsAppliedWithoutRewritingEitherCopy() = runBlocking {
         val source = source("rotation.jpg",60,20)
         ExifInterface(source).apply { setAttribute(ExifInterface.TAG_ORIENTATION,"6"); saveAttributes() }

@@ -6,6 +6,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -65,14 +66,31 @@ fun ArcanumRoot(
                                 label = { Text(stringResource(R.string.security_lock_now)) },
                                 selected = false,
                                 onClick = { scope.launch { drawer.close() }; onLock() },
-                                modifier = Modifier.padding(horizontal = 12.dp)
+                                icon = { Icon(Icons.Default.Lock, null) },
+                                modifier = Modifier.padding(horizontal = 12.dp).height(48.dp)
                             )
                         }
                         NavigationDrawerItem(
                             label = { Text(stringResource(item.title)) },
                             selected = destination == item,
                             onClick = { destination = item; scope.launch { drawer.close() } },
-                            modifier = Modifier.padding(horizontal = 12.dp)
+                            icon = { Icon(when (item) {
+                                Destination.LIBRARY -> Icons.Default.GridView
+                                Destination.FAVORITES -> Icons.Default.FavoriteBorder
+                                Destination.CONTINUE -> Icons.Default.PlayCircle
+                                Destination.CATEGORIES -> Icons.Default.Folder
+                                Destination.COLLECTIONS -> Icons.Default.Collections
+                                Destination.TAGS -> Icons.Default.Label
+                                Destination.PEOPLE -> Icons.Default.People
+                                Destination.MARKERS -> Icons.Default.BookmarkBorder
+                                Destination.TRASH -> Icons.Default.DeleteOutline
+                                Destination.SETTINGS -> Icons.Default.Settings
+                                Destination.ABOUT -> Icons.Default.Info
+                            }, null) },
+                            colors = NavigationDrawerItemDefaults.colors(
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                selectedIconColor = MaterialTheme.colorScheme.primary),
+                            modifier = Modifier.padding(horizontal = 12.dp).height(48.dp)
                         )
                     }
                 }
@@ -91,15 +109,16 @@ fun ArcanumRoot(
             },
             floatingActionButton = {
                 if (destination == Destination.LIBRARY && onImportFiles != null && !catalogError) {
-                    FloatingActionButton(onClick = onImportFiles) {
+                    FloatingActionButton(onClick = onImportFiles, containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary) {
                         Icon(Icons.Default.Add, contentDescription = stringResource(R.string.import_files))
                     }
                 }
             },
             containerColor = MaterialTheme.colorScheme.background
         ) { insets ->
-            Column(Modifier.fillMaxSize().padding(insets).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.fillMaxSize().padding(insets).padding(horizontal = 12.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 when (destination) {
                     Destination.LIBRARY -> {
                         importNotice?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }

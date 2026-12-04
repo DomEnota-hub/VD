@@ -11,8 +11,8 @@ android {
         applicationId = "com.domenota.arcanum"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.1.0-preview.1"
+        versionCode = 3
+        versionName = "0.1.0-preview.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildTypes {

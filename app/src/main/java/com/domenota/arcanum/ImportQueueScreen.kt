@@ -35,13 +35,13 @@ internal fun ImportCompactPanel(dao: ImportDao, runtime: ImportRuntime, onOpen: 
     }
     if (runs.isNotEmpty() || recent) {
         OutlinedCard(onClick = { onOpen(runs.firstOrNull()?.batchId) }) {
-            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(stringResource(R.string.import_queue_title), style = MaterialTheme.typography.titleMedium)
+            Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(stringResource(R.string.import_queue_title), style = MaterialTheme.typography.bodyMedium)
                 val run = runs.firstOrNull()
                 if (run != null) {
                     Text(stringResource(R.string.import_running))
                     CurrentImportProgress(run.progress)
-                } else Text(stringResource(R.string.import_queue_open), style = MaterialTheme.typography.bodySmall)
+                }
             }
         }
     }

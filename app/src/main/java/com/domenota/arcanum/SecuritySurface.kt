@@ -133,8 +133,8 @@ private fun SecurityFrame(
             Text(stringResource(title), style = MaterialTheme.typography.titleLarge)
             content()
             if (busy) {
-                LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text(stringResource(R.string.security_processing),
+                    color = MaterialTheme.colorScheme.primary,
                     style = MaterialTheme.typography.bodySmall)
             }
             if (error != null) Text(error, color = MaterialTheme.colorScheme.error)

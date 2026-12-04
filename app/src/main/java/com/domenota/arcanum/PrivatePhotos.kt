@@ -4,11 +4,11 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
-import android.net.Uri
+import android.media.MediaMetadataRetriever
+import android.os.Build
 import android.util.LruCache
 import androidx.exifinterface.media.ExifInterface
 import com.domenota.arcanum.database.MediaEntity
-import com.domenota.arcanum.storage.PrivateFileStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -30,20 +30,41 @@ internal data class DecodedPhoto(val bitmap: Bitmap, val sourceWidth: Int, val s
 /** ML decodeSampledUri/scaleThumbnail pattern, restricted to owned files and bounded work. */
 internal class PrivatePhotos(context: Context, private val isAuthorized: () -> Boolean) {
     private val app = context.applicationContext
-    private val store = PrivateFileStore(app)
-    private val memory = object : LruCache<String, Bitmap>(12 * 1024 * 1024) {
+     private val memory = object : LruCache<String, Bitmap>(12 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
     }
     private suspend fun requireAccess() {
         currentCoroutineContext().ensureActive()
         if (!isAuthorized()) throw ImportAccessDenied()
     }
-    private fun source(media: MediaEntity): File {
-        require(media.kind == "IMAGE")
-        return store.file(Uri.fromFile(File(File(app.filesDir, "private-media"), media.storageName)).toString())
+    private fun source(media: MediaEntity): File = ownedViewerFile(app, media, media.kind)
+
+    private suspend fun decodeThumbnail(media: MediaEntity, file: File): Bitmap = when (media.kind) {
+        "IMAGE" -> decode(file, 320).bitmap
+        "VIDEO" -> videoThumbnail(file)
+        "PDF" -> PrivatePdf(app, isAuthorized).page(media, 0, 320)
+        else -> throw IllegalArgumentException("Unsupported thumbnail kind")
+    }
+
+    private fun videoThumbnail(file: File): Bitmap {
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(file.path)
+            val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+            val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+            val (w, h) = viewerRenderSize(width, height, 320)
+            val frame = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                retriever.getScaledFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, w, h)
+            } else {
+                // Older API has no bounded decode. Do not allocate an unbounded full frame.
+                require(width.toLong() * height <= 2_500_000L) { "VIDEO_THUMBNAIL_TOO_LARGE" }
+                retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            }
+            return requireNotNull(frame) { "VIDEO_THUMBNAIL_UNAVAILABLE" }
+        } finally { retriever.release() }
     }
     private fun key(media: MediaEntity) = MessageDigest.getInstance("SHA-256")
-        .digest("photo-v1|${media.id}|${media.storageName}|${media.sha256}|${media.sizeBytes}".toByteArray())
+        .digest("media-thumbnail-v2|${media.kind}|${media.id}|${media.storageName}|${media.sha256}|${media.sizeBytes}".toByteArray())
         .joinToString("") { "%02x".format(it.toInt() and 255) }
     private fun cacheDirectory(): File {
         val root = File(app.cacheDir.canonicalFile, "photo-thumbnails")
@@ -71,7 +92,7 @@ internal class PrivatePhotos(context: Context, private val isAuthorized: () -> B
                         bitmap = BitmapFactory.decodeFile(cached.path)
                 }
                 if (bitmap == null) {
-                    bitmap = decode(file, 320).bitmap
+                    bitmap = decodeThumbnail(media, file)
                     val decoded = requireNotNull(bitmap)
                     val longest = max(decoded.width, decoded.height)
                     if (longest > 320) {
@@ -108,6 +129,7 @@ internal class PrivatePhotos(context: Context, private val isAuthorized: () -> B
 
     suspend fun photo(media: MediaEntity): DecodedPhoto = withContext(Dispatchers.IO) {
         requireAccess()
+        require(media.kind == "IMAGE")
         val file = source(media)
         decoding.withPermit {
             requireAccess()

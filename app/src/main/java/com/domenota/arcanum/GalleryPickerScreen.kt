@@ -26,6 +26,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -295,7 +296,7 @@ private fun GalleryTile(source: ImportSource, selected: Boolean, enabled: Boolea
     LaunchedEffect(source.uri, loader) {
         bitmap = loader?.load(source)
     }
-    Card(Modifier.fillMaxWidth().semantics { this.selected = selected }
+    Card(Modifier.fillMaxWidth().semantics { this.selected = selected; contentDescription = source.name }
         .clickable(enabled = enabled, role = Role.Checkbox, onClick = onClick)) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f).background(MaterialTheme.colorScheme.surfaceVariant)) {
             val image = bitmap
@@ -307,9 +308,7 @@ private fun GalleryTile(source: ImportSource, selected: Boolean, enabled: Boolea
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(24.dp))
         }
-        Text(source.name, Modifier.padding(6.dp), maxLines = 2, overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.bodySmall)
-    }
+     }
 }
 
 /** Shared with the SAF/Share confirmation; each fresh confirmation defaults to MOVE. */

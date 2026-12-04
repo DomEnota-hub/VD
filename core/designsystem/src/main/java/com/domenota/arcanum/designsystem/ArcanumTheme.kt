@@ -1,6 +1,8 @@
 package com.domenota.arcanum.designsystem
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
@@ -53,6 +55,6 @@ fun ArcanumTheme(content: @Composable () -> Unit) {
             bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
             bodySmall = TextStyle(fontSize = 12.sp, lineHeight = 16.sp)
         ),
-        content = content
+        content = { CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground, content = content) }
     )
 }

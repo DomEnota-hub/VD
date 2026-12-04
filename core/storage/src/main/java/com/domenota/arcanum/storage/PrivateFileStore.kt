@@ -338,6 +338,14 @@ class PrivateFileStore(
             }
         }
 
+    /** Resolve a catalog basename from the same canonical root as import.
+     * Raw external URI/path validation remains unchanged. Never follow a child symlink.
+     */
+    fun fileByStorageName(name: String): File {
+        require(BASENAME.matches(name)) { "Invalid private media name" }
+        return file(Uri.fromFile(File(directory(), name)).toString())
+    }
+
     fun owns(uri: String): Boolean = try { file(uri); true } catch (_: Exception) { false }
 
     /** Includes missing targets for idempotent crash recovery; rejects traversal and links. */
