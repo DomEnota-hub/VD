@@ -70,11 +70,11 @@ internal class AndroidMoveSources(context: Context, override val route: SourceRe
     // Keep platform-specific calls behind a compiler/lint-visible API guard.
     @RequiresApi(Build.VERSION_CODES.R)
     private fun mediaRevision(target: Uri): MoveSourceRevision {
-        return val (volume, id) = media(target)
+        val (volume, id) = media(target)
         val version = MediaStore.getVersion(app, volume)
         val cols = arrayOf("_id", "_size", "mime_type", "generation_modified",
             "generation_added", "is_pending", "is_trashed")
-        resolver.query(target, cols, null, null, null)?.use { c ->
+        return resolver.query(target, cols, null, null, null)?.use { c ->
             check(c.moveToFirst() && (0..6).none { c.isNull(it) } && c.getLong(0) == id)
             check(c.getInt(5) == 0 && c.getInt(6) == 0)
             val value = MoveSourceRevision("media:$volume:$version:$id:${c.getLong(3)}:${c.getLong(4)}",

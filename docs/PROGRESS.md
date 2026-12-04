@@ -1,3 +1,9 @@
+# Исправление технического промежуточного коммита
+
+В 5381eff при извлечении mediaRevision ошибочно появился `return val`. Исправлен непосредственно при readback: return относится к результату query, а не объявлению локальной переменной. Проверять новый SHA, старый CI не считать кандидатом. Остальные изменения preview сохранены.
+
+---
+
 # Частная первая сборка 0.1.0-preview.1 — 04.12.2026
 
 Владелец начал подготовку выпуска, под этим понимается ранее согласованный частный подписанный APK для ручной приёмки, не public release/1.0. CI62 на63cbdd20dbcab3463d5fb190ddc1ddd6dcbc1d10: XML402/402 (app181 database93 model8 security52 storage68, zero failures/errors/skipped); все 10 import gate scenarios GREEN, изоляция тестовых процессов подтверждена. Общий job failure: lintDebug, три NewApi в MoveCompletion.kt (75 media API30, 76/85 MediaStore.getVersion API29); app 3 errors/17 warnings. Artifact15836438559 не содержит APK. Root issue: Kotlin check(SDK_INT>=30) not recognized by Lint. Explicit if SDK>=R + @RequiresApi helper with original identity checks; API26 rejects before provider access, one new regression. No minSdk increase/suppression, source deletion remains OFF. PDF page counter derivedStateOf eliminates observed frequent-state-read warning. Reserve versionCode2/versionName0.1.0-preview.1 (previous source1, no confirmed delivered build); no applicationId/schema change. Expected403 tests next Integration, not executed here. New Integration includes release unsigned + privacy. No key/password read, no signature/publication performed. First preview deliberately excludes actual MOVE completion, not suitable for real permanent library or bulk transfer; use small disposable COPY samples for viewing, not as final product replacement. See docs/PREVIEW_ACCEPTANCE.md. Full critical gate and real MOVE provider/device QA remain required before destructive operation activation.
