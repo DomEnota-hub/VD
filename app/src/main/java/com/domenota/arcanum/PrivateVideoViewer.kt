@@ -2,6 +2,9 @@ package com.domenota.arcanum
 
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.gestures.*
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clipToBounds
@@ -181,6 +184,7 @@ internal fun PrivateVideoViewer(item: MediaEntity, isAuthorized: () -> Boolean,
  * Only one player is mounted. No overlays, external intents or editor dependencies.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MLVideoControls(item: MediaEntity, player: ExoPlayer,
                             onClose: () -> Unit, onInfo: () -> Unit,
@@ -279,7 +283,11 @@ private fun MLVideoControls(item: MediaEntity, player: ExoPlayer,
         touch++
     }
     val visible = chrome && !locked
-    Box(Modifier.fillMaxSize().background(Color.Black).clipToBounds()) {
+    // ML-style reserved viewport. Keep PlayerView mounted when chrome changes.
+    Column(Modifier.fillMaxSize().background(Color.Black).then(
+        if(visible && !fullscreen)Modifier.safeDrawingPadding() else Modifier)) {
+        if(visible && !fullscreen) ViewerHeader(item,onClose)
+        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().testTag("video_viewport")) {
         AndroidView(factory = { context ->
             PlayerView(context).apply {
                 resizeMode = resize
@@ -335,42 +343,61 @@ private fun MLVideoControls(item: MediaEntity, player: ExoPlayer,
                     }
                 })
         })
-        gestureFeedback?.let {Text(it,color=Color.White,modifier=Modifier.align(Alignment.Center).background(Color.Black.copy(alpha=.7f)).padding(12.dp))}
-        if (visible) {
-            Column(Modifier.matchParentSize().safeDrawingPadding()) {
-                ViewerHeader(item, onClose, Modifier.background(Color.Black.copy(alpha = .58f))) {
-                    IconButton(onClick = { fullscreen = !fullscreen; touch++ }) {
-                        Icon(if (fullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-                            if (fullscreen) "Обычный режим" else "На весь экран", tint = Color.White,
-                            modifier = Modifier.size(26.dp))
-                    }
-                    IconButton(onClick = { settings = "Пропорции видео"; touch++ }) {
-                        Icon(Icons.Rounded.AspectRatio, "Пропорции видео", tint = Color.White,
-                            modifier = Modifier.size(26.dp))
-                    }
-                }
-                Box(Modifier.weight(1f).fillMaxWidth()) {
-            Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                IconButton(onClick = { onPrevious?.invoke() }, enabled = onPrevious != null) {
-                    Icon(Icons.Rounded.SkipPrevious, "Предыдущий материал",
-                        modifier = Modifier.size(26.dp), tint = if (onPrevious != null) Color.White else Color.Gray)
-                }
-                IconButton(onClick = ::togglePlayback, modifier = Modifier.size(64.dp)) {
-                    Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        if (playing) "Пауза" else "Воспроизвести", Modifier.size(36.dp), tint = Color.White)
-                }
-                IconButton(onClick = { onNext?.invoke() }, enabled = onNext != null) {
-                    Icon(Icons.Rounded.SkipNext, "Следующий материал",
-                        modifier = Modifier.size(26.dp), tint = if (onNext != null) Color.White else Color.Gray)
-                }
+            gestureFeedback?.let {
+                Text(it,color=Color.White,modifier=Modifier.align(Alignment.Center)
+                    .background(Color.Black.copy(alpha=.7f),MaterialTheme.shapes.medium).padding(10.dp))
             }
-            IconButton(onClick = { locked = true; chrome = false },
-                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 12.dp)) {
-                Icon(Icons.Rounded.LockOpen, "Заблокировать управление", tint = Color.White)
-            }
+            if(visible) {
+                IconButton(onClick=::togglePlayback,modifier=Modifier.align(Alignment.Center).size(64.dp)) {
+                    Icon(if(playing)Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        if(playing)"Пауза" else "Воспроизвести",Modifier.size(36.dp),tint=Color.White)
                 }
-            Column(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = .65f))) {
+                Row(Modifier.align(Alignment.TopEnd).padding(end=8.dp),
+                    verticalAlignment=Alignment.CenterVertically) {
+                    Box(Modifier.size(48.dp).combinedClickable(
+                        onClick={
+                            if(authorized()) {
+                                resize=when(resize) {
+                                    AspectRatioFrameLayout.RESIZE_MODE_FIT->AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                                    AspectRatioFrameLayout.RESIZE_MODE_ZOOM->AspectRatioFrameLayout.RESIZE_MODE_FILL
+                                    else->AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                }
+                                gestureFeedback=when(resize) {
+                                    AspectRatioFrameLayout.RESIZE_MODE_ZOOM->"Заполнить с обрезкой"
+                                    AspectRatioFrameLayout.RESIZE_MODE_FILL->"Растянуть"
+                                    else->"По размеру экрана"
+                                }
+                                touch++
+                            }
+                        },
+                        onLongClick={settings="Пропорции видео";touch++}),
+                        contentAlignment=Alignment.Center) {
+                        Icon(Icons.Rounded.AspectRatio,"Соотношение сторон. Удерживайте для списка",tint=Color.White)
+                    }
+                    IconButton(onClick={
+                        if(authorized()) {
+                            speed=when {speed<=1f->1.25f;speed<=1.25f->1.5f;speed<=1.5f->2f;else->1f}
+                            player.setPlaybackSpeed(speed);touch++
+                        }
+                    }) {Text("${speed}×",color=Color.White,style=MaterialTheme.typography.labelMedium)}
+                    IconButton(onClick={settings="Настройки плеера";touch++}) {
+                        Icon(Icons.Rounded.Settings,"Настройки плеера",tint=Color.White)
+                    }
+                    IconButton(onClick={fullscreen=!fullscreen;touch++}) {
+                        Icon(if(fullscreen)Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                            if(fullscreen)"Обычный режим" else "На весь экран",tint=Color.White)
+                    }
+                }
+                IconButton(onClick={locked=true;chrome=false},modifier=Modifier.align(Alignment.CenterEnd).padding(end=12.dp)) {
+                    Icon(Icons.Rounded.LockOpen,"Заблокировать управление",tint=Color.White)
+                }
+            } else if(locked && chrome) IconButton(onClick={locked=false;touch++},
+                modifier=Modifier.align(Alignment.CenterEnd).padding(end=12.dp)) {
+                Icon(Icons.Rounded.Lock,"Разблокировать управление",tint=Color.White)
+            }
+        }
+        if(visible) {
+            Column(Modifier.fillMaxWidth().background(Color.Black).testTag("video_transport_bar")) {
                 if(annotations!=null && catalog!=null)VideoMarkerToolbar(annotations,catalog,item,player,authorized)
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(formatViewerTime(scrub?.let { (it * duration).toLong() } ?: position),
@@ -383,6 +410,15 @@ private fun MLVideoControls(item: MediaEntity, player: ExoPlayer,
                         }, modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
                         activeColor = Color.White, inactiveColor = Color(0xFF777777))
                     Text(formatViewerTime(duration), color = Color.White, style = MaterialTheme.typography.labelMedium)
+                }
+                if(!fullscreen && (onPrevious!=null || onNext!=null)) Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),
+                    horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+                    IconButton(onClick={onPrevious?.invoke()},enabled=onPrevious!=null) {
+                        Icon(Icons.Rounded.SkipPrevious,"Предыдущий материал",tint=if(onPrevious!=null)Color.White else Color.Gray)
+                    }
+                    IconButton(onClick={onNext?.invoke()},enabled=onNext!=null) {
+                        Icon(Icons.Rounded.SkipNext,"Следующий материал",tint=if(onNext!=null)Color.White else Color.Gray)
+                    }
                 }
                 if (!fullscreen) ViewerFooter(item, onInfo, onFavorite, onTrash, onMetadata,
                     onMenuVisibility = { menuOpen = it; touch++ },onShare=onShare) { close ->
@@ -403,10 +439,6 @@ private fun MLVideoControls(item: MediaEntity, player: ExoPlayer,
 
                 }
             }
-            }
-        } else if (locked && chrome) IconButton(onClick = { locked = false; touch++ },
-            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 12.dp)) {
-            Icon(Icons.Rounded.Lock, "Разблокировать управление", tint = Color.White)
         }
     }
     if(autoCountdown>0)AlertDialog(onDismissRequest={autoCancelled=true;autoCountdown=0},title={Text("Следующая серия через $autoCountdown с")},
@@ -427,6 +459,9 @@ private fun MLVideoControls(item: MediaEntity, player: ExoPlayer,
             AlertDialog(onDismissRequest = { settings = null; touch++ }, title = { Text(option) },
                 text = { Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
                     when (option) {
+                        "Настройки плеера" -> listOf("Скорость воспроизведения","Пропорции видео","Звуковые дорожки","Перейти ко времени").forEach { label ->
+                            TextButton(onClick={settings=label;touch++},modifier=Modifier.fillMaxWidth()) {Text(label)}
+                        }
                         "Скорость воспроизведения" -> listOf(.5f,.75f,1f,1.25f,1.5f,2f).forEach { value ->
                             TextButton(onClick = {
                                 if (authorized()) { speed = value; player.setPlaybackSpeed(value) }

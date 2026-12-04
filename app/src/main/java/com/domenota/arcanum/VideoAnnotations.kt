@@ -112,7 +112,7 @@ internal fun rememberVideoAnnotations(catalog: CatalogDatabase,item: MediaEntity
 internal fun VideoMarkerToolbar(state: VideoAnnotationsState,catalog: CatalogDatabase,item: MediaEntity,
     player: ExoPlayer,authorized: ()->Boolean) {
     val scope=rememberCoroutineScope()
-    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically) {
         TextButton(onClick={state.band=!state.band}) {Text(if(state.band)"Скрыть метки" else "Шкала меток",color=Color.White)}
         TextButton(onClick={state.focus=null;state.list=true}) {Text("Все метки",color=Color.White)}
         if(item.trashedAt==null)TextButton(enabled=player.duration>0,onClick={

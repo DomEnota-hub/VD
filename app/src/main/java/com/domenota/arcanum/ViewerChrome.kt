@@ -43,9 +43,9 @@ internal fun ViewerHeader(item: MediaEntity, onClose: () -> Unit,
         IconButton(onClose) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Назад к медиатеке", tint = Color.White) }
         Column(Modifier.weight(1f).padding(start = 5.dp)) {
             Text(date.format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.forLanguageTag("ru-RU"))),
-                color = Color.White, fontWeight = FontWeight.Medium, fontSize = 16.sp,
+                color = Color.White, fontWeight = FontWeight.Medium, fontSize = 15.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(date.format(DateTimeFormatter.ofPattern("HH:mm")), color = Color(0xFFAAAAAA), fontSize = 12.sp)
+            Text(date.format(DateTimeFormatter.ofPattern("HH:mm")), color = Color(0xFFAAAAAA), fontSize = 11.sp)
         }
         actions()
     }
@@ -63,9 +63,9 @@ internal fun ViewerFooter(item: MediaEntity, onInfo: () -> Unit, onFavorite: (()
                           additional: @Composable ColumnScope.(close: () -> Unit) -> Unit = { _ -> }) {
     var menu by remember(item.id) { mutableStateOf(false) }
     fun dismiss() { menu = false; onMenuVisibility(false) }
-    Row(modifier.fillMaxWidth().height(68.dp).padding(horizontal = 10.dp)
+    Row(modifier.fillMaxWidth().height(68.dp).padding(horizontal = 7.dp)
         .testTag("viewer_action_bar"),
-        horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+        horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = { onShare?.invoke() }, enabled = onShare != null) {
             Icon(Icons.Rounded.IosShare, "Поделиться через проверенный экспорт копии",
                 modifier = Modifier.size(26.dp), tint = if(onShare==null)Color.White.copy(alpha = .38f) else Color.White)

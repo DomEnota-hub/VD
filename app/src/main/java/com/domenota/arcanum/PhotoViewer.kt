@@ -90,39 +90,45 @@ internal fun PhotoViewer(item: MediaEntity, photos: PrivatePhotos, onClose: () -
             }
             onDispose { insets?.show(WindowInsetsCompat.Type.systemBars()) }
         }
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
-            key(item.id, revision) {
-                PrivateZoomablePhoto(item, photos, onRetry = { revision++ },
-                    position = position, count = count, onZoomedChanged = {},
-                    modifier = Modifier.fillMaxSize(), showMetadata = false,
-                    onTap = { controls = !controls }, rotation = rotation, onNavigate = onNavigate)
-            }
-            if (controls) {
-                // Both bars occupy one bounded safe-area column. No independent
-                // bottom alignment outside the dialog's usable viewport.
-                Column(Modifier.matchParentSize().safeDrawingPadding()) {
-                    ViewerHeader(item, onClose, Modifier.background(Color.Black.copy(alpha = .58f))) {
-                        TextButton(onClick={jump=position.coerceAtLeast(1).toString()},enabled=count>0) {
-                            Text(if(count<0) "Загрузка…" else if(position<=0) "Вне выборки" else "$position / $count",color=Color.White)
-                        }
-                        IconButton(onClick={strip=!strip}) {Icon(Icons.Rounded.ViewWeek,"Лента миниатюр",tint=Color.White)}
-                        IconButton(onClick = { rotation = (rotation + 90) % 360 }) {
-                            Icon(Icons.Rounded.RotateRight, "Повернуть изображение", tint = Color.White,
-                                modifier = Modifier.size(26.dp))
-                        }
+        // A single photo viewport is retained across chrome transitions.
+        // The normal mode reserves real space for both bars, like ML gallery.
+        Column(Modifier.fillMaxSize().background(Color.Black).then(
+            if(controls)Modifier.safeDrawingPadding() else Modifier)) {
+            if(controls) {
+                ViewerHeader(item,onClose) {
+                    TextButton(onClick={jump=position.coerceAtLeast(1).toString()},enabled=count>0) {
+                        Text(if(count<0) "Загрузка…" else if(position<=0) "Вне выборки" else "$position / $count",color=Color.White)
                     }
-                    Spacer(Modifier.weight(1f))
-                    if(strip) LazyRow(Modifier.fillMaxWidth().height(76.dp).background(Color.Black.copy(alpha=.75f)),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
-                        items(contextItems,key={it.id}) {row ->
-                            Box(Modifier.padding(4.dp).size(64.dp).clickable {onSelect(row)},contentAlignment=Alignment.Center) {
-                                PrivateMediaThumbnail(row,photos,ContentScale.Fit) {}
-                                if(row.id==item.id)Box(Modifier.matchParentSize().background(Color.White.copy(alpha=.16f)))
-                            }
-                        }
+                    IconButton(onClick={strip=!strip}) {Icon(Icons.Rounded.ViewWeek,"Лента миниатюр",tint=Color.White)}
+                    IconButton(onClick={rotation=(rotation+90)%360}) {
+                        Icon(Icons.Rounded.RotateRight,"Повернуть изображение",tint=Color.White,modifier=Modifier.size(24.dp))
                     }
-                    ViewerFooter(item, onInfo, onFavorite, onTrash, onMetadata,
-                        Modifier.background(Color.Black.copy(alpha = .58f)),onShare=onShare)
                 }
+            }
+            Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().testTag("photo_viewport")) {
+                key(item.id,revision) {
+                    PrivateZoomablePhoto(item,photos,onRetry={revision++},
+                        position=position,count=count,onZoomedChanged={},
+                        modifier=Modifier.fillMaxSize(),showMetadata=false,
+                        onTap={controls=!controls},rotation=rotation,onNavigate=onNavigate)
+                }
+            }
+            if(controls) {
+                Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=4.dp),
+                    horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically) {
+                    val dimensions=if(item.width!=null && item.height!=null) "${item.width} × ${item.height} · " else ""
+                    Text(dimensions+Formatter.formatFileSize(photoContext,item.sizeBytes),color=Color(0xFFAAAAAA),
+                        style=MaterialTheme.typography.bodySmall)
+                }
+                if(strip) LazyRow(Modifier.fillMaxWidth().height(76.dp),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                    items(contextItems,key={it.id}) {row ->
+                        Box(Modifier.padding(4.dp).size(64.dp).clickable {onSelect(row)},contentAlignment=Alignment.Center) {
+                            PrivateMediaThumbnail(row,photos,ContentScale.Fit) {}
+                            if(row.id==item.id)Box(Modifier.matchParentSize().background(Color.White.copy(alpha=.16f)))
+                        }
+                    }
+                }
+                ViewerFooter(item,onInfo,onFavorite,onTrash,onMetadata,onShare=onShare)
             }
         }
         jump?.let {value->AlertDialog(onDismissRequest={jump=null},title={Text("Перейти к фотографии")},
