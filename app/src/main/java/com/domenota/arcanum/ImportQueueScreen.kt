@@ -33,7 +33,13 @@ internal fun ImportCompactPanel(dao: ImportDao, runtime: ImportRuntime, onOpen: 
         catch (c: CancellationException) { throw c }
         catch (_: Exception) { recent = true } // Queue screen can report the read error.
     }
-    if (runs.isNotEmpty() || recent) {
+    if (runs.isEmpty() && recent) {
+        TextButton(onClick = { onOpen(null) }, modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
+            Text(stringResource(R.string.import_queue_title), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    } else if (runs.isNotEmpty()) {
         OutlinedCard(onClick = { onOpen(runs.firstOrNull()?.batchId) }) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(stringResource(R.string.import_queue_title), style = MaterialTheme.typography.bodyMedium)

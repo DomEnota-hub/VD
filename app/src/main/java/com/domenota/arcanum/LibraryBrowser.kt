@@ -195,9 +195,12 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                                     modifier = Modifier.align(Alignment.BottomStart).padding(6.dp)
                                         .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = .75f), RoundedCornerShape(4.dp)).padding(4.dp))
                                 IconButton(onClick = { if (isAuthorized()) selected = item },
-                                    modifier = Modifier.align(Alignment.TopEnd).padding(3.dp).size(32.dp)
-                                        .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = .6f), CircleShape)) {
-                                    Icon(Icons.Default.MoreVert, stringResource(R.string.photo_actions, item.title), tint = androidx.compose.ui.graphics.Color.White)
+                                    modifier = Modifier.align(Alignment.TopEnd).size(48.dp)) {
+                                    Box(Modifier.size(24.dp).background(androidx.compose.ui.graphics.Color.Black.copy(alpha = .6f), CircleShape),
+                                        contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Default.MoreVert, stringResource(R.string.photo_actions, item.title),
+                                            modifier = Modifier.size(18.dp), tint = androidx.compose.ui.graphics.Color.White)
+                                    }
                                 }
                             }
                             if (labels || feed) {

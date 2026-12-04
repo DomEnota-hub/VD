@@ -1,6 +1,12 @@
 package com.domenota.arcanum
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -51,24 +57,34 @@ fun ArcanumRoot(
     ModalNavigationDrawer(
         drawerState = drawer,
         drawerContent = {
-            ModalDrawerSheet(Modifier.fillMaxWidth(.85f).widthIn(max = 360.dp)) {
-                Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 16.dp)) {
-                    Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.padding(horizontal = 16.dp))
-                    Text(stringResource(R.string.personal_library), style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            val dark = MaterialTheme.colorScheme.background.luminance() < .5f
+            val panel = if (dark) Color(0xFF1B1B25) else MaterialTheme.colorScheme.surface
+            val foreground = if (dark) Color(0xFFF0EFF4) else MaterialTheme.colorScheme.onSurface
+            val accent = if (dark) Color(0xFFFFC000) else MaterialTheme.colorScheme.primary
+            ModalDrawerSheet(Modifier.fillMaxWidth(.80f).widthIn(max = 360.dp),
+                drawerShape = RoundedCornerShape(0.dp), drawerContainerColor = panel,
+                drawerContentColor = foreground) {
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Image(painterResource(R.drawable.arcanum_logo), null, Modifier.size(44.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text(stringResource(R.string.app_name), modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = accent)
+                        if (onLock != null) FilledIconButton(onClick = {
+                            scope.launch { drawer.close() }; onLock()
+                        }, shape = RoundedCornerShape(12.dp),
+                            colors = IconButtonDefaults.filledIconButtonColors(containerColor = accent,
+                                contentColor = if (dark) Color.Black else MaterialTheme.colorScheme.onPrimary)) {
+                            Icon(Icons.Default.Lock, stringResource(R.string.security_lock_now))
+                        }
+                    }
+                    HorizontalDivider(Modifier.padding(vertical = 6.dp), color = foreground.copy(alpha = .24f))
                     Destination.entries.forEach { item ->
                         if (item in listOf(Destination.CATEGORIES, Destination.TRASH, Destination.SETTINGS)) {
-                            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                        }
-                        if (item == Destination.SETTINGS && onLock != null) {
-                            NavigationDrawerItem(
-                                label = { Text(stringResource(R.string.security_lock_now)) },
-                                selected = false,
-                                onClick = { scope.launch { drawer.close() }; onLock() },
-                                icon = { Icon(Icons.Default.Lock, null) },
-                                modifier = Modifier.padding(horizontal = 12.dp).height(48.dp)
-                            )
+                            HorizontalDivider(Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                color = foreground.copy(alpha = .24f))
                         }
                         NavigationDrawerItem(
                             label = { Text(stringResource(item.title)) },
@@ -87,10 +103,13 @@ fun ArcanumRoot(
                                 Destination.SETTINGS -> Icons.Default.Settings
                                 Destination.ABOUT -> Icons.Default.Info
                             }, null) },
+                            shape = RoundedCornerShape(12.dp),
                             colors = NavigationDrawerItemDefaults.colors(
-                                selectedTextColor = MaterialTheme.colorScheme.primary,
-                                selectedIconColor = MaterialTheme.colorScheme.primary),
-                            modifier = Modifier.padding(horizontal = 12.dp).height(48.dp)
+                                selectedContainerColor = accent.copy(alpha = .14f),
+                                unselectedContainerColor = Color.Transparent,
+                                selectedTextColor = accent, selectedIconColor = accent,
+                                unselectedTextColor = foreground, unselectedIconColor = foreground),
+                            modifier = Modifier.height(48.dp)
                         )
                     }
                 }

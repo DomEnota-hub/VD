@@ -40,7 +40,15 @@ internal class PrivatePhotos(context: Context, private val isAuthorized: () -> B
     private fun source(media: MediaEntity): File = ownedViewerFile(app, media, media.kind)
 
     private suspend fun decodeThumbnail(media: MediaEntity, file: File): Bitmap = when (media.kind) {
-        "IMAGE" -> decode(file, 320).bitmap
+        "IMAGE" -> try {
+            decode(file, 320).bitmap
+        } catch (c: kotlinx.coroutines.CancellationException) { throw c }
+        catch (_: Exception) {
+            requireAccess()
+            // Some platform image decoders fail at a particular sample size.
+            // Use the same bounded path as the working full viewer, then downscale.
+            decode(file, 2048).bitmap
+        }
         "VIDEO" -> videoThumbnail(file)
         "PDF" -> PrivatePdf(app, isAuthorized).page(media, 0, 320)
         else -> throw IllegalArgumentException("Unsupported thumbnail kind")
@@ -64,11 +72,13 @@ internal class PrivatePhotos(context: Context, private val isAuthorized: () -> B
         } finally { retriever.release() }
     }
     private fun key(media: MediaEntity) = MessageDigest.getInstance("SHA-256")
-        .digest("media-thumbnail-v2|${media.kind}|${media.id}|${media.storageName}|${media.sha256}|${media.sizeBytes}".toByteArray())
+        .digest("media-thumbnail-v3|${media.kind}|${media.id}|${media.storageName}|${media.sha256}|${media.sizeBytes}".toByteArray())
         .joinToString("") { "%02x".format(it.toInt() and 255) }
     private fun cacheDirectory(): File {
         val root = File(app.cacheDir.canonicalFile, "photo-thumbnails")
-        check(root.isDirectory || root.mkdirs())
+        // Two concurrent first thumbnails may both see a missing directory.
+        if (!root.isDirectory) root.mkdirs()
+        check(root.isDirectory)
         check(root.canonicalFile == root.absoluteFile)
         return root
     }
@@ -80,16 +90,21 @@ internal class PrivatePhotos(context: Context, private val isAuthorized: () -> B
         memory.get(key)?.let { requireAccess(); return@withContext it }
         decoding.withPermit {
             requireAccess()
-            memory.get(key)?.let { return@withPermit it }
-            val root = cacheDirectory()
-            val cached = File(root, "$key.jpg")
+            memory.get(key)?.let { requireAccess(); return@withPermit it }
+            val root = try { cacheDirectory() } catch (_: Exception) { null }
+            val cached = root?.let { File(it, "$key.jpg") }
             var bitmap: Bitmap? = null
             try {
-                if (Files.isRegularFile(cached.toPath(), NOFOLLOW_LINKS)) {
-                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeFile(cached.path, bounds)
-                    if (bounds.outWidth in 1..320 && bounds.outHeight in 1..320)
-                        bitmap = BitmapFactory.decodeFile(cached.path)
+                if (cached != null) {
+                    // A broken or inaccessible derived cache is never a media-read failure.
+                    bitmap = try {
+                        if (Files.isRegularFile(cached.toPath(), NOFOLLOW_LINKS)) {
+                            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                            BitmapFactory.decodeFile(cached.path, bounds)
+                            if (bounds.outWidth in 1..320 && bounds.outHeight in 1..320)
+                                BitmapFactory.decodeFile(cached.path) else null
+                        } else null
+                    } catch (_: Exception) { null }
                 }
                 if (bitmap == null) {
                     bitmap = decodeThumbnail(media, file)
@@ -104,7 +119,7 @@ internal class PrivatePhotos(context: Context, private val isAuthorized: () -> B
                     }
                     requireAccess()
                     // Cache is expendable; failures must not prevent viewing or touch originals.
-                    cacheWrites.withLock {
+                    if (root != null && cached != null) cacheWrites.withLock {
                         runCatching {
                             val temp = File.createTempFile("photo-", ".tmp", root)
                             try {
