@@ -25,7 +25,7 @@ case "$tier" in
       all) tasks+=(:core:model:test testDebugUnitTest) ;;
       app) tasks+=(:app:testDebugUnitTest) ;;
       model) tasks+=(:core:model:test) ;;
-      database|designsystem|storage|security) tasks+=(":core:$scope:testDebugUnitTest") ;;
+      database|designsystem|storage|security|pdf) tasks+=(":core:$scope:testDebugUnitTest") ;;
       *) echo "Unknown fast scope: $scope" >&2; exit 2 ;;
     esac
     ;;

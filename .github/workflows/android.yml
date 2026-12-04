@@ -7,51 +7,83 @@ on:
   workflow_dispatch:
     inputs:
       tier:
-        description: Verification level
+        description: Verification level (visual is manual only)
         type: choice
-        options: [fast, preview, ui, integration, full, visual]
+        options: [fast, preview, ui, integration, full, build, lint, core, app, visual]
         default: preview
         required: true
       scope:
-        description: Fast module scope or UI subgroup (preview/integration/full/visual use all)
+        description: Fast module scope or UI subgroup; otherwise all
         type: choice
-        options: [all, app, model, database, designsystem, storage, security, import-ui, wake-ui]
+        options: [all, app, model, database, designsystem, storage, security, pdf, import-ui, wake-ui]
         default: all
         required: true
 permissions:
   contents: read
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
-  verify:
-    # Plain checkpoint pushes save work without provisioning a runner.
-    # PRs to the primary development branch receive integration checks.
+  plan:
+    # Plain checkpoints do not provision an Android runner.
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'pull_request' && github.base_ref == 'arcanum/develop' && !github.event.pull_request.draft) ||
       (github.event_name == 'push' && (
+        contains(github.event.head_commit.message, '[ci resume]') ||
         contains(github.event.head_commit.message, '[ci fast]') ||
         contains(github.event.head_commit.message, '[ci integration]') ||
         contains(github.event.head_commit.message, '[ci full]') ||
         contains(github.event.head_commit.message, '[ci preview]') ||
+        contains(github.event.head_commit.message, '[ci build]') ||
+        contains(github.event.head_commit.message, '[ci lint]') ||
+        contains(github.event.head_commit.message, '[ci core]') ||
+        contains(github.event.head_commit.message, '[ci app]') ||
         contains(github.event.head_commit.message, '[ci ui]') ||
         contains(github.event.head_commit.message, '[ci ui-import]') ||
-        contains(github.event.head_commit.message, '[ci ui-wake]') ||
-        contains(github.event.head_commit.message, '[ci visual]')))
+        contains(github.event.head_commit.message, '[ci ui-wake]')))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      stages: ${{ steps.select.outputs.stages }}
+      tier: ${{ steps.select.outputs.tier }}
+      scope: ${{ steps.select.outputs.scope }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Mandatory UI-001 slider policy and host QA
+        run: |
+          python3 tools/check_slider_policy.py
+          python3 -m unittest discover -s tools/tests -v
+      - id: select
+        name: Select independent checks
+        env:
+          REQUESTED_TIER: ${{ inputs.tier }}
+          REQUESTED_SCOPE: ${{ inputs.scope }}
+          HEAD_MESSAGE: ${{ github.event.head_commit.message }}
+        run: python3 tools/ci_plan.py
+  checks:
+    name: ${{ matrix.stage }}
+    needs: plan
+    if: needs.plan.result == 'success'
+    strategy:
+      fail-fast: false
+      matrix:
+        stage: ${{ fromJSON(needs.plan.outputs.stages) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    concurrency:
-      group: android-${{ github.ref }}
-      cancel-in-progress: false
     env:
-      CI_TIER: ${{ github.event_name == 'workflow_dispatch' && inputs.tier || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci full]') && 'full') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci integration]') && 'integration') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci preview]') && 'preview') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci visual]') && 'visual') || (github.event_name == 'push' && (contains(github.event.head_commit.message, '[ci ui]') || contains(github.event.head_commit.message, '[ci ui-import]') || contains(github.event.head_commit.message, '[ci ui-wake]')) && 'ui') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci fast]') && 'fast') || 'integration' }}
-      CI_SCOPE: ${{ github.event_name == 'workflow_dispatch' && inputs.scope || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci ui-import]') && 'import-ui') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci ui-wake]') && 'wake-ui') || 'all' }}
+      CI_TIER: ${{ needs.plan.outputs.tier }}
+      CI_SCOPE: ${{ needs.plan.outputs.scope }}
+      CI_STAGE: ${{ matrix.stage }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
       - name: Mandatory UI-001 slider policy
-        run: |
-          python3 tools/check_slider_policy.py
-          python3 -m unittest discover -s tools/tests -p test_slider_policy.py -v
+        run: python3 tools/check_slider_policy.py
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
@@ -68,49 +100,44 @@ jobs:
           if [ ! -f "$ANDROID_HOME/platforms/android-35/android.jar" ] || [ ! -x "$ANDROID_HOME/build-tools/35.0.0/aapt" ]; then
             sdkmanager "platforms;android-35" "build-tools;35.0.0"
           fi
-      - name: Build APK and Lint
-        if: env.CI_TIER == 'full' || env.CI_TIER == 'integration' || env.CI_TIER == 'preview'
-        run: bash tools/ci_verify.sh build all
-      - name: Check release privacy and signature
-        if: env.CI_TIER == 'full' || env.CI_TIER == 'integration' || env.CI_TIER == 'preview'
+      - name: Run independent check
+        run: bash tools/ci_stage.sh "$CI_STAGE" "$CI_TIER" "$CI_SCOPE"
+      - name: Check release privacy, notices, alignment and unsigned signature
+        if: matrix.stage == 'Build'
         run: python3 tools/check_release.py app/build/outputs/apk/release/app-release-unsigned.apk
-      - name: Run selected checks
-        shell: bash
-        run: |
-          bash tools/ci_verify.sh "$CI_TIER" "$CI_SCOPE" tests-only
-      - name: Reserve disk for the Android 35 data image
-        if: env.CI_TIER == 'full' || env.CI_TIER == 'visual'
+      - name: Reserve disk for manual Android 35 visual QA
+        if: matrix.stage == 'Visual'
         run: |
           test "$GITHUB_ACTIONS" = true
           test "$RUNNER_ENVIRONMENT" = github-hosted
           sudo rm -rf -- /usr/share/dotnet
           df -h "$HOME"
-      - name: Enable KVM for native launcher QA
-        if: env.CI_TIER == 'full' || env.CI_TIER == 'visual'
+      - name: Enable KVM for manual visual QA
+        if: matrix.stage == 'Visual'
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Check actual Android launcher
-        if: env.CI_TIER == 'full' || env.CI_TIER == 'visual'
+      - name: Manual emulator visual QA
+        if: matrix.stage == 'Visual'
         run: python3 tools/ci_emulator.py
-      - name: Record verification scope
+      - name: Record actual verification scope
         if: always()
         shell: bash
+        env:
+          STAGE_STATUS: ${{ job.status }}
         run: |
           mkdir -p docs/qa/ci
-          printf 'SHA=%s\nTIER=%s\nSCOPE=%s\nSTATUS_BEFORE_UPLOAD=%s\n' "$GITHUB_SHA" "$CI_TIER" "$CI_SCOPE" "${{ job.status }}" > docs/qa/ci/scope.txt
-          case "$CI_TIER" in
-            preview|fast) echo 'APP_UI_SUITE=deferred' >> docs/qa/ci/scope.txt ;;
-            ui) echo 'APP_UI_SUITE=selected; no APK acceptance' >> docs/qa/ci/scope.txt ;;
-            integration|full) echo 'APP_UI_SUITE=all' >> docs/qa/ci/scope.txt ;;
-            visual) echo 'APP_UI_SUITE=not run' >> docs/qa/ci/scope.txt ;;
-          esac
+          printf 'SHA=%s\nTIER=%s\nSCOPE=%s\nSTAGE=%s\nSTATUS_BEFORE_UPLOAD=%s\n' "$GITHUB_SHA" "$CI_TIER" "$CI_SCOPE" "$CI_STAGE" "$STAGE_STATUS" > docs/qa/ci/scope.txt
+          if [ "$CI_TIER" = resume ]; then
+            echo 'PREVIOUS_DEBUG_BUILD=5e955d7ca1f8ec6f8099a89d614142b03792461e; run 47430829006; no new assembleDebug requested' >> docs/qa/ci/scope.txt
+          fi
+          echo 'DEVICE_ACCEPTANCE=manual; not implied by host test results' >> docs/qa/ci/scope.txt
           cat docs/qa/ci/scope.txt >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
         with:
-          name: arcanum-${{ env.CI_TIER }}-${{ github.sha }}
+          name: arcanum-${{ env.CI_TIER }}-${{ matrix.stage }}-${{ github.sha }}
           retention-days: 14
           if-no-files-found: error
           path: |

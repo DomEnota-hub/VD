@@ -148,7 +148,12 @@ val generateThirdPartyNotices = tasks.register("generateThirdPartyNotices") {
         }
     }
 }
-android.sourceSets.getByName("main").assets.srcDir(generatedNotices)
-tasks.matching {it.name=="mergeDebugAssets" || it.name=="mergeReleaseAssets"}.configureEach {
+// Carry the producer dependency with the generated asset directory. Some AGP
+// Lint model tasks also read the raw source-set path directly.
+android.sourceSets.getByName("main").assets.srcDir(files(generatedNotices).builtBy(generateThirdPartyNotices))
+tasks.matching {
+    it.name=="mergeDebugAssets" || it.name=="mergeReleaseAssets" ||
+        it.name.contains("lint",ignoreCase=true)
+}.configureEach {
     dependsOn(generateThirdPartyNotices)
 }
