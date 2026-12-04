@@ -1,0 +1,214 @@
+package com.domenota.arcanum
+
+import android.text.format.Formatter
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.domenota.arcanum.database.ImportDao
+import com.domenota.arcanum.database.ImportBatchProgress
+import com.domenota.arcanum.database.ImportItemEntity
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+
+/** Only mounted in the foreground authorized catalog route. Never save source metadata. */
+@Composable
+internal fun ImportCompactPanel(dao: ImportDao, runtime: ImportRuntime, onOpen: (String?) -> Unit) {
+    val runs by runtime.runs.collectAsState()
+    var recent by remember(dao) { mutableStateOf(false) }
+    LaunchedEffect(dao) {
+        try { dao.observeRecentBatches(1).collect { recent = it.isNotEmpty() } }
+        catch (c: CancellationException) { throw c }
+        catch (_: Exception) { recent = true } // Queue screen can report the read error.
+    }
+    if (runs.isNotEmpty() || recent) {
+        OutlinedCard(onClick = { onOpen(runs.firstOrNull()?.batchId) }) {
+            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(stringResource(R.string.import_queue_title), style = MaterialTheme.typography.titleMedium)
+                val run = runs.firstOrNull()
+                if (run != null) {
+                    Text(stringResource(R.string.import_running))
+                    CurrentImportProgress(run.progress)
+                } else Text(stringResource(R.string.import_queue_open), style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CurrentImportProgress(progress: ImportProgress?) {
+    val context = LocalContext.current
+    if (progress != null) {
+        val done = Formatter.formatFileSize(context, progress.copiedBytes)
+        val total = progress.expectedBytes
+        Text(if (total == null) stringResource(R.string.import_current_unknown, done)
+            else stringResource(R.string.import_current_known, done, Formatter.formatFileSize(context, total)),
+            style = MaterialTheme.typography.bodySmall)
+        if (total != null && total > 0) {
+            val fraction = (progress.copiedBytes.toDouble() / total).toFloat().coerceIn(0f, 1f)
+            LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+        } else LinearProgressIndicator(Modifier.fillMaxWidth())
+    }
+}
+
+@Composable
+internal fun ImportQueueScreen(
+    dao: ImportDao, runtime: ImportRuntime, initialBatch: String?,
+    isAuthorized: () -> Boolean, onClose: () -> Unit,
+    onResume: suspend (String) -> Unit, onPause: suspend (String) -> Unit,
+    onRetry: suspend (String, String) -> Unit
+) {
+    var selected by remember(initialBatch) { mutableStateOf(initialBatch) }
+    var batches by remember(dao) { mutableStateOf(emptyList<com.domenota.arcanum.database.ImportBatchEntity>()) }
+    var summary by remember(selected) { mutableStateOf<ImportBatchProgress?>(null) }
+    var page by remember(selected) { mutableStateOf(emptyList<ImportItemEntity>()) }
+    var after by remember(selected) { mutableIntStateOf(-1) }
+    var history by remember(selected) { mutableStateOf(emptyList<Int>()) }
+    var revision by remember { mutableIntStateOf(0) }
+    var error by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    val runs by runtime.runs.collectAsState()
+    val serviceError by runtime.error.collectAsState()
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+
+    fun requireAccess() { if (!isAuthorized()) throw ImportAccessDenied() }
+    fun action(block: suspend () -> Unit) {
+        if (busy || !isAuthorized()) return
+        busy = true
+        scope.launch {
+            try { requireAccess(); block(); revision++ }
+            catch (c: CancellationException) { throw c }
+            catch (_: Exception) { error = true }
+            finally { busy = false }
+        }
+    }
+    BackHandler { if (selected != null) selected = null else onClose() }
+    LaunchedEffect(dao) {
+        try {
+            requireAccess()
+            dao.observeRecentBatches().collect { requireAccess(); batches = it }
+        } catch (c: CancellationException) { throw c }
+        catch (_: Exception) { error = true }
+    }
+    LaunchedEffect(dao, selected, after, revision) {
+        val id = selected ?: return@LaunchedEffect
+        summary = null
+        page = emptyList()
+        try {
+            // Coalesce Room invalidations by polling bounded projections; progress
+            // bytes are already throttled in the process-local service registry.
+            while (true) {
+                requireAccess()
+                val value = dao.observeProgress(id).first()
+                val rows = dao.pageItems(id, after, 50)
+                requireAccess()
+                summary = value
+                page = rows
+                delay(1000)
+            }
+        } catch (c: CancellationException) { throw c }
+        catch (_: Exception) { error = true }
+    }
+    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.import_queue_title), style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.weight(1f))
+            TextButton(onClick = { if (selected != null) selected = null else onClose() }) {
+                Text(stringResource(R.string.import_previous))
+            }
+        }
+        if (error) {
+            Text(stringResource(R.string.import_read_error), color = MaterialTheme.colorScheme.error)
+            TextButton(onClick = { error = false; revision++ }) { Text(stringResource(R.string.import_retry)) }
+        }
+        val id = selected
+        if (id == null) {
+            Text(stringResource(R.string.import_recent_batches), style = MaterialTheme.typography.bodySmall)
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(batches, key = { it.id }) { batch ->
+                    OutlinedCard(onClick = { selected = batch.id }) {
+                        Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                            Text(android.text.format.DateFormat.getDateFormat(context).format(java.util.Date(batch.createdAt)) +
+                                " " + android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(batch.createdAt)))
+                            Text(stringResource(if (batch.mode == "COPY") R.string.import_copy else R.string.import_move))
+                            if (runs.any { it.batchId == batch.id }) Text(stringResource(R.string.import_running))
+                            else if (batch.runState == "PAUSED") Text(stringResource(R.string.import_paused))
+                        }
+                    }
+                }
+            }
+        } else {
+            val active = runs.firstOrNull { it.batchId == id }
+            val value = summary
+            if (serviceError?.batchId == id) Text(stringResource(R.string.import_service_error),
+                color = MaterialTheme.colorScheme.error)
+            if (value != null) {
+                val handled = value.completedCount + value.retainedCount + value.failedCount + value.duplicateCount
+                Text(stringResource(R.string.import_handled, handled, value.totalCount))
+                Text(stringResource(R.string.import_saved_bytes, Formatter.formatFileSize(context, value.publishedBytes)))
+                Text(stringResource(R.string.import_counts, value.completedCount, value.retainedCount,
+                    value.failedCount, value.duplicateCount), style = MaterialTheme.typography.bodySmall)
+                if (value.unknownSizeCount > 0) Text(stringResource(R.string.import_unknown_count, value.unknownSizeCount))
+                if (active != null) CurrentImportProgress(active.progress)
+                val work = value.queuedCount + value.copyingCount + value.verifiedCount + value.committedCount
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (value.runState == "READY" && active != null)
+                        OutlinedButton(onClick = { action { onPause(id) } }, enabled = !busy) {
+                            Text(stringResource(R.string.import_pause))
+                        }
+                    if (active == null && work > 0)
+                        Button(onClick = { action { onResume(id) } }, enabled = !busy) {
+                            Text(stringResource(R.string.import_resume))
+                        }
+                }
+            } else if (!error) CircularProgressIndicator()
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(page, key = { it.id }) { item ->
+                    Column(Modifier.fillMaxWidth()) {
+                        Text(item.originalName, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(stringResource(importStatus(item)), style = MaterialTheme.typography.bodySmall)
+                        if (item.state == "FAILED" || (item.state == "CATALOG_COMMITTED" && item.errorCode != null)) {
+                            TextButton(onClick = { action { onRetry(id, item.id) } }, enabled = !busy && active == null) {
+                                Text(stringResource(R.string.import_retry))
+                            }
+                        }
+                        HorizontalDivider()
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton(onClick = { after = history.last(); history = history.dropLast(1) },
+                    enabled = history.isNotEmpty() && !busy) { Text(stringResource(R.string.import_previous)) }
+                TextButton(onClick = { history = history + after; after = page.last().ordinal },
+                    enabled = page.size == 50 && !busy) { Text(stringResource(R.string.import_next)) }
+            }
+        }
+    }
+}
+
+private fun importStatus(item: ImportItemEntity): Int = when (item.state) {
+    "QUEUED" -> R.string.import_state_queued
+    "COPYING", "VERIFIED" -> R.string.import_state_working
+    "CATALOG_COMMITTED" -> R.string.import_state_committed
+    "COMPLETED" -> R.string.import_state_completed
+    "SOURCE_RETAINED" -> R.string.import_state_retained
+    "DUPLICATE_PENDING" -> R.string.import_state_duplicate
+    "FAILED" -> when (item.errorCode) {
+        "LOW_SPACE" -> R.string.import_state_space
+        "SOURCE_PERMISSION", "SOURCE_UNAVAILABLE" -> R.string.import_state_access
+        else -> R.string.import_state_failed
+    }
+    else -> R.string.import_state_failed
+}

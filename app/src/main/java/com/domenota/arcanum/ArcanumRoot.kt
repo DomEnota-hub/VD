@@ -32,7 +32,8 @@ fun ArcanumRoot(
     securitySettings: (@Composable () -> Unit)? = null,
     onLock: (() -> Unit)? = null,
     onImportFiles: (() -> Unit)? = null,
-    importNotice: Int? = null
+    importNotice: Int? = null,
+    importPanel: (@Composable () -> Unit)? = null
 ) {
     var destination by rememberSaveable { mutableStateOf(Destination.LIBRARY) }
     val drawer = rememberDrawerState(DrawerValue.Closed)
@@ -100,6 +101,7 @@ fun ArcanumRoot(
                 when (destination) {
                     Destination.LIBRARY -> {
                         importNotice?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }
+                        importPanel?.invoke()
                         if (catalogError) Text(stringResource(R.string.catalog_error), color = MaterialTheme.colorScheme.error)
                         else if (count == null) {
                             CircularProgressIndicator()

@@ -21,6 +21,10 @@ import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.compose.runtime.*
 import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.ui.Modifier
@@ -41,6 +45,12 @@ class MainActivity : FragmentActivity() {
     private lateinit var security: SecurityViewModel
     private lateinit var importInbox: ImportInbox
     private var importNotice by mutableStateOf<Int?>(null)
+    private var gallerySession by mutableStateOf<String?>(null)
+    private var galleryPermissionRevision by mutableIntStateOf(0)
+    private var chooseSource by mutableStateOf(false)
+    private var queueOpen by mutableStateOf(false)
+    private var queueBatch by mutableStateOf<String?>(null)
+    private val arcanum get() = application as ArcanumApplication
     private lateinit var prompt: BiometricPrompt
     private var receiverRegistered = false
     private var expectedPermissionDeparture = false
@@ -52,6 +62,10 @@ class MainActivity : FragmentActivity() {
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         expectedPermissionDeparture = false
         security.permissionsEnded()
+    }
+    private val galleryPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        expectedPermissionDeparture = false
+        galleryPermissionRevision++
     }
     private val documentLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         // Only store an opaque result; no source query, file read or enqueue before unlock.
@@ -88,6 +102,7 @@ class MainActivity : FragmentActivity() {
         )
         security = ViewModelProvider(this)[SecurityViewModel::class.java]
         importInbox = ViewModelProvider(this)[ImportInbox::class.java]
+        if (savedInstanceState == null) receiveShare(intent)
         // Recreate prompt callback after rotation, preserving the FragmentActivity prompt session.
         prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this),
             object : BiometricPrompt.AuthenticationCallback() {
@@ -160,14 +175,55 @@ class MainActivity : FragmentActivity() {
                                     onCancel = { importInbox.consume(request.id) },
                                     onConfirm = { sources, mode -> confirmDocumentImport(request, sources, mode) })
                             }
+                        } else if (canUseImportUi() && gallerySession != null) {
+                            val session = requireNotNull(gallerySession)
+                            val data = remember(session) { GallerySources(this@MainActivity, ::canUseImportUi) }
+                            val thumbnails = remember(session) { GalleryThumbnailLoader(this@MainActivity, ::canUseImportUi) }
+                            Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                                GalleryPickerScreen(data, ::canUseImportUi, ::requestGalleryPermissions,
+                                    onCancel = { gallerySession = null },
+                                    onConfirm = { sources, mode -> confirmGalleryImport(session, sources, mode) },
+                                    thumbnailLoader = thumbnails, permissionRevision = galleryPermissionRevision)
+                            }
+                        } else if (canUseImportUi() && queueOpen) {
+                            Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                                ImportQueueScreen(arcanum.catalog.importDao(), arcanum.importRuntime,
+                                    initialBatch = queueBatch, isAuthorized = ::canUseImportUi,
+                                    onClose = { queueOpen = false; queueBatch = null },
+                                    onResume = ::resumeImport, onPause = ::pauseImport,
+                                    onRetry = ::retryImport)
+                            }
                         } else {
-                            ArcanumRoot((application as ArcanumApplication).catalog,
+                            ArcanumRoot(arcanum.catalog,
                                 securitySettings = {
                                     SecuritySettingsScreen(security, ::showPrompt, { prompt.cancelAuthentication() }, ::lockNow)
                                 },
                                 onLock = if (access.mode.isProtected) ::lockNow else null,
-                                onImportFiles = if (canUseImportUi()) ::openDocuments else null,
-                                importNotice = importNotice)
+                                onImportFiles = if (canUseImportUi()) { { chooseSource = true } } else null,
+                                importNotice = importNotice,
+                                importPanel = if (canUseImportUi()) { {
+                                    ImportCompactPanel(arcanum.catalog.importDao(), arcanum.importRuntime) {
+                                        queueBatch = it; queueOpen = true
+                                    }
+                                } } else null)
+                            if (chooseSource && canUseImportUi()) {
+                                AlertDialog(onDismissRequest = { chooseSource = false },
+                                    title = { Text(stringResource(R.string.import_choose_source)) },
+                                    text = { androidx.compose.foundation.layout.Column {
+                                        TextButton(onClick = {
+                                            chooseSource = false
+                                            if (!importInbox.hasPending) gallerySession = java.util.UUID.randomUUID().toString()
+                                        }) { Text(stringResource(R.string.import_gallery)) }
+                                        TextButton(onClick = {
+                                            chooseSource = false
+                                            openDocuments()
+                                        }) { Text(stringResource(R.string.import_files)) }
+                                    } },
+                                    confirmButton = {},
+                                    dismissButton = { TextButton(onClick = { chooseSource = false }) {
+                                        Text(stringResource(R.string.import_cancel))
+                                    } })
+                            }
                         }
                     }
                 }
@@ -179,6 +235,39 @@ class MainActivity : FragmentActivity() {
         ::security.isInitialized && security.foreground && !security.busy &&
             security.changeStage == ChangeStage.CLOSED &&
             entryScreen(security.access.value, security.setup.value) == EntryScreen.CATALOG
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        receiveShare(intent)
+    }
+
+    private fun receiveShare(payload: Intent?) {
+        if (payload?.action != Intent.ACTION_SEND && payload?.action != Intent.ACTION_SEND_MULTIPLE) return
+        if (payload == null) return
+        // Never save incoming URI metadata in the Activity's retained intent.
+        if (!importInbox.offerShare(payload)) importNotice = R.string.import_inbox_busy
+        else {
+            chooseSource = false
+            gallerySession = null
+            queueOpen = false
+        }
+        setIntent(Intent(this, MainActivity::class.java))
+    }
+
+    private fun requestGalleryPermissions() {
+        if (!canUseImportUi()) return
+        val permissions = if (Build.VERSION.SDK_INT >= 33) buildList {
+            add(Manifest.permission.READ_MEDIA_IMAGES)
+            add(Manifest.permission.READ_MEDIA_VIDEO)
+            if (Build.VERSION.SDK_INT >= 34) add(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+        } else listOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+        expectedPermissionDeparture = true
+        try { galleryPermissionLauncher.launch(permissions.toTypedArray()) }
+        catch (_: Exception) {
+            expectedPermissionDeparture = false
+            importNotice = R.string.import_picker_failed
+        }
+    }
 
     private fun openDocuments() {
         if (!canUseImportUi() || importInbox.hasPending) return
@@ -198,6 +287,49 @@ class MainActivity : FragmentActivity() {
         // No suspension between consuming the durable request and issuing the run.
         // On cancellation during the transaction the request can replay idempotently.
         if (!importInbox.consume(request.id)) return
+        queueBatch = batch
+        queueOpen = true
+        startImport(batch)
+    }
+
+    private suspend fun confirmGalleryImport(session: String, sources: List<ImportSource>,
+                                              mode: com.domenota.arcanum.database.ImportMode) {
+        if (!canUseImportUi() || gallerySession != session || importInbox.hasPending) throw ImportAccessDenied()
+        val batch = ImportSelectionQueue(arcanum.catalog.importDao(), ::canUseImportUi)
+            .enqueue(sources.sortedBy { it.uri }, mode, requestId = session)
+        if (gallerySession != session) return
+        gallerySession = null
+        queueBatch = batch
+        queueOpen = true
+        startImport(batch)
+    }
+
+    private suspend fun pauseImport(batch: String) {
+        if (!canUseImportUi()) throw ImportAccessDenied()
+        arcanum.importPermits.revokeBatch(batch)
+        arcanum.catalog.importDao().pauseBatch(batch)
+    }
+
+    private suspend fun resumeImport(batch: String) {
+        if (!canUseImportUi()) throw ImportAccessDenied()
+        if (arcanum.importRuntime.runs.value.any { it.batchId == batch }) return
+        val dao = arcanum.catalog.importDao()
+        val existing = requireNotNull(dao.batch(batch))
+        if (!canUseImportUi()) throw ImportAccessDenied()
+        if (existing.runState == "PAUSED") dao.resumeBatch(batch)
+        if (!canUseImportUi()) throw ImportAccessDenied()
+        startImport(batch)
+    }
+
+    private suspend fun retryImport(batch: String, item: String) {
+        if (!canUseImportUi() || arcanum.importRuntime.runs.value.any { it.batchId == batch }) return
+        if (arcanum.catalog.importDao().retrySelectedFailure(batch, item) && canUseImportUi()) {
+            resumeImport(batch)
+        }
+    }
+
+    private fun startImport(batch: String) {
+        val app = arcanum
         val permit = if (canUseImportUi()) security.authorizeImport(batch, app.importPermits) else null
         if (permit == null) {
             importNotice = R.string.import_queue_saved_not_started
@@ -221,6 +353,8 @@ class MainActivity : FragmentActivity() {
     private fun isDeviceLocked() = getSystemService(KeyguardManager::class.java).isKeyguardLocked
 
     private fun lockForScreenOff() {
+        chooseSource = false
+        gallerySession = null
         wakeReadinessPending = true
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         if (security.screenOff() && ::prompt.isInitialized) prompt.cancelAuthentication()
@@ -281,6 +415,10 @@ class MainActivity : FragmentActivity() {
 
     private fun leaveForeground() {
         if (!::security.isInitialized) return
+        chooseSource = false
+        // Selection is not persisted across a real departure; a confirmed batch
+        // already committed remains discoverable in the queue.
+        gallerySession = null
         if (security.options.hideRecents || security.options.blockScreenshots) {
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
@@ -304,6 +442,8 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun lockNow() {
+        chooseSource = false
+        gallerySession = null
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         if (security.manualLock()) prompt.cancelAuthentication()
     }

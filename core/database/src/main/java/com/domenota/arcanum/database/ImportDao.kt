@@ -17,6 +17,15 @@ abstract class ImportDao {
     @Insert abstract suspend fun insertItems(items: List<ImportItemEntity>)
     @Query("SELECT * FROM import_batches WHERE id = :id")
     abstract suspend fun batch(id: String): ImportBatchEntity?
+    /** Bounded history, newest first; no automatic recovery of unselected batches. */
+    @Query("""SELECT * FROM import_batches ORDER BY createdAt DESC, id DESC LIMIT :limit""")
+    protected abstract fun queryRecentBatches(limit: Int): Flow<List<ImportBatchEntity>>
+
+    fun observeRecentBatches(limit: Int = 30): Flow<List<ImportBatchEntity>> {
+        require(limit in 1..200)
+        return queryRecentBatches(limit)
+    }
+
     @Query("SELECT * FROM import_items WHERE id = :id")
     abstract suspend fun item(id: String): ImportItemEntity?
     @Query("SELECT * FROM import_items WHERE batchId = :batchId ORDER BY ordinal")
@@ -169,6 +178,18 @@ abstract class ImportDao {
         check(failed) { "Unexpected low-space checkpoint" }
         pauseBatch(row.batchId)
         check(batch(row.batchId)?.runState == "PAUSED")
+    }
+
+    /** Retry only a chosen failure from this batch. No URI guessing or replacement. */
+    @Transaction
+    open suspend fun retrySelectedFailure(batchId: String, itemId: String): Boolean {
+        val row = item(itemId) ?: return false
+        if (row.batchId != batchId) return false
+        return when (row.state) {
+            "FAILED" -> retryFailed(itemId) == 1
+            "CATALOG_COMMITTED" -> retryCommittedVerification(itemId) == 1
+            else -> false
+        }
     }
 
     @Query("UPDATE import_batches SET runState = 'PAUSED' WHERE id = :id AND runState = 'READY'")

@@ -71,6 +71,25 @@ class ImportProgressTest {
         assertEquals(5_000_000_000L, finished.publishedBytes)
     }
 
+    @Test fun recentBatchesAreBoundedAndDeterministicallyOrdered() = runBlocking {
+        dao.insertBatch(ImportBatchEntity("a", "COPY", 1))
+        dao.insertBatch(ImportBatchEntity("b", "COPY", 2))
+        dao.insertBatch(ImportBatchEntity("c", "MOVE", 2))
+        assertEquals(listOf("c", "b"), dao.observeRecentBatches(2).first().map { it.id })
+        assertTrue(runCatching { dao.observeRecentBatches(201) }.isFailure)
+    }
+
+    @Test fun selectedRetryCannotTouchOtherBatchOrCompletedItem() = runBlocking {
+        dao.enqueue(ImportBatchEntity("batch", "COPY", 1), listOf(row("one", 0)))
+        dao.claimNext("batch")
+        dao.failBeforeCommit("one", "SOURCE_PERMISSION")
+        assertFalse(dao.retrySelectedFailure("other", "one"))
+        assertEquals("FAILED", dao.item("one")!!.state)
+        assertTrue(dao.retrySelectedFailure("batch", "one"))
+        assertEquals("QUEUED", dao.item("one")!!.state)
+        assertFalse(dao.retrySelectedFailure("batch", "one"))
+    }
+
     @Test fun queuePagesAreBoundedStableAndDoNotRepeatRowsAcrossGaps() = runBlocking {
         dao.enqueue(ImportBatchEntity("batch", "MOVE", 1),
             listOf(row("last", 9), row("first", 0), row("middle", 5)))
