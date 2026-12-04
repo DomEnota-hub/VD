@@ -1,3 +1,9 @@
+# Preview.1 — Integration64 принят, APK извлечён
+
+CI64 success: https://github.com/DomEnota-hub/VD/actions/runs/47327543434 ; immutable source SHA 07336335d640fac2e16b3befdb441b61589f6011, job145022477858, artifact15839708099. XML403/403: app182 database93 model8 security52 storage68, 0 failures/errors/skipped. BUILD SUCCESSFUL21m38s; lint/debug/unsigned release and actual release privacy checks PASS. Native skipped by Integration design, not accepted. Scope.txt exact SHA/all/success. Release unsigned 16370702 bytes SHA256 8392ccac57e6d2dc0fe4cc3a7842711f54f108efd352fff77ba73fcb7e26a426. Debug22788554 bytes SHA256 0143ac5537bc31ee0497834398810def050470b5dff06fa327a5ebf848bd8774. versionCode2, 0.1.0-preview.1 per source. Extracted unsigned for local signing only. No signing tools in current container; key/password not retrieved, no public release. Next owner/local trusted environment sign same permanent certificate according to docs/LOCAL_SIGNING.md; verify fingerprint and signed APK, then manual acceptance per docs/PREVIEW_ACCEPTANCE.md. MOVE still OFF; only small disposable COPY samples, no permanent library or unique originals. No new CI marker for documentation. 
+
+---
+
 # Исправление технического промежуточного коммита
 
 В 5381eff при извлечении mediaRevision ошибочно появился `return val`. Исправлен непосредственно при readback: return относится к результату query, а не объявлению локальной переменной. Проверять новый SHA, старый CI не считать кандидатом. Остальные изменения preview сохранены.
