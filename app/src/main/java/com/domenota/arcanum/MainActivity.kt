@@ -286,7 +286,8 @@ class MainActivity : FragmentActivity() {
                                     onFinishMove = { row ->
                                         if (canUseImportUi() && moveOwner.reconciled && !moveOwner.busy && moveOwner.prepared == null)
                                             moveOwner.target = row
-                                    })
+                                    },
+                                    onSkipMove = ::skipMove)
                             }
                         } else {
                             ArcanumRoot(arcanum.catalog,
@@ -332,6 +333,21 @@ class MainActivity : FragmentActivity() {
 
     private fun moveCompletion() = MoveCompletion(arcanum.catalog, PrivateFileStore(this), ::canUseImportUi,
         { TransferAcceptance.EXTERNAL_SOURCE_REMOVAL })
+
+    private suspend fun skipMove(row: com.domenota.arcanum.database.ImportItemEntity) {
+        if (!canUseImportUi() || !TransferAcceptance.EXTERNAL_SOURCE_REMOVAL ||
+            moveOwner.busy || moveOwner.prepared != null) throw ImportAccessDenied()
+        val skipped = TransferCoordinator.consumer.withLock {
+            if (!canUseImportUi()) throw ImportAccessDenied()
+            check(arcanum.importRuntime.runs.value.none { it.batchId == row.batchId })
+            arcanum.catalog.importDao().skipMoveRemoval(row.batchId, row.id) == 1
+        }
+        check(skipped) { "MOVE decision changed" }
+        if (canUseImportUi()) {
+            moveOwner.cancelTarget()
+            resumeImport(row.batchId)
+        }
+    }
 
     private fun grantMoveWrite() {
         if (!canUseImportUi() || moveOwner.busy) return

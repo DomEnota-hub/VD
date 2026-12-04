@@ -332,7 +332,9 @@ internal fun ImportConfirmationDialog(summary: SourceSummary, busy: Boolean,
                         Text(stringResource(if (option == ImportMode.MOVE) R.string.import_move else R.string.import_copy))
                     }
                 }
-                Text(stringResource(if (mode == ImportMode.MOVE) R.string.import_move_notice else R.string.import_copy_notice),
+                Text(stringResource(if (mode != ImportMode.MOVE) R.string.import_copy_notice
+                    else if (TransferAcceptance.EXTERNAL_SOURCE_REMOVAL) R.string.import_move_active_notice
+                    else R.string.import_move_notice),
                     style = MaterialTheme.typography.bodySmall)
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             }

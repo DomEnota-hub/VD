@@ -45,6 +45,35 @@ abstract class ImportDao {
     @Query("SELECT COUNT(*) FROM import_items WHERE batchId = :batchId")
     abstract fun observeCount(batchId: String): Flow<Int>
 
+    /** Next decision is independent of the currently displayed page. An existing
+     * removal attempt must never be replayed. A verified denial may be skipped,
+     * but REQUESTED/EXECUTING/UNKNOWN outcomes are not eligible. */
+    @Query("""SELECT i.* FROM import_items i JOIN import_batches b ON b.id=i.batchId
+        JOIN media m ON m.id=i.id
+        WHERE b.id=:batchId AND b.mode='MOVE' AND b.runState='READY'
+        AND i.state='SOURCE_RETAINED' AND i.errorCode='SOURCE_DELETE_NOT_ENABLED'
+        AND m.trashedAt IS NULL AND m.sha256=i.verifiedSha256 AND m.sizeBytes=i.verifiedSize
+        AND NOT EXISTS (SELECT 1 FROM source_removal_attempts a WHERE a.itemId=i.id)
+        ORDER BY i.ordinal LIMIT 1""")
+    abstract suspend fun nextMoveConfirmation(batchId: String): ImportItemEntity?
+
+    @Query("""SELECT i.* FROM import_items i JOIN import_batches b ON b.id=i.batchId
+        WHERE b.id=:batchId AND b.mode='MOVE' AND b.runState='READY'
+        AND i.state='SOURCE_RETAINED' AND i.errorCode='SOURCE_DELETE_NOT_ENABLED'
+        AND NOT EXISTS (SELECT 1 FROM source_removal_attempts a
+            WHERE a.itemId=i.id AND a.state!='RETAINED')
+        ORDER BY i.ordinal LIMIT 1""")
+    abstract suspend fun nextMoveRetainable(batchId: String): ImportItemEntity?
+
+    /** Explicitly keep the original and proceed. Never report this as COMPLETED. */
+    @Query("""UPDATE import_items SET errorCode='MOVE_SOURCE_SKIPPED'
+        WHERE id=:id AND batchId=:batchId AND state='SOURCE_RETAINED'
+        AND errorCode='SOURCE_DELETE_NOT_ENABLED'
+        AND EXISTS (SELECT 1 FROM import_batches b WHERE b.id=:batchId AND b.mode='MOVE' AND b.runState='READY')
+        AND NOT EXISTS (SELECT 1 FROM source_removal_attempts a
+            WHERE a.itemId=:id AND a.state!='RETAINED')""")
+    abstract suspend fun skipMoveRemoval(batchId: String,id: String): Int
+
     /** Aggregate in SQLite; never load a whole queue just to draw its progress. */
     @Query("""SELECT b.id AS batchId, b.mode, b.runState, COUNT(i.id) AS totalCount,
         COALESCE(SUM(CASE WHEN i.state = 'QUEUED' THEN 1 ELSE 0 END), 0) AS queuedCount,
@@ -57,7 +86,7 @@ abstract class ImportDao {
         COALESCE(SUM(CASE WHEN i.state = 'DUPLICATE_PENDING' THEN 1 ELSE 0 END), 0) AS duplicateCount,
         COALESCE(SUM(CASE WHEN b.mode = 'MOVE' AND
             (i.state = 'DUPLICATE_PENDING' OR (i.state = 'SOURCE_RETAINED'
-                AND COALESCE(i.errorCode, '') != 'DUPLICATE_KEEP_BOTH_SOURCE_RETAINED'))
+                AND COALESCE(i.errorCode, '') NOT IN ('DUPLICATE_KEEP_BOTH_SOURCE_RETAINED','MOVE_SOURCE_SKIPPED')))
             THEN 1 ELSE 0 END), 0) AS moveWaitingCount,
         COALESCE(SUM(i.expectedSize), 0) AS knownSourceBytes,
         COALESCE(SUM(CASE WHEN i.id IS NOT NULL AND i.expectedSize IS NULL THEN 1 ELSE 0 END), 0) AS unknownSizeCount,
@@ -121,7 +150,7 @@ abstract class ImportDao {
             SELECT 1 FROM import_items waiting WHERE waiting.batchId = b.id
             AND (waiting.state IN ('CATALOG_COMMITTED', 'DUPLICATE_PENDING')
                 OR (waiting.state = 'SOURCE_RETAINED'
-                    AND COALESCE(waiting.errorCode, '') != 'DUPLICATE_KEEP_BOTH_SOURCE_RETAINED'))))
+                    AND COALESCE(waiting.errorCode, '') NOT IN ('DUPLICATE_KEEP_BOTH_SOURCE_RETAINED','MOVE_SOURCE_SKIPPED')))))
         AND NOT EXISTS (SELECT 1 FROM import_items busy WHERE busy.state IN ('COPYING', 'VERIFIED')
             AND (:batchId IS NULL OR busy.batchId = :batchId))
         ORDER BY b.createdAt, b.id, i.ordinal LIMIT 1""")
@@ -135,7 +164,7 @@ abstract class ImportDao {
                 SELECT 1 FROM import_items waiting WHERE waiting.batchId = b.id
                 AND (waiting.state IN ('COPYING', 'VERIFIED', 'CATALOG_COMMITTED', 'DUPLICATE_PENDING')
                     OR (waiting.state = 'SOURCE_RETAINED'
-                        AND COALESCE(waiting.errorCode, '') != 'DUPLICATE_KEEP_BOTH_SOURCE_RETAINED')))))""")
+                        AND COALESCE(waiting.errorCode, '') NOT IN ('DUPLICATE_KEEP_BOTH_SOURCE_RETAINED','MOVE_SOURCE_SKIPPED'))))))""")
     abstract suspend fun claim(id: String): Int
 
     @Transaction

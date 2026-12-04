@@ -77,7 +77,8 @@ internal fun ImportQueueScreen(
     onRetry: suspend (String, String) -> Unit,
     onKeepBoth: suspend (ImportItemEntity) -> Unit,
     onRegrant: (ImportItemEntity) -> Unit,
-    onFinishMove: ((ImportItemEntity) -> Unit)? = null
+    onFinishMove: ((ImportItemEntity) -> Unit)? = null,
+    onSkipMove: (suspend (ImportItemEntity) -> Unit)? = null
 ) {
     var selected by remember(initialBatch) { mutableStateOf(initialBatch) }
     var batches by remember(dao) { mutableStateOf(emptyList<ImportBatchEntity>()) }
@@ -85,6 +86,9 @@ internal fun ImportQueueScreen(
     var batchHistory by remember(dao) { mutableStateOf(emptyList<ImportBatchEntity?>()) }
     var duplicateDecision by remember(selected) { mutableStateOf<ImportItemEntity?>(null) }
     var summary by remember(selected) { mutableStateOf<ImportBatchProgress?>(null) }
+    var nextMove by remember(selected) { mutableStateOf<ImportItemEntity?>(null) }
+    var retainable by remember(selected) { mutableStateOf<ImportItemEntity?>(null) }
+    var skipDecision by remember(selected) { mutableStateOf<ImportItemEntity?>(null) }
     var page by remember(selected) { mutableStateOf(emptyList<ImportItemEntity>()) }
     var after by remember(selected) { mutableIntStateOf(-1) }
     var history by remember(selected) { mutableStateOf(emptyList<Int>()) }
@@ -126,9 +130,13 @@ internal fun ImportQueueScreen(
                 requireAccess()
                 val value = dao.observeProgress(id).first()
                 val rows = dao.pageItems(id, after, 50)
+                val pending = if (value?.mode == "MOVE" && onFinishMove != null) dao.nextMoveConfirmation(id) else null
+                val keep = if (value?.mode == "MOVE" && onSkipMove != null) dao.nextMoveRetainable(id) else null
                 requireAccess()
                 summary = value
                 page = rows
+                nextMove = pending
+                retainable = keep
                 delay(1000)
             }
         } catch (c: CancellationException) { throw c }
@@ -186,6 +194,25 @@ internal fun ImportQueueScreen(
                 val work = value.queuedCount + value.copyingCount + value.verifiedCount + value.committedCount
                 if (value.moveWaitingCount > 0 && value.queuedCount > 0)
                     Text(stringResource(R.string.import_move_waiting_source), style = MaterialTheme.typography.bodySmall)
+                if (active == null && value.runState == "READY") {
+                    nextMove?.let { row ->
+                        if (onFinishMove != null && TransferAcceptance.EXTERNAL_SOURCE_REMOVAL) {
+                            Text(row.originalName, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Button(onClick = { if (isAuthorized()) onFinishMove(row) },
+                                enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Завершить перенос") }
+                        }
+                    }
+                    retainable?.let { row ->
+                        if (onSkipMove != null && TransferAcceptance.EXTERNAL_SOURCE_REMOVAL)
+                            TextButton(onClick = { if (isAuthorized()) skipDecision = row }, enabled = !busy) {
+                                Text("Оставить исходник и продолжить")
+                            }
+                    }
+                    if (value.mode == "MOVE" && value.moveWaitingCount > value.duplicateCount &&
+                        nextMove == null && retainable == null && TransferAcceptance.EXTERNAL_SOURCE_REMOVAL)
+                        Text("Перенос ожидает проверки результата или восстановления доступа. Неизвестный результат не повторяется автоматически.",
+                            style = MaterialTheme.typography.bodySmall)
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (value.runState == "READY" && active != null)
                         OutlinedButton(onClick = { action { onPause(id) } }, enabled = !busy) {
@@ -212,12 +239,6 @@ internal fun ImportQueueScreen(
                                 Text(stringResource(R.string.import_regrant))
                             }
                         }
-                        if (item.state == "SOURCE_RETAINED" && value?.mode == "MOVE" && onFinishMove != null) {
-                            TextButton(onClick = { if (isAuthorized()) onFinishMove(item) },
-                                enabled = !busy && active == null && value.runState == "READY") {
-                                Text("Завершить перенос")
-                            }
-                        }
                         if (item.state == "DUPLICATE_PENDING") {
                             TextButton(onClick = { if (isAuthorized()) duplicateDecision = item },
                                 enabled = !busy && active == null && value?.runState == "READY") {
@@ -235,6 +256,16 @@ internal fun ImportQueueScreen(
                     enabled = page.size == 50 && !busy) { Text(stringResource(R.string.import_next)) }
             }
         }
+    }
+    skipDecision?.let { expected ->
+        AlertDialog(onDismissRequest = { skipDecision = null },
+            title = { Text("Оставить исходник?") },
+            text = { Text("${expected.originalName}\n\nФайл останется и в исходной папке, и в Аркануме. Очередь продолжится; этот файл не будет засчитан как перемещённый.") },
+            confirmButton = { TextButton(onClick = {
+                skipDecision = null
+                if (onSkipMove != null) action { onSkipMove(expected) }
+            }) { Text("Оставить и продолжить") } },
+            dismissButton = { TextButton(onClick = { skipDecision = null }) { Text("Отмена") } })
     }
     duplicateDecision?.let { expected ->
         AlertDialog(onDismissRequest = { duplicateDecision = null },

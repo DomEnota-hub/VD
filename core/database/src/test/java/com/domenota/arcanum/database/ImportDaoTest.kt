@@ -51,6 +51,25 @@ class ImportDaoTest {
         assertEquals("SOURCE_RETAINED", dao.item("i")!!.state)
     }
 
+    @Test fun explicitKeepOriginalUnblocksMoveWithoutReportingItMoved() = runBlocking<Unit> {
+        dao.enqueue(batch(), listOf(row("one", size = 9), row("two", ordinal = 1, size = 9)))
+        dao.claimNext("b")
+        dao.markVerified("one", 9, hash)
+        dao.commitVerified("one", 2)
+        dao.retainMoveSource("one", "SOURCE_DELETE_NOT_ENABLED")
+        assertEquals("one", dao.nextMoveConfirmation("b")?.id)
+        assertEquals("one", dao.nextMoveRetainable("b")?.id)
+        assertNull(dao.claimNext("b"))
+        assertEquals(0, dao.skipMoveRemoval("other", "one"))
+        assertEquals(1, dao.skipMoveRemoval("b", "one"))
+        assertEquals("SOURCE_RETAINED", dao.item("one")?.state)
+        assertEquals("MOVE_SOURCE_SKIPPED", dao.item("one")?.errorCode)
+        assertNull(dao.nextMoveConfirmation("b"))
+        assertNull(dao.nextMoveRetainable("b"))
+        assertEquals("two", dao.claimNext("b")?.id)
+        assertNotNull(db.mediaDao().find("one"))
+    }
+
     @Test fun conflictingCatalogIdRollsBackQueueCheckpoint() = runBlocking<Unit> {
         dao.enqueue(batch(), listOf(row(size = 9)))
         dao.claimNext()
