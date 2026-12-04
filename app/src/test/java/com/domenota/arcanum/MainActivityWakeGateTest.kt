@@ -78,7 +78,10 @@ class MainActivityWakeGateTest {
     private fun setWindowFocus(activity: MainActivity, focused: Boolean) {
         val root = ReflectionHelpers.callInstanceMethod<Any>(activity.window.decorView, "getViewRootImpl")
         Shadow.extract<ShadowViewRootImpl>(root).callWindowFocusChanged(focused)
-        assertEquals(focused, activity.hasWindowFocus())
+        // ViewRootImpl delivers focus via its main-thread handler. In PAUSED
+        // Robolectric the event is queued, not an immediate AttachInfo update.
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("Fixture must actually change window focus", focused, activity.hasWindowFocus())
     }
 
     private fun unlock() {
