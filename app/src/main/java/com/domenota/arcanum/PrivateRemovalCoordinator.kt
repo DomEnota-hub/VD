@@ -80,8 +80,7 @@ internal class PrivateRemovalCoordinator(context: Context,private val db: Catalo
         val path=withContext(Dispatchers.IO) {files.fileByStorageName(record.storageName)}
         if(withContext(Dispatchers.IO){!Files.notExists(path.toPath(),NOFOLLOW_LINKS)}) {
             check(withContext(Dispatchers.IO){Files.isRegularFile(path.toPath(),NOFOLLOW_LINKS)})
-            if(record.purpose=="EXPORT")
-                check(files.verifyStorageName(record.storageName,record.sizeBytes,record.sha256)) {"PRIVATE_SOURCE_CHANGED"}
+            check(files.verifyStorageName(record.storageName,record.sizeBytes,record.sha256)) {"PRIVATE_SOURCE_CHANGED"}
         }
         if(record.purpose=="EXPORT")
             check(requireNotNull(verifyDestination).invoke()) {"EXPORT_PUBLICATION_UNVERIFIED"}
