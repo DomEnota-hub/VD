@@ -16,7 +16,7 @@ case "$tier" in
       *) echo "Unknown fast scope: $scope" >&2; exit 2 ;;
     esac
     ;;
-  integration) tasks=(:core:model:test testDebugUnitTest lintDebug assembleDebug) ;;
+  integration) tasks=(:core:model:test testDebugUnitTest lintDebug assembleDebug assembleRelease) ;;
   full) tasks=(:core:model:test testDebugUnitTest lintDebug assembleDebug assembleRelease) ;;
   visual) tasks=(:app:assembleDebug) ;;
   *) echo "Unknown CI tier: $tier" >&2; exit 2 ;;

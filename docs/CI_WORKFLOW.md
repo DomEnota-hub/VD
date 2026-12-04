@@ -1,3 +1,13 @@
+# Актуальный порядок: частная подписанная приёмка на телефоне — 04.12.2026
+
+Владелец согласовал ручную приёмку интерфейса, удобства, просмотрщиков, скорости и реального lifecycle на своём Android вместо регулярных Visual/эмуляторных прогонов для обычных функциональных изменений. Integration теперь включает прежние tests/model/lintDebug/assembleDebug и дополнительно assembleRelease + штатную проверку unsigned release privacy/signature. Full сохраняет весь объём, включая native API35, обязателен для критических изменений gate, необратимых файловых операций и финальной приёмки. Никакие тесты не исключаются. Visual — только по необходимости. Failed/skipped не считается успехом, ручной отзыв не заменяет проверку целостности или автоматические регрессии. На одноразовых файлах проверять перенос до допуска важных данных.
+
+Владелец будет устанавливать частные signed preview APK с постоянным applicationId com.domenota.arcanum и существующим постоянным release сертификатом. CI хранит только unsigned release APK + debug test APK, ключи/пароли не передаются runner. Подпись на доверенном локальном устройстве по docs/LOCAL_SIGNING.md; перед каждой новой доставленной сборкой увеличить versionCode относительно последней установленной (текущий исходный code=1, версия 0.1.0; не считать фактически доставленной). Сверить APK SHA256/manifest/сертификат, проверить update без uninstall, фиксировать SHA/versionCode/versionName/cert fingerprint и результаты. Не удалять приложение для обновления. Подписанный preview не публичный релиз; не публиковать. Не открывать ключ/пароль в чатах, логах или GitHub. Debug .debug имеет отдельное хранилище; перенос данных из debug не происходит автоматически.
+
+Действующий Integration60 (47320123778, ada17f3) запущен до изменения workflow; не обещать release APK от этого запуска. Новая конфигурация сохранена без CI marker, будет проверена следующим обоснованным Integration/Full. Не запускать новый CI только ради docs. Full55 failed before emulator; пять AppNotIdle tests остаются открыты. Внешнее удаление OFF до отдельного Full/provider/device acceptance.
+
+---
+
 # Full: первая фото-вертикаль
 
 04.12.2026: Full сохраняет Full40 security sequence и добавляет actual SAF→explicit COPY→queue→thumbnail→private photo viewer→SECURE/HOME/source hash. CI-only generated MediaStore Downloads fixture, без Room/auth injection. Python26/26. До результата native QA не считается пройденным. Подробности PROGRESS.md/PHOTO_VERTICAL.md.

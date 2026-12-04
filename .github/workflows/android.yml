@@ -65,7 +65,7 @@ jobs:
         run: |
           bash tools/ci_verify.sh "$CI_TIER" "$CI_SCOPE"
       - name: Check release privacy and signature
-        if: env.CI_TIER == 'full'
+        if: env.CI_TIER == 'full' || env.CI_TIER == 'integration'
         run: python3 tools/check_release.py app/build/outputs/apk/release/app-release-unsigned.apk
       - name: Reserve disk for the Android 35 data image
         if: env.CI_TIER == 'full' || env.CI_TIER == 'visual'
