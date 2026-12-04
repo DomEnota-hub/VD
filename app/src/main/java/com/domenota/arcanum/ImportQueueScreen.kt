@@ -78,13 +78,17 @@ internal fun ImportQueueScreen(
     onKeepBoth: suspend (ImportItemEntity) -> Unit,
     onRegrant: (ImportItemEntity) -> Unit,
     onFinishMove: ((ImportItemEntity) -> Unit)? = null,
-    onSkipMove: (suspend (ImportItemEntity) -> Unit)? = null
+    onSkipMove: (suspend (ImportItemEntity) -> Unit)? = null,
+    onSkipDuplicate: (suspend (ImportItemEntity)->Unit)?=null,
+    onCancelQueued: (suspend (String)->Unit)?=null
 ) {
     var selected by remember(initialBatch) { mutableStateOf(initialBatch) }
     var batches by remember(dao) { mutableStateOf(emptyList<ImportBatchEntity>()) }
     var batchBefore by remember(dao) { mutableStateOf<ImportBatchEntity?>(null) }
     var batchHistory by remember(dao) { mutableStateOf(emptyList<ImportBatchEntity?>()) }
     var duplicateDecision by remember(selected) { mutableStateOf<ImportItemEntity?>(null) }
+    var duplicateSkip by remember(selected){mutableStateOf<ImportItemEntity?>(null)}
+    var cancelRemainder by remember(selected){mutableStateOf(false)}
     var summary by remember(selected) { mutableStateOf<ImportBatchProgress?>(null) }
     var nextMove by remember(selected) { mutableStateOf<ImportItemEntity?>(null) }
     var retainable by remember(selected) { mutableStateOf<ImportItemEntity?>(null) }
@@ -182,12 +186,13 @@ internal fun ImportQueueScreen(
             if (serviceError?.batchId == id) Text(stringResource(R.string.import_service_error),
                 color = MaterialTheme.colorScheme.error)
             if (value != null) {
-                val handled = value.completedCount + value.retainedCount + value.failedCount + value.duplicateCount
+                val handled = value.completedCount + value.retainedCount + value.failedCount + value.duplicateCount + value.skippedCount
                 Text(stringResource(R.string.import_handled, handled, value.totalCount))
                 Text(stringResource(R.string.import_saved_bytes, Formatter.formatFileSize(context, value.publishedBytes)))
                 Text(stringResource(if (value.mode == "MOVE") R.string.import_move_counts else R.string.import_counts,
                     value.completedCount, value.retainedCount, value.failedCount, value.duplicateCount),
                     style = MaterialTheme.typography.bodySmall)
+                if(value.skippedCount>0)Text("Пропущено: ${value.skippedCount}",style=MaterialTheme.typography.bodySmall)
                 if (value.unknownSizeCount > 0) Text(stringResource(R.string.import_unknown_count, value.unknownSizeCount))
                 if (value.runState == "PAUSED") Text(stringResource(R.string.import_paused))
                 if (active != null) CurrentImportProgress(active.progress)
@@ -218,7 +223,9 @@ internal fun ImportQueueScreen(
                         OutlinedButton(onClick = { action { onPause(id) } }, enabled = !busy) {
                             Text(stringResource(R.string.import_pause))
                         }
-                    if (active == null && work > 0 && value.moveWaitingCount == 0)
+                    if(onCancelQueued!=null && active==null && value.queuedCount>0)
+                        TextButton(enabled=!busy,onClick={cancelRemainder=true}) {Text("Отменить остаток")}
+                    if (active == null && work > 0 && (value.moveWaitingCount == 0 || value.runState=="PAUSED"))
                         Button(onClick = { action { onResume(id) } }, enabled = !busy) {
                             Text(stringResource(R.string.import_resume))
                         }
@@ -247,6 +254,12 @@ internal fun ImportQueueScreen(
                                 Text(stringResource(R.string.import_keep_both))
                             }
                         }
+                        if(onSkipDuplicate!=null && TransferAcceptance.PRIVATE_SOURCE_REMOVAL &&
+                            (item.state=="DUPLICATE_SKIPPING" || (item.state=="DUPLICATE_PENDING" && item.errorCode in setOf("DUPLICATE_ACTIVE","DUPLICATE_IN_TRASH")))) {
+                            TextButton(enabled=!busy && active==null && value?.runState=="READY",onClick={if(isAuthorized())duplicateSkip=item}) {
+                                Text(if(item.state=="DUPLICATE_SKIPPING")"Завершить пропуск" else "Пропустить дубликат")
+                            }
+                        }
                         HorizontalDivider()
                     }
                 }
@@ -268,6 +281,19 @@ internal fun ImportQueueScreen(
                 if (onSkipMove != null) action { onSkipMove(expected) }
             }) { Text("Оставить и продолжить") } },
             dismissButton = { TextButton(onClick = { skipDecision = null }) { Text("Отмена") } })
+    }
+    if(cancelRemainder)AlertDialog(onDismissRequest={cancelRemainder=false},title={Text("Отменить необработанные файлы?")},
+        text={Text("Файлы, которые ещё не начали обрабатываться, будут исключены из очереди. Уже сохранённые материалы, исходники и частичные файлы останутся.")},
+        confirmButton={TextButton(onClick={
+            cancelRemainder=false
+            val id=selected
+            if(id!=null && onCancelQueued!=null)action {onCancelQueued(id)}
+        }){Text("Отменить остаток")}},dismissButton={TextButton(onClick={cancelRemainder=false}){Text("Назад")}})
+    duplicateSkip?.let {expected->
+        AlertDialog(onDismissRequest={duplicateSkip=null},title={Text("Пропустить дубликат?")},
+            text={Text("Проверенная существующая копия и внешний исходник останутся. Будет удалена только лишняя внутренняя копия из этой очереди.")},
+            confirmButton={TextButton(onClick={duplicateSkip=null;if(onSkipDuplicate!=null)action {onSkipDuplicate(expected)}}){Text("Пропустить")}},
+            dismissButton={TextButton(onClick={duplicateSkip=null}){Text("Назад")}})
     }
     duplicateDecision?.let { expected ->
         AlertDialog(onDismissRequest = { duplicateDecision = null },
@@ -291,7 +317,8 @@ private fun importStatus(item: ImportItemEntity, mode: String?): Int = when (ite
     "COMPLETED" -> if (mode == "MOVE") R.string.import_state_moved
         else if (mode == "COPY") R.string.import_state_completed else R.string.import_state_processed
     "SOURCE_RETAINED" -> R.string.import_state_retained
-    "DUPLICATE_PENDING" -> R.string.import_state_duplicate
+    "DUPLICATE_PENDING","DUPLICATE_SKIPPING" -> R.string.import_state_duplicate
+    "SKIPPED" -> R.string.import_state_skipped
     "FAILED" -> when (item.errorCode) {
         "LOW_SPACE" -> R.string.import_state_space
         "SOURCE_PERMISSION", "SOURCE_UNAVAILABLE" -> R.string.import_state_access

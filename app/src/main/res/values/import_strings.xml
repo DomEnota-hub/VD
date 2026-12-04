@@ -75,6 +75,7 @@
     <string name="import_state_completed">Скопировано</string>
     <string name="import_move_active_notice">Файлы перемещаются по очереди: после сохранения и проверки подтвердите удаление исходника. Если Android не разрешит удаление, оригинал останется. Можно оставить его и перейти к следующему файлу.</string>
     <string name="import_state_retained">Копия сохранена, исходник остался</string>
+    <string name="import_state_skipped">Пропущено, исходник сохранён</string>
     <string name="import_state_duplicate">Дубликат: требуется решение</string>
     <string name="import_state_space">Недостаточно места</string>
     <string name="import_state_access">Источник недоступен. Может потребоваться повторный выбор.</string>

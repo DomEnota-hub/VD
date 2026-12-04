@@ -289,7 +289,7 @@ class MainActivity : FragmentActivity() {
                                         if (canUseImportUi() && moveOwner.reconciled && !moveOwner.busy && moveOwner.prepared == null)
                                             moveOwner.target = row
                                     },
-                                    onSkipMove = ::skipMove)
+                                    onSkipMove = ::skipMove,onSkipDuplicate=::skipDuplicate,onCancelQueued=::cancelQueued)
                             }
                         } else {
                             ArcanumRoot(arcanum.catalog,
@@ -513,11 +513,29 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    private suspend fun cancelQueued(batch: String) {
+        if(!canUseImportUi())throw ImportAccessDenied()
+        arcanum.importPermits.revokeBatch(batch)
+        TransferCoordinator.consumer.withLock {
+            if(!canUseImportUi())throw ImportAccessDenied()
+            check(arcanum.importRuntime.runs.value.none {it.batchId==batch})
+            val dao=arcanum.catalog.importDao()
+            dao.pauseBatch(batch)
+            dao.cancelQueued(batch)
+        }
+    }
+
+    private suspend fun skipDuplicate(expected: com.domenota.arcanum.database.ImportItemEntity) {
+        DuplicateSkipCoordinator(arcanum.catalog,PrivateFileStore(this),::canUseImportUi).skip(expected)
+        if(canUseImportUi())resumeImport(expected.batchId)
+    }
+
     private suspend fun keepBoth(expected: com.domenota.arcanum.database.ImportItemEntity) {
         if (!canUseImportUi()) throw ImportAccessDenied()
         TransferCoordinator(arcanum.catalog.importDao(),
             PrivateImportFiles(com.domenota.arcanum.storage.PrivateFileStore(arcanum)),
             ::canUseImportUi).keepBothDuplicate(expected)
+        if(canUseImportUi())resumeImport(expected.batchId)
     }
 
     private fun openRegrant(item: com.domenota.arcanum.database.ImportItemEntity) {

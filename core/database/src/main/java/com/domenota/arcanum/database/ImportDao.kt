@@ -83,9 +83,10 @@ abstract class ImportDao {
         COALESCE(SUM(CASE WHEN i.state = 'COMPLETED' THEN 1 ELSE 0 END), 0) AS completedCount,
         COALESCE(SUM(CASE WHEN i.state = 'SOURCE_RETAINED' THEN 1 ELSE 0 END), 0) AS retainedCount,
         COALESCE(SUM(CASE WHEN i.state = 'FAILED' THEN 1 ELSE 0 END), 0) AS failedCount,
-        COALESCE(SUM(CASE WHEN i.state = 'DUPLICATE_PENDING' THEN 1 ELSE 0 END), 0) AS duplicateCount,
+        COALESCE(SUM(CASE WHEN i.state IN ('DUPLICATE_PENDING','DUPLICATE_SKIPPING') THEN 1 ELSE 0 END), 0) AS duplicateCount,
+        COALESCE(SUM(CASE WHEN i.state='SKIPPED' THEN 1 ELSE 0 END),0) AS skippedCount,
         COALESCE(SUM(CASE WHEN b.mode = 'MOVE' AND
-            (i.state = 'DUPLICATE_PENDING' OR (i.state = 'SOURCE_RETAINED'
+            (i.state IN ('DUPLICATE_PENDING','DUPLICATE_SKIPPING') OR (i.state = 'SOURCE_RETAINED'
                 AND COALESCE(i.errorCode, '') NOT IN ('DUPLICATE_KEEP_BOTH_SOURCE_RETAINED','MOVE_SOURCE_SKIPPED')))
             THEN 1 ELSE 0 END), 0) AS moveWaitingCount,
         COALESCE(SUM(i.expectedSize), 0) AS knownSourceBytes,
@@ -180,7 +181,7 @@ abstract class ImportDao {
         AND (:batchId IS NULL OR b.id = :batchId)
         AND (b.mode != 'MOVE' OR NOT EXISTS (
             SELECT 1 FROM import_items waiting WHERE waiting.batchId = b.id
-            AND (waiting.state IN ('CATALOG_COMMITTED', 'DUPLICATE_PENDING')
+            AND (waiting.state IN ('CATALOG_COMMITTED', 'DUPLICATE_PENDING','DUPLICATE_SKIPPING')
                 OR (waiting.state = 'SOURCE_RETAINED'
                     AND COALESCE(waiting.errorCode, '') NOT IN ('DUPLICATE_KEEP_BOTH_SOURCE_RETAINED','MOVE_SOURCE_SKIPPED')))))
         AND NOT EXISTS (SELECT 1 FROM import_items busy WHERE busy.state IN ('COPYING', 'VERIFIED')
@@ -194,7 +195,7 @@ abstract class ImportDao {
         AND EXISTS (SELECT 1 FROM import_batches b WHERE b.id = import_items.batchId
             AND b.runState = 'READY' AND (b.mode != 'MOVE' OR NOT EXISTS (
                 SELECT 1 FROM import_items waiting WHERE waiting.batchId = b.id
-                AND (waiting.state IN ('COPYING', 'VERIFIED', 'CATALOG_COMMITTED', 'DUPLICATE_PENDING')
+                AND (waiting.state IN ('COPYING', 'VERIFIED', 'CATALOG_COMMITTED', 'DUPLICATE_PENDING','DUPLICATE_SKIPPING')
                     OR (waiting.state = 'SOURCE_RETAINED'
                         AND COALESCE(waiting.errorCode, '') NOT IN ('DUPLICATE_KEEP_BOTH_SOURCE_RETAINED','MOVE_SOURCE_SKIPPED'))))))""")
     abstract suspend fun claim(id: String): Int
@@ -282,6 +283,20 @@ abstract class ImportDao {
             else -> false
         }
     }
+
+    @Query("""UPDATE import_items SET state='SKIPPED',errorCode='BATCH_CANCELLED'
+        WHERE batchId=:batch AND state='QUEUED' AND EXISTS (SELECT 1 FROM import_batches b WHERE b.id=:batch AND b.runState='PAUSED')""")
+    abstract suspend fun cancelQueued(batch: String): Int
+
+    @Query("""UPDATE import_items SET state='DUPLICATE_SKIPPING'
+        WHERE id=:id AND state='DUPLICATE_PENDING' AND errorCode IN ('DUPLICATE_ACTIVE','DUPLICATE_IN_TRASH')
+        AND NOT EXISTS (SELECT 1 FROM media m WHERE m.id=:id)
+        AND EXISTS (SELECT 1 FROM import_batches b WHERE b.id=import_items.batchId AND b.runState='READY')""")
+    abstract suspend fun beginDuplicateSkip(id: String): Int
+
+    @Query("""UPDATE import_items SET state='SKIPPED',errorCode='DUPLICATE_SKIPPED'
+        WHERE id=:id AND state='DUPLICATE_SKIPPING' AND NOT EXISTS (SELECT 1 FROM media m WHERE m.id=:id)""")
+    abstract suspend fun finishDuplicateSkip(id: String): Int
 
     @Query("UPDATE import_batches SET runState = 'PAUSED' WHERE id = :id AND runState = 'READY'")
     abstract suspend fun pauseBatch(id: String): Int
