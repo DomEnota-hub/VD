@@ -182,9 +182,10 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                         if (item.kind in setOf("IMAGE", "VIDEO", "PDF")) viewing = item else selected = item
                     } }) {
                         Column(Modifier.fillMaxWidth()) {
-                            Box(Modifier.fillMaxWidth().aspectRatio(1f),
+                            var aspect by remember(item.id, item.sha256) { mutableFloatStateOf(1f) }
+                            Box(Modifier.fillMaxWidth().aspectRatio(if (feed) aspect.coerceIn(.35f, 4f) else 1f),
                                 contentAlignment = Alignment.Center) {
-                                PrivateMediaThumbnail(item, photos, if (feed) ContentScale.Fit else ContentScale.Crop)
+                                PrivateMediaThumbnail(item, photos, if (feed) ContentScale.Fit else ContentScale.Crop) { aspect = it }
                                 if (item.kind == "VIDEO") Icon(Icons.Default.PlayCircle, null,
                                     tint = androidx.compose.ui.graphics.Color.White,
                                     modifier = Modifier.align(Alignment.BottomStart).padding(6.dp)
@@ -279,7 +280,8 @@ private fun sortLabel(sort: LibrarySort): Int = when (sort) {
 
 /** Async owned-file decode; no resolver or original-file mutation from a lazy card. */
 @Composable
-private fun PrivateMediaThumbnail(item: MediaEntity, photos: PrivatePhotos, scale: ContentScale) {
+private fun PrivateMediaThumbnail(item: MediaEntity, photos: PrivatePhotos, scale: ContentScale,
+                                  onAspect: (Float) -> Unit) {
     var bitmap by remember(item.id, item.sha256) { mutableStateOf<android.graphics.Bitmap?>(null) }
     var failed by remember(item.id, item.sha256) { mutableStateOf(false) }
     LaunchedEffect(item.id, item.sha256, photos) {
@@ -289,6 +291,7 @@ private fun PrivateMediaThumbnail(item: MediaEntity, photos: PrivatePhotos, scal
         catch (_: OutOfMemoryError) { failed = true }
     }
     val ready = bitmap
+    LaunchedEffect(ready) { if (ready != null) onAspect(ready.width.toFloat() / ready.height) }
     if (ready != null) Image(ready.asImageBitmap(), stringResource(R.string.photo_thumbnail, item.title),
         modifier = Modifier.fillMaxSize().testTag("photo_thumbnail_${item.id}"), contentScale = scale)
     else Icon(when (item.kind) { "VIDEO" -> Icons.Default.VideoLibrary; "PDF" -> Icons.Default.PictureAsPdf; else -> Icons.Default.Image }, contentDescription = if (failed) stringResource(R.string.photo_thumbnail_failed) else null,

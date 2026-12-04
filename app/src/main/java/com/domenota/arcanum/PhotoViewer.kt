@@ -97,7 +97,7 @@ private fun PrivateZoomablePhoto(
     val context = LocalContext.current
     val uri = item.id
     var decoded by remember(uri) { mutableStateOf<DecodedPhoto?>(null) }
-    var failed by remember(uri) { mutableStateOf(false) }
+    var failureCode by remember(uri) { mutableStateOf<String?>(null) }
     var scale by remember(uri) { mutableFloatStateOf(1f) }
     var offset by remember(uri) { mutableStateOf(Offset.Zero) }
     var containerSize by remember(uri) { mutableStateOf(IntSize.Zero) }
@@ -105,8 +105,8 @@ private fun PrivateZoomablePhoto(
     LaunchedEffect(uri, item.sha256, photos) {
         try { decoded = photos.photo(item) }
         catch (cancelled: CancellationException) { throw cancelled }
-        catch (_: Exception) { failed = true }
-        catch (_: OutOfMemoryError) { failed = true }
+        catch (e: Exception) { failureCode = viewerFailureCode(e, "PHOTO_DECODE_FAILED") }
+        catch (e: OutOfMemoryError) { failureCode = viewerFailureCode(e, "PHOTO_DECODE_FAILED") }
     }
 
     LaunchedEffect(scale) {
@@ -207,9 +207,9 @@ private fun PrivateZoomablePhoto(
                     }
                 }
             }
-            failed -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            failureCode != null -> Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(stringResource(R.string.photo_open_failed), color = MaterialTheme.colorScheme.error)
-                Text("PHOTO_DECODE_FAILED", style = MaterialTheme.typography.bodySmall)
+                Text(requireNotNull(failureCode), style = MaterialTheme.typography.bodySmall)
                 TextButton(onClick = onRetry) { Text(stringResource(R.string.import_retry)) }
             }
             else -> CircularProgressIndicator()

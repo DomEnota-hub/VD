@@ -53,7 +53,7 @@ internal fun PrivateVideoViewer(item: MediaEntity, isAuthorized: () -> Boolean,
     val save by rememberUpdatedState(onPosition)
     var revision by remember(item.id) { mutableIntStateOf(0) }
     var file by remember(item.id, revision) { mutableStateOf<File?>(null) }
-    var failed by remember(item.id, revision) { mutableStateOf(false) }
+    var failureCode by remember(item.id, revision) { mutableStateOf<String?>(null) }
     LaunchedEffect(item.id, revision) {
         try {
             if (!isAuthorized()) throw ImportAccessDenied()
@@ -61,7 +61,7 @@ internal fun PrivateVideoViewer(item: MediaEntity, isAuthorized: () -> Boolean,
             if (!isAuthorized()) throw ImportAccessDenied()
             file = found
         } catch (c: CancellationException) { throw c }
-        catch (_: Exception) { failed = true }
+        catch (e: Exception) { failureCode = viewerFailureCode(e, "VIDEO_OPEN_FAILED") }
     }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false,
         securePolicy = SecureFlagPolicy.Inherit)) {
@@ -74,8 +74,9 @@ internal fun PrivateVideoViewer(item: MediaEntity, isAuthorized: () -> Boolean,
             }
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 val local = file
-                if (failed) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                if (failureCode != null) Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(stringResource(R.string.video_open_failed), color = MaterialTheme.colorScheme.error)
+                    Text(requireNotNull(failureCode), style = MaterialTheme.typography.bodySmall)
                     TextButton(onClick = { revision++ }) { Text(stringResource(R.string.import_retry)) }
                 } else if (local == null) Text(stringResource(R.string.loading))
                 else key(item.id, revision) {
@@ -99,7 +100,7 @@ internal fun PrivateVideoViewer(item: MediaEntity, isAuthorized: () -> Boolean,
                             if (item.positionMs > 0L && item.trashedAt == null) p.seekTo(item.positionMs)
                             p.playWhenReady = false
                             listener = object : Player.Listener {
-                                override fun onPlayerError(error: PlaybackException) { failed = true }
+                                override fun onPlayerError(error: PlaybackException) { failureCode = "MEDIA3_" + error.errorCode }
                             }
                             p.addListener(requireNotNull(listener))
                             observer = LifecycleEventObserver { _, event ->
@@ -111,11 +112,11 @@ internal fun PrivateVideoViewer(item: MediaEntity, isAuthorized: () -> Boolean,
                         } catch (c: CancellationException) {
                             created?.release()
                             throw c
-                        } catch (_: Exception) {
+                        } catch (e: Exception) {
                             observer?.let { owner.lifecycle.removeObserver(it) }
                             created?.release()
                             created = null
-                            failed = true
+                            failureCode = viewerFailureCode(e, "VIDEO_PLAYER_FAILED")
                         }
                         onDispose {
                             observer?.let { owner.lifecycle.removeObserver(it) }

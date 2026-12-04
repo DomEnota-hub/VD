@@ -30,7 +30,7 @@ internal data class DecodedPhoto(val bitmap: Bitmap, val sourceWidth: Int, val s
 /** ML decodeSampledUri/scaleThumbnail pattern, restricted to owned files and bounded work. */
 internal class PrivatePhotos(context: Context, private val isAuthorized: () -> Boolean) {
     private val app = context.applicationContext
-     private val memory = object : LruCache<String, Bitmap>(12 * 1024 * 1024) {
+    private val memory = object : LruCache<String, Bitmap>(12 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
     }
     private suspend fun requireAccess() {
@@ -49,7 +49,7 @@ internal class PrivatePhotos(context: Context, private val isAuthorized: () -> B
     private fun videoThumbnail(file: File): Bitmap {
         val retriever = MediaMetadataRetriever()
         try {
-            retriever.setDataSource(file.path)
+            java.io.FileInputStream(file).use { input -> retriever.setDataSource(input.fd) }
             val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
             val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
             val (w, h) = viewerRenderSize(width, height, 320)

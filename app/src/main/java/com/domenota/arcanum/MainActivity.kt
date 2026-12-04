@@ -31,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -249,11 +250,11 @@ class MainActivity : FragmentActivity() {
                                         TextButton(onClick = {
                                             chooseSource = false
                                             if (!importInbox.hasPending) gallerySession = java.util.UUID.randomUUID().toString()
-                                        }) { Text(stringResource(R.string.import_gallery)) }
+                                        }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.import_gallery)) }
                                         TextButton(onClick = {
                                             chooseSource = false
                                             openDocuments()
-                                        }) { Text(stringResource(R.string.import_files)) }
+                                        }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.import_files)) }
                                     } },
                                     confirmButton = {},
                                     dismissButton = { TextButton(onClick = { chooseSource = false }) {
