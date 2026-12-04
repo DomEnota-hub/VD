@@ -14,7 +14,8 @@ import kotlinx.coroutines.*
 /** Bounded catalog metadata pages. The original is opened only after an explicit row tap. */
 @Composable
 internal fun AnnotationHub(catalog: CatalogDatabase,authorized: ()->Boolean,modifier: Modifier=Modifier,
-    context: LibraryQuery?=null,externalText: String?=null,onShare: ((List<String>)->Unit)?=null) {
+    context: LibraryQuery?=null,externalText: String?=null,onShare: ((List<String>)->Unit)?=null,
+    personId: String?=null) {
     var typed by remember {mutableStateOf("")};var applied by remember {mutableStateOf("")}
     var kind by remember {mutableStateOf("ALL")};var favorite by remember {mutableStateOf(false)}
     var fragments by remember {mutableStateOf(false)};var sort by remember {mutableStateOf("NEWEST")}
@@ -27,8 +28,8 @@ internal fun AnnotationHub(catalog: CatalogDatabase,authorized: ()->Boolean,modi
     var removal by remember {mutableStateOf<AnnotationRow?>(null)}
     val scope=rememberCoroutineScope()
     LaunchedEffect(typed) {delay(250);applied=typed}
-    val query=remember(kind,externalText,applied,favorite,fragments,sort,context) {
-        AnnotationQuery(kind,externalText ?: applied,favorite,fragmentsOnly=fragments,sort=sort,context=context)
+    val query=remember(kind,externalText,applied,favorite,fragments,sort,context,personId) {
+        AnnotationQuery(kind,externalText ?: applied,favorite,personId=personId,fragmentsOnly=fragments,sort=sort,context=context)
     }
     LaunchedEffect(query) {offset=0}
     LaunchedEffect(query,offset) {

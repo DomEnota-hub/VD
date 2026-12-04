@@ -106,11 +106,7 @@ fun ArcanumRoot(
                                 Destination.PEOPLE -> Icons.Default.People
                                 Destination.MARKERS -> Icons.Default.BookmarkBorder
                                 Destination.TRASH -> Icons.Default.DeleteOutline
-                                Destination.MARKERS -> {
-                        val gate=libraryAuthorized
-                        if(gate!=null && gate())AnnotationHub(catalog,gate,Modifier.weight(1f),onShare=onShare)
-                    }
-                    Destination.SETTINGS -> Icons.Default.Settings
+                                Destination.SETTINGS -> Icons.Default.Settings
                                 Destination.ABOUT -> Icons.Default.Info
                             }, null) },
                             shape = RoundedCornerShape(12.dp),
@@ -190,7 +186,11 @@ fun ArcanumRoot(
                     }
                     Destination.SETTINGS -> if (securitySettings != null) securitySettings()
                         else EmptyState(stringResource(R.string.empty_section))
-                    else -> EmptyState(stringResource(R.string.empty_section))
+                    Destination.ABOUT -> {
+                        Text(stringResource(R.string.version, BuildConfig.VERSION_NAME))
+                        Text(stringResource(R.string.offline_description))
+                        Text(stringResource(R.string.development_status), style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
         }

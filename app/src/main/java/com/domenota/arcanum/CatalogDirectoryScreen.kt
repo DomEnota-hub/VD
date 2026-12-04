@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.unit.dp
 import com.domenota.arcanum.database.*
+import androidx.room.withTransaction
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -75,11 +76,12 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
                 if(group.id!="__uncategorized") TextButton(onClick={editor=group.id}) {Text("Изменить")}
             }
             if(group.description.isNotBlank()) Text(group.description,modifier=Modifier.padding(8.dp))
-            LibraryBrowser(catalog,LibraryScope.ALL,authorized,Modifier.weight(1f),
+            if(kind=="PERSON") key(group.id) {
+                PersonDetails(catalog,group,authorized,Modifier.weight(1f),onExport,onShare,onExportSelection)
+            } else LibraryBrowser(catalog,LibraryScope.ALL,authorized,Modifier.weight(1f),
                 categoryId=if(kind=="CATEGORY" && group.id!="__uncategorized") group.id else null,
                 tagId=if(kind=="TAG") group.id else null,
                 collectionId=if(kind=="COLLECTION") group.id else null,
-                personId=if(kind=="PERSON") group.id else null,
                 withoutCategory=group.id=="__uncategorized",onExport=onExport,onShare=onShare,onExportSelection=onExportSelection)
         }
     } else Column(modifier,verticalArrangement=Arrangement.spacedBy(6.dp)) {
@@ -108,7 +110,8 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
             items(visible,key={it.id}) {row ->
                 OutlinedCard(onClick={if(authorized()) selected=row}) {
                     Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically) {
-                        Icon(when(kind) {"PERSON"->Icons.Default.Person;"TAG"->Icons.Default.Label;else->Icons.Default.Folder},null)
+                        if(kind=="PERSON")PersonPortrait(catalog,row.id,authorized,Modifier.size(48.dp))
+                        else Icon(if(kind=="TAG") Icons.Default.Label else Icons.Default.Folder,null)
                         Column(Modifier.weight(1f).padding(start=8.dp)) {
                             Text(row.name);Text(pluralStringResource(R.plurals.material_count,row.count,row.count),style=MaterialTheme.typography.bodySmall)
                         }
@@ -147,6 +150,7 @@ private fun DirectoryEditor(catalog: CatalogDatabase,kind: String,id: String,aut
     var name by remember {mutableStateOf("")};var description by remember {mutableStateOf("")}
     var aliases by remember {mutableStateOf("")};var originalAliases by remember {mutableStateOf(emptySet<String>())}
     var series by remember {mutableStateOf(false)};var parent by remember {mutableStateOf<String?>(null)}
+    var cast by remember {mutableStateOf(emptySet<String>())};var oldCast by remember {mutableStateOf(emptySet<String>())}
     var parents by remember {mutableStateOf(emptyList<DirectoryRow>())}
     var parentTerm by remember {mutableStateOf("")};var parentLabel by remember {mutableStateOf("")}
     var icon by remember {mutableStateOf("Folder")}
@@ -162,7 +166,7 @@ private fun DirectoryEditor(catalog: CatalogDatabase,kind: String,id: String,aut
                 "CATEGORY"->requireNotNull(dao.category(id)).let {name=it.name;icon=it.icon}
                 "TAG"->{name=requireNotNull(dao.tag(id)).name;originalAliases=dao.tagAliases(id).map {it.name}.toSet();aliases=originalAliases.joinToString("\n")}
                 "PERSON"->requireNotNull(dao.person(id)).let {name=it.name;description=it.description;portrait=it.portraitStorageName;originalAliases=dao.personAliases(id).map {a->a.name}.toSet();aliases=originalAliases.joinToString("\n")}
-                else->requireNotNull(dao.collection(id)).let {name=it.name;description=it.description;series=it.kind=="SERIES";parent=it.parentId;parentLabel=it.parentId?.let {key->dao.collection(key)?.name}.orEmpty()}
+                else->requireNotNull(dao.collection(id)).let {name=it.name;description=it.description;series=it.kind=="SERIES";parent=it.parentId;parentLabel=it.parentId?.let {key->dao.collection(key)?.name}.orEmpty();oldCast=dao.collectionPeople(id).toSet();cast=oldCast}
             }
             ready=true
         } catch(c: CancellationException) {throw c} catch(_: Exception) {error="Не удалось прочитать запись"}
@@ -182,7 +186,12 @@ private fun DirectoryEditor(catalog: CatalogDatabase,kind: String,id: String,aut
                 FilterChip(icon==value,{icon=value;dirty=true},{Icon(when(value) {"Movie"->Icons.Default.Movie;"Image"->Icons.Default.Image;"Book"->Icons.Default.MenuBook;else->Icons.Default.Folder},null)})
             }}
             if(kind=="COLLECTION") {
-                Row(verticalAlignment=Alignment.CenterVertically) {Switch(series,{series=it;if(it)parent=null;dirty=true});Text("Сериал")}
+                Row(verticalAlignment=Alignment.CenterVertically) {Switch(series,{series=it;if(it)parent=null;dirty=true},enabled=!saving && (oldCast.isEmpty() || !series));Text("Сериал")}
+                if(series) {
+                    MaterialLinkChoices(catalog,"PERSON",cast,authorized,ready && !saving) {cast=it;dirty=true}
+                    Text("Люди сериала связаны с его материалами без дублирования прямых связей.",style=MaterialTheme.typography.bodySmall)
+                    if(oldCast.isNotEmpty())Text("Чтобы изменить тип сериала, сначала снимите связи с людьми и сохраните.",style=MaterialTheme.typography.bodySmall)
+                }
                 if(!series) {
                     var menu by remember {mutableStateOf(false)}
                     Box {OutlinedButton(onClick={menu=true}) {Text(parentLabel.ifBlank {"Без родительской подборки"})}
@@ -207,7 +216,14 @@ private fun DirectoryEditor(catalog: CatalogDatabase,kind: String,id: String,aut
                     "CATEGORY"->dao.saveCategory((dao.category(actualId) ?: CategoryEntity(actualId,name)).copy(name=name,icon=icon),authorized)
                     "TAG"->dao.saveTag(actualId,name,names,removed,authorized)
                     "PERSON"->dao.savePerson((dao.person(actualId) ?: PersonEntity(actualId,name,catalogKey(name))).copy(name=name,description=description,portraitStorageName=portrait),names,removed,authorized)
-                    else->dao.saveCollection((dao.collection(actualId) ?: CollectionEntity(actualId,name)).copy(name=name,description=description,kind=if(series) "SERIES" else "PLAIN",parentId=parent),authorized)
+                    else->catalog.withTransaction {
+                        requireCatalogAccess(authorized)
+                        check(dao.collectionPeople(actualId).toSet()==oldCast) {"COLLECTION_PEOPLE_CHANGED"}
+                        dao.saveCollection((dao.collection(actualId) ?: CollectionEntity(actualId,name)).copy(name=name,description=description,kind=if(series) "SERIES" else "PLAIN",parentId=parent),authorized)
+                        if(series)dao.changeCollectionPeople(actualId,cast-oldCast,oldCast-cast,authorized)
+                        else check(oldCast.isEmpty()) {"SERIES_PEOPLE_MUST_BE_REMOVED_FIRST"}
+                        requireCatalogAccess(authorized)
+                    }
                 }
                 requireCatalogAccess(authorized);onSaved()
             } catch(c: CancellationException) {throw c} catch(_: Exception) {error="Не удалось сохранить: проверьте имя, совпадения и вложенность."} finally {saving=false}}

@@ -19,6 +19,7 @@ internal fun BulkActions(catalog: CatalogDatabase,session: String,query: Library
     var confirmation by remember {mutableStateOf<String?>(null)};var links by remember {mutableStateOf<String?>(null)}
     var chosen by remember {mutableStateOf(emptySet<String>())};var removing by remember {mutableStateOf(false)}
     var undo by remember {mutableStateOf(false)};var menu by remember {mutableStateOf(false)}
+    var categoryPicker by remember {mutableStateOf(false)};var categoryId by remember {mutableStateOf<String?>(null)}
     fun action(block: suspend ()->Unit) {
         if(busy || !authorized())return
         busy=true;scope.launch {try {requireCatalogAccess(authorized);block();requireCatalogAccess(authorized)}
@@ -42,6 +43,7 @@ internal fun BulkActions(catalog: CatalogDatabase,session: String,query: Library
                         listOf("TAG" to "Теги","PERSON" to "Люди","COLLECTION" to "Подборки").forEach {(kind,label)->
                             DropdownMenuItem(text={Text(label)},onClick={menu=false;links=kind;chosen=emptySet();removing=false})
                         }
+                        DropdownMenuItem(text={Text("Назначить категорию")},onClick={menu=false;categoryId=null;categoryPicker=true})
                         DropdownMenuItem(text={Text("Убрать категорию")},onClick={choose("NO_CATEGORY")})
                         if(onExportSelection!=null) {
                             DropdownMenuItem(text={Text("Экспорт")},onClick={menu=false;onExportSelection(session,false)})
@@ -56,6 +58,11 @@ internal fun BulkActions(catalog: CatalogDatabase,session: String,query: Library
         if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
         if(error)Text("Операция не завершена. Проверьте выбор и повторите. Файлы не удалялись.",color=MaterialTheme.colorScheme.error)
     }
+    if(categoryPicker)AlertDialog(onDismissRequest={if(!busy)categoryPicker=false},title={Text("Назначить категорию")},
+        text={Column {FilterDirectoryChoice(catalog,"CATEGORY",categoryId,authorized) {categoryId=it}
+            Text("Категория изменится у выбранных материалов. Файлы останутся без изменений.")}},
+        confirmButton={TextButton(enabled=!busy && categoryId!=null,onClick={action {bulk.category(session,requireNotNull(categoryId));categoryPicker=false}}) {Text("Применить")}},
+        dismissButton={TextButton(enabled=!busy,onClick={categoryPicker=false}) {Text("Отмена")}})
     confirmation?.let {choice->AlertDialog(onDismissRequest={if(!busy)confirmation=null},title={Text("Применить к ${totals.count} материалам?")},
         text={Text(if(choice=="TRASH")"Материалы переместятся в корзину с возможностью восстановления. Физические файлы останутся." else "Изменятся только записи и связи каталога. Исходные файлы останутся без изменений.")},
         confirmButton={TextButton(enabled=!busy,onClick={action {

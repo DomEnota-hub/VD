@@ -58,13 +58,13 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                             categoryId: String? = null, tagId: String? = null,
                             onExport: ((List<String>) -> Unit)? = null, onShare: ((List<String>) -> Unit)? = null,onExportSelection: ((String,Boolean)->Unit)?=null,
                             collectionId: String? = null, personId: String? = null,
-                            withoutCategory: Boolean = false) {
+                            withoutCategory: Boolean = false, personLinks: String = "ALL") {
     val context = LocalContext.current
     val preferences = remember(context) { context.getSharedPreferences("library_display", android.content.Context.MODE_PRIVATE) }
     val sessionStore: LibrarySessionStore = viewModel()
-    val session=remember(section,categoryId,tagId,collectionId,personId,withoutCategory) {
+    val session=remember(section,categoryId,tagId,collectionId,personId,withoutCategory,personLinks) {
         val initial=runCatching {LibrarySort.valueOf(preferences.getString("sort",LibrarySort.NEWEST.name)!!)}.getOrDefault(LibrarySort.NEWEST)
-        sessionStore.obtain(listOf(section.name,categoryId,tagId,collectionId,personId,withoutCategory).joinToString(":"),
+        sessionStore.obtain(listOf(section.name,categoryId,tagId,collectionId,personId,withoutCategory,personLinks).joinToString(":"),
             initial,if(preferences.contains("ascending")) preferences.getBoolean("ascending",false) else null)
     }
     var typed by session.typed;var applied by session.applied;var kind by session.kind;var sort by session.sort
@@ -94,10 +94,10 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     val photos = remember(catalog) { PrivatePhotos(context, isAuthorized) }
     DisposableEffect(photos) { onDispose { photos.clearMemory() } }
     LaunchedEffect(typed) { delay(250); applied = typed }
-    val query = remember(section, kind, applied, sort, categoryId, tagId, collectionId, personId, withoutCategory, advanced, ascending) {
+    val query = remember(section, kind, applied, sort, categoryId, tagId, collectionId, personId, withoutCategory, advanced, ascending, personLinks) {
         advanced.copy(scope=section,kind=kind,text=applied,sort=sort,categoryId=categoryId ?: advanced.categoryId,
             tagId=tagId ?: advanced.tagId,collectionId=collectionId ?: advanced.collectionId,personId=personId ?: advanced.personId,
-            withoutCategory=if(categoryId!=null) false else withoutCategory || advanced.withoutCategory,ascending=ascending)
+            withoutCategory=if(categoryId!=null) false else withoutCategory || advanced.withoutCategory,ascending=ascending,personLinks=personLinks)
     }
     val flow = remember(catalog, query) {
         Pager(PagingConfig(pageSize = 60, prefetchDistance = 12, enablePlaceholders = false,

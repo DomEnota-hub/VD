@@ -70,7 +70,7 @@ internal fun LibraryFiltersSheet(catalog: CatalogDatabase,current: LibraryQuery,
             Row {
                 TextButton(onClick={
                     draft=LibraryQuery(scope=current.scope,kind=current.kind,text=current.text,sort=current.sort,
-                        categoryId=fixedCategory,collectionId=fixedCollection,personId=fixedPerson,tagId=fixedTag,ascending=current.ascending)
+                        categoryId=fixedCategory,collectionId=fixedCollection,personId=fixedPerson,tagId=fixedTag,ascending=current.ascending,personLinks=current.personLinks)
                     after="";before="";minSize="";maxSize="";minDuration="";maxDuration=""
                 }) {Text("Сбросить")}
                 Button(enabled=error==null && count!=null,onClick={if(authorized())onApply(parsed())}) {Text("Показать материалы (${count ?: "…"})")}
@@ -86,7 +86,7 @@ internal fun LibraryFiltersSheet(catalog: CatalogDatabase,current: LibraryQuery,
     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {Text(label,Modifier.weight(1f));Switch(value,onChange)}
 }
 @Composable
-private fun FilterDirectoryChoice(catalog: CatalogDatabase,kind: String,selected: String?,authorized: ()->Boolean,onChange: (String?)->Unit) {
+internal fun FilterDirectoryChoice(catalog: CatalogDatabase,kind: String,selected: String?,authorized: ()->Boolean,onChange: (String?)->Unit) {
     var expanded by remember {mutableStateOf(false)};var term by remember {mutableStateOf("")}
     var rows by remember {mutableStateOf(emptyList<DirectoryRow>())}
     var label by remember(selected) {mutableStateOf<String?>(null)}
