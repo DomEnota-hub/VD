@@ -1,3 +1,9 @@
+# 05.12.2026 — CI v4 recovery: четыре этапа GREEN, отдельный UI
+
+Run 47434463760 exact 2b62b991: Build/Lint/Core/App PASS; UI XML 35/36, zero skipped. Оба ReauthorizationGateTest API26/35 теперь PASS. Единственное падение MainActivityImportBusyGateTest API35 до @Before/test body, API26 PASS. Стек DefaultNativeRuntimeLoader.maybeCopyFonts:222 → FileSystems.newFileSystem → ZipFileSystemProvider:104 FileSystemAlreadyExistsException. Проверен upstream Robolectric 4.14.1: jar: fonts URI открывается через newFileSystem; ZIP FS process-global, закрытие в конце обычного пути. Решение: разнести именно этот dual-SDK fixture по двум test classes (SDK26 и SDK35) при существующем forkEvery=1; тот же inherited scenario, native SQLite, assertions, qualifiers, без отключения тестов/повышения timeout/подмены security. Оба класса входят в ui и ui-import, исключены из logic; общее число invocations остаётся 36. Это test-only change, production inputs неизменны; предыдущие четыре зелёных этапа сохраняются как evidence exact 2b62b991, Build artifact 15895167114. Один [ci ui], не пересобирать release, не повторять Core/App/Lint. После успеха UI зафиксировать проверку diff и подписывать только оригинальный принятый release от 2b62b991. Нативная QA на телефоне. Результат исправления ещё не подтверждён.
+
+---
+
 # 05.12.2026 — recovery plan preflight
 
 Run 47434371807: mandatory UI/Python PASS; resume guard correctly rejected extra change to legacy tools/ci_verify.sh, no Android jobs allocated. Restored exact legacy script from base; v4 uses ci_stage.sh. No scope weakening, no repeated Android builds. Retry only recovery selection.

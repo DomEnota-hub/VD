@@ -65,7 +65,9 @@ val arcanumTestSuite = providers.gradleProperty("arcanumTestSuite").orElse("all"
 require(arcanumTestSuite in setOf("all", "logic", "ui", "ui-import", "ui-wake")) {
     "Unknown arcanumTestSuite: $arcanumTestSuite"
 }
-val uiImportClasses = listOf("MainActivityImportBusyGateTest",
+// Native runtime font ZIP state is process-wide. The busy-gate scenario's API26
+// and API35 executions must use separate classes with forkEvery=1 below.
+val uiImportClasses = listOf("MainActivityImportBusyGateTest", "MainActivityImportBusyGateApi35Test",
     "MainActivityImportGateTest", "MainActivityImportReauthorizationGateTest", "PhotoImportFlowTest")
 val uiWakeClasses = listOf("MainActivityWakeGateTest")
 val uiClasses = uiImportClasses + uiWakeClasses +
