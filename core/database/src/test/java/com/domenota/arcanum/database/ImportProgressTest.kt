@@ -79,6 +79,17 @@ class ImportProgressTest {
         assertTrue(runCatching { dao.observeRecentBatches(201) }.isFailure)
     }
 
+    @Test fun batchHistoryCanReachOlderOperationsWithEqualTimestamps() = runBlocking {
+        dao.insertBatch(ImportBatchEntity("a", "COPY", 1))
+        dao.insertBatch(ImportBatchEntity("b", "COPY", 2))
+        dao.insertBatch(ImportBatchEntity("c", "MOVE", 2))
+        val first = dao.observeBatchPage(limit = 1).first()
+        assertEquals(listOf("c"), first.map { it.id })
+        val second = dao.observeBatchPage(first.last(), 1).first()
+        assertEquals(listOf("b"), second.map { it.id })
+        assertEquals(listOf("a"), dao.observeBatchPage(second.last(), 2).first().map { it.id })
+    }
+
     @Test fun selectedRetryCannotTouchOtherBatchOrCompletedItem() = runBlocking {
         dao.enqueue(ImportBatchEntity("batch", "COPY", 1), listOf(row("one", 0)))
         dao.claimNext("batch")

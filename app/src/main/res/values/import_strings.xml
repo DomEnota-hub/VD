@@ -78,4 +78,11 @@
     <string name="import_state_space">Недостаточно места</string>
     <string name="import_state_access">Источник недоступен. Может потребоваться повторный выбор.</string>
     <string name="import_state_failed">Не удалось обработать</string>
+    <string name="import_batch_page">Операции · страница %1$d</string>
+    <string name="import_keep_both">Сохранить обе копии</string>
+    <string name="import_keep_both_notice">Новая проверенная копия появится в каталоге. Существующий материал и внешний исходник останутся без изменений.</string>
+    <string name="import_regrant">Восстановить доступ</string>
+    <string name="import_regrant_notice">Выберите тот же документ. Совпадение ссылки, типа и размера проверяется, но не гарантирует неизменность содержимого. После проверки доступа отдельно повторите операцию.</string>
+    <string name="import_regrant_failed">Не подтверждён доступ к тому же документу. Очередь не изменена. Выберите исходный документ снова или добавьте материал отдельно.</string>
+    <string name="import_regrant_check">Проверить доступ</string>
 </resources>

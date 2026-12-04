@@ -44,6 +44,7 @@ import java.util.Locale
 class MainActivity : FragmentActivity() {
     private lateinit var security: SecurityViewModel
     private lateinit var importInbox: ImportInbox
+    private lateinit var regrantInbox: ImportRegrantInbox
     private var importNotice by mutableStateOf<Int?>(null)
     private var gallerySession by mutableStateOf<String?>(null)
     private var galleryPermissionRevision by mutableIntStateOf(0)
@@ -66,6 +67,9 @@ class MainActivity : FragmentActivity() {
     private val galleryPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         expectedPermissionDeparture = false
         galleryPermissionRevision++
+    }
+    private val regrantLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        regrantInbox.receive(if (result.resultCode == Activity.RESULT_OK) result.data else null)
     }
     private val documentLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         // Only store an opaque result; no source query, file read or enqueue before unlock.
@@ -102,6 +106,7 @@ class MainActivity : FragmentActivity() {
         )
         security = ViewModelProvider(this)[SecurityViewModel::class.java]
         importInbox = ViewModelProvider(this)[ImportInbox::class.java]
+        regrantInbox = ViewModelProvider(this)[ImportRegrantInbox::class.java]
         if (savedInstanceState == null) receiveShare(intent)
         // Recreate prompt callback after rotation, preserving the FragmentActivity prompt session.
         prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this),
@@ -175,6 +180,13 @@ class MainActivity : FragmentActivity() {
                                     onCancel = { importInbox.consume(request.id) },
                                     onConfirm = { sources, mode -> confirmDocumentImport(request, sources, mode) })
                             }
+                        } else if (canUseImportUi() && regrantInbox.ready != null) {
+                            val pending = requireNotNull(regrantInbox.ready)
+                            Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                                RegrantImportScreen(pending, ::canUseImportUi,
+                                    onCancel = { regrantInbox.clear() },
+                                    onConfirm = { confirmRegrant(pending) })
+                            }
                         } else if (canUseImportUi() && gallerySession != null) {
                             val session = requireNotNull(gallerySession)
                             val data = remember(session) { GallerySources(this@MainActivity, ::canUseImportUi) }
@@ -191,7 +203,8 @@ class MainActivity : FragmentActivity() {
                                     initialBatch = queueBatch, isAuthorized = ::canUseImportUi,
                                     onClose = { queueOpen = false; queueBatch = null },
                                     onResume = ::resumeImport, onPause = ::pauseImport,
-                                    onRetry = ::retryImport)
+                                    onRetry = ::retryImport,
+                                    onKeepBoth = ::keepBoth, onRegrant = ::openRegrant)
                             }
                         } else {
                             ArcanumRoot(arcanum.catalog,
@@ -327,6 +340,45 @@ class MainActivity : FragmentActivity() {
         if (arcanum.catalog.importDao().retrySelectedFailure(batch, item) && canUseImportUi()) {
             resumeImport(batch)
         }
+    }
+
+    private suspend fun keepBoth(expected: com.domenota.arcanum.database.ImportItemEntity) {
+        if (!canUseImportUi()) throw ImportAccessDenied()
+        TransferCoordinator(arcanum.catalog.importDao(),
+            PrivateImportFiles(com.domenota.arcanum.storage.PrivateFileStore(arcanum)),
+            ::canUseImportUi).keepBothDuplicate(expected)
+    }
+
+    private fun openRegrant(item: com.domenota.arcanum.database.ImportItemEntity) {
+        if (!canUseImportUi() || !regrantInbox.begin(item)) return
+        queueBatch = item.batchId
+        queueOpen = true
+        try {
+            regrantLauncher.launch(documentPickerIntent().apply {
+                type = item.mimeType
+                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, false)
+            })
+        } catch (_: Exception) {
+            regrantInbox.clear()
+            importNotice = R.string.import_picker_failed
+        }
+    }
+
+    private suspend fun confirmRegrant(pending: RegrantResult) {
+        if (!canUseImportUi() || regrantInbox.ready !== pending) throw ImportAccessDenied()
+        val dao = arcanum.catalog.importDao()
+        check(dao.item(pending.item.id) == pending.item) { "Queue item changed" }
+        check(regrantMatchesUri(pending.item, pending.payload))
+        val resolved = DocumentSources(this, ::canUseImportUi).readResult(pending.payload)
+        check(resolved.rejected.isEmpty() && resolved.accepted.size == 1 &&
+            regrantMatchesMetadata(pending.item, resolved.accepted.single()))
+        if (!canUseImportUi()) throw ImportAccessDenied()
+        check(dao.item(pending.item.id) == pending.item)
+        // Do not change URI, expected fingerprint, state or issue a new run.
+        // User explicitly retries the existing row after checking the new grant.
+        regrantInbox.clear()
+        queueBatch = pending.item.batchId
+        queueOpen = true
     }
 
     private fun startImport(batch: String) {

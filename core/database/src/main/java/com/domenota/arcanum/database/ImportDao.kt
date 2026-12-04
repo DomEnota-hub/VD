@@ -26,6 +26,18 @@ abstract class ImportDao {
         return queryRecentBatches(limit)
     }
 
+    @Query("""SELECT * FROM import_batches
+        WHERE (:beforeTime IS NULL OR createdAt < :beforeTime
+            OR (createdAt = :beforeTime AND id < :beforeId))
+        ORDER BY createdAt DESC, id DESC LIMIT :limit""")
+    protected abstract fun queryBatchPage(beforeTime: Long?, beforeId: String?,
+                                          limit: Int): Flow<List<ImportBatchEntity>>
+
+    fun observeBatchPage(before: ImportBatchEntity? = null, limit: Int = 30): Flow<List<ImportBatchEntity>> {
+        require(limit in 1..200)
+        return queryBatchPage(before?.createdAt, before?.id, limit)
+    }
+
     @Query("SELECT * FROM import_items WHERE id = :id")
     abstract suspend fun item(id: String): ImportItemEntity?
     @Query("SELECT * FROM import_items WHERE batchId = :batchId ORDER BY ordinal")

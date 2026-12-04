@@ -15,6 +15,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.domenota.arcanum.database.ImportDao
 import com.domenota.arcanum.database.ImportBatchProgress
+import com.domenota.arcanum.database.ImportBatchEntity
 import com.domenota.arcanum.database.ImportItemEntity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -67,10 +68,15 @@ internal fun ImportQueueScreen(
     dao: ImportDao, runtime: ImportRuntime, initialBatch: String?,
     isAuthorized: () -> Boolean, onClose: () -> Unit,
     onResume: suspend (String) -> Unit, onPause: suspend (String) -> Unit,
-    onRetry: suspend (String, String) -> Unit
+    onRetry: suspend (String, String) -> Unit,
+    onKeepBoth: suspend (ImportItemEntity) -> Unit,
+    onRegrant: (ImportItemEntity) -> Unit
 ) {
     var selected by remember(initialBatch) { mutableStateOf(initialBatch) }
-    var batches by remember(dao) { mutableStateOf(emptyList<com.domenota.arcanum.database.ImportBatchEntity>()) }
+    var batches by remember(dao) { mutableStateOf(emptyList<ImportBatchEntity>()) }
+    var batchBefore by remember(dao) { mutableStateOf<ImportBatchEntity?>(null) }
+    var batchHistory by remember(dao) { mutableStateOf(emptyList<ImportBatchEntity?>()) }
+    var duplicateDecision by remember(selected) { mutableStateOf<ImportItemEntity?>(null) }
     var summary by remember(selected) { mutableStateOf<ImportBatchProgress?>(null) }
     var page by remember(selected) { mutableStateOf(emptyList<ImportItemEntity>()) }
     var after by remember(selected) { mutableIntStateOf(-1) }
@@ -95,10 +101,10 @@ internal fun ImportQueueScreen(
         }
     }
     BackHandler { if (selected != null) selected = null else onClose() }
-    LaunchedEffect(dao) {
+    LaunchedEffect(dao, batchBefore, revision) {
         try {
             requireAccess()
-            dao.observeRecentBatches().collect { requireAccess(); batches = it }
+            dao.observeBatchPage(batchBefore).collect { requireAccess(); batches = it }
         } catch (c: CancellationException) { throw c }
         catch (_: Exception) { error = true }
     }
@@ -135,7 +141,7 @@ internal fun ImportQueueScreen(
         }
         val id = selected
         if (id == null) {
-            Text(stringResource(R.string.import_recent_batches), style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(R.string.import_batch_page, batchHistory.size + 1), style = MaterialTheme.typography.bodySmall)
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(batches, key = { it.id }) { batch ->
                     OutlinedCard(onClick = { selected = batch.id }) {
@@ -149,6 +155,12 @@ internal fun ImportQueueScreen(
                     }
                 }
             }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton(onClick = { batchBefore = batchHistory.last(); batchHistory = batchHistory.dropLast(1) },
+                    enabled = batchHistory.isNotEmpty() && !busy) { Text(stringResource(R.string.import_previous)) }
+                TextButton(onClick = { batchHistory = batchHistory + batchBefore; batchBefore = batches.last() },
+                    enabled = batches.size == 30 && !busy) { Text(stringResource(R.string.import_next)) }
+            }
         } else {
             val active = runs.firstOrNull { it.batchId == id }
             val value = summary
@@ -161,6 +173,7 @@ internal fun ImportQueueScreen(
                 Text(stringResource(R.string.import_counts, value.completedCount, value.retainedCount,
                     value.failedCount, value.duplicateCount), style = MaterialTheme.typography.bodySmall)
                 if (value.unknownSizeCount > 0) Text(stringResource(R.string.import_unknown_count, value.unknownSizeCount))
+                if (value.runState == "PAUSED") Text(stringResource(R.string.import_paused))
                 if (active != null) CurrentImportProgress(active.progress)
                 val work = value.queuedCount + value.copyingCount + value.verifiedCount + value.committedCount
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -184,6 +197,17 @@ internal fun ImportQueueScreen(
                                 Text(stringResource(R.string.import_retry))
                             }
                         }
+                        if (item.state == "FAILED" && item.errorCode in setOf("SOURCE_PERMISSION", "SOURCE_UNAVAILABLE")) {
+                            TextButton(onClick = { if (isAuthorized()) onRegrant(item) }, enabled = !busy && active == null) {
+                                Text(stringResource(R.string.import_regrant))
+                            }
+                        }
+                        if (item.state == "DUPLICATE_PENDING") {
+                            TextButton(onClick = { if (isAuthorized()) duplicateDecision = item },
+                                enabled = !busy && active == null && value?.runState == "READY") {
+                                Text(stringResource(R.string.import_keep_both))
+                            }
+                        }
                         HorizontalDivider()
                     }
                 }
@@ -195,6 +219,19 @@ internal fun ImportQueueScreen(
                     enabled = page.size == 50 && !busy) { Text(stringResource(R.string.import_next)) }
             }
         }
+    }
+    duplicateDecision?.let { expected ->
+        AlertDialog(onDismissRequest = { duplicateDecision = null },
+            title = { Text(stringResource(R.string.import_keep_both)) },
+            text = { Text(stringResource(R.string.import_keep_both_notice)) },
+            confirmButton = {
+                Button(onClick = { duplicateDecision = null; action { onKeepBoth(expected) } }, enabled = !busy) {
+                    Text(stringResource(R.string.import_keep_both))
+                }
+            },
+            dismissButton = { TextButton(onClick = { duplicateDecision = null }) {
+                Text(stringResource(R.string.import_cancel))
+            } })
     }
 }
 
