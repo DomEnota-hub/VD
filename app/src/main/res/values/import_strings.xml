@@ -50,4 +50,8 @@
     <string name="import_reject_metadata">Нет сведений о файле</string>
     <string name="import_reject_permission">Нет разрешения на чтение</string>
     <string name="import_reject_grant">Нет устойчивого доступа</string>
+    <string name="import_inbox_busy">Предыдущий выбор ещё не завершён или результат выбора недоступен.</string>
+    <string name="import_picker_failed">Не удалось открыть системный выбор файлов.</string>
+    <string name="import_queue_saved">Выбранные материалы сохранены в очереди. Выполнение проверяется отдельно.</string>
+    <string name="import_queue_saved_not_started">Очередь сохранена, но фоновый запуск не подтверждён. Повторный запуск потребуется из очереди.</string>
 </resources>

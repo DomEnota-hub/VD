@@ -323,20 +323,22 @@ internal class DocumentSources(context: Context, private val isAuthorized: () ->
 /** Enqueue only an explicit selection. This does not start a worker or delete a source. */
 internal class ImportSelectionQueue(private val dao: ImportDao, private val isAuthorized: () -> Boolean,
                                     private val now: () -> Long = System::currentTimeMillis) {
-    suspend fun enqueue(sources: Collection<ImportSource>, mode: ImportMode = ImportMode.MOVE): String {
+    suspend fun enqueue(sources: Collection<ImportSource>, mode: ImportMode = ImportMode.MOVE,
+                        requestId: String = UUID.randomUUID().toString()): String {
         if (!isAuthorized()) throw ImportAccessDenied()
+        require(Regex("[A-Za-z0-9_-]{1,100}").matches(requestId))
         val selected = sources.distinctBy { it.uri }
         require(selected.isNotEmpty())
-        val batchId = UUID.randomUUID().toString()
-        val batch = ImportBatchEntity(batchId, mode.name, now())
+        val batch = ImportBatchEntity(requestId, mode.name, now())
         val items = selected.mapIndexed { index, source ->
-            ImportItemEntity(UUID.randomUUID().toString(), batchId, index, source.uri,
+            val itemId = UUID.nameUUIDFromBytes("$requestId:$index".toByteArray(Charsets.UTF_8)).toString()
+            ImportItemEntity(itemId, requestId, index, source.uri,
                 source.name, source.mime, source.kind.name, source.size)
         }
         currentCoroutineContext().ensureActive()
         if (!isAuthorized()) throw ImportAccessDenied()
-        dao.enqueue(batch, items)
-        return batchId
+        dao.enqueueOnce(batch, items)
+        return requestId
     }
 }
 

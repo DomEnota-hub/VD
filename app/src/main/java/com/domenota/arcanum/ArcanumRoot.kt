@@ -5,6 +5,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -29,7 +30,9 @@ private enum class Destination(val title: Int) {
 fun ArcanumRoot(
     catalog: CatalogDatabase,
     securitySettings: (@Composable () -> Unit)? = null,
-    onLock: (() -> Unit)? = null
+    onLock: (() -> Unit)? = null,
+    onImportFiles: (() -> Unit)? = null,
+    importNotice: Int? = null
 ) {
     var destination by rememberSaveable { mutableStateOf(Destination.LIBRARY) }
     val drawer = rememberDrawerState(DrawerValue.Closed)
@@ -83,12 +86,20 @@ fun ArcanumRoot(
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
                 )
             },
+            floatingActionButton = {
+                if (destination == Destination.LIBRARY && onImportFiles != null && !catalogError) {
+                    FloatingActionButton(onClick = onImportFiles) {
+                        Icon(Icons.Default.Add, contentDescription = stringResource(R.string.import_files))
+                    }
+                }
+            },
             containerColor = MaterialTheme.colorScheme.background
         ) { insets ->
             Column(Modifier.fillMaxSize().padding(insets).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 when (destination) {
                     Destination.LIBRARY -> {
+                        importNotice?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }
                         if (catalogError) Text(stringResource(R.string.catalog_error), color = MaterialTheme.colorScheme.error)
                         else if (count == null) {
                             CircularProgressIndicator()

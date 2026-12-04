@@ -1,6 +1,7 @@
 package com.domenota.arcanum
 
 import android.Manifest
+import android.app.Activity
 import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -19,6 +20,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.ui.Modifier
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
@@ -34,6 +39,8 @@ import java.util.Locale
 
 class MainActivity : FragmentActivity() {
     private lateinit var security: SecurityViewModel
+    private lateinit var importInbox: ImportInbox
+    private var importNotice by mutableStateOf<Int?>(null)
     private lateinit var prompt: BiometricPrompt
     private var receiverRegistered = false
     private var expectedPermissionDeparture = false
@@ -46,6 +53,16 @@ class MainActivity : FragmentActivity() {
         expectedPermissionDeparture = false
         security.permissionsEnded()
     }
+    private val documentLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        // Only store an opaque result; no source query, file read or enqueue before unlock.
+        if (result.resultCode == Activity.RESULT_OK) {
+            val payload = result.data
+            if (payload == null || !importInbox.offerDocuments(payload)) {
+                importNotice = R.string.import_inbox_busy
+            }
+        }
+    }
+
     private val screenPowerReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (!::security.isInitialized) return
@@ -70,6 +87,7 @@ class MainActivity : FragmentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
         security = ViewModelProvider(this)[SecurityViewModel::class.java]
+        importInbox = ViewModelProvider(this)[ImportInbox::class.java]
         // Recreate prompt callback after rotation, preserving the FragmentActivity prompt session.
         prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this),
             object : BiometricPrompt.AuthenticationCallback() {
@@ -134,14 +152,68 @@ class MainActivity : FragmentActivity() {
                     remaining, security.resetToken, security.error, actions) {
                     // No eager database initialization or count query before the access gate.
                     rootState.SaveableStateProvider("catalog") {
-                        ArcanumRoot((application as ArcanumApplication).catalog,
-                            securitySettings = {
-                                SecuritySettingsScreen(security, ::showPrompt, { prompt.cancelAuthentication() }, ::lockNow)
-                            },
-                            onLock = if (access.mode.isProtected) ::lockNow else null)
+                        val request = importInbox.authorizedRequest(::canUseImportUi)
+                        if (request != null) {
+                            val documents = remember(request.id) { DocumentSources(this@MainActivity, ::canUseImportUi) }
+                            Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                                IncomingImportScreen(request, documents, ::canUseImportUi,
+                                    onCancel = { importInbox.consume(request.id) },
+                                    onConfirm = { sources, mode -> confirmDocumentImport(request, sources, mode) })
+                            }
+                        } else {
+                            ArcanumRoot((application as ArcanumApplication).catalog,
+                                securitySettings = {
+                                    SecuritySettingsScreen(security, ::showPrompt, { prompt.cancelAuthentication() }, ::lockNow)
+                                },
+                                onLock = if (access.mode.isProtected) ::lockNow else null,
+                                onImportFiles = if (canUseImportUi()) ::openDocuments else null,
+                                importNotice = importNotice)
+                        }
                     }
                 }
             }
+        }
+    }
+
+    private fun canUseImportUi(): Boolean =
+        ::security.isInitialized && security.foreground && !security.busy &&
+            security.changeStage == ChangeStage.CLOSED &&
+            entryScreen(security.access.value, security.setup.value) == EntryScreen.CATALOG
+
+    private fun openDocuments() {
+        if (!canUseImportUi() || importInbox.hasPending) return
+        importNotice = null
+        // SAF is an external Activity: the ordinary background/lock policy stays intact.
+        // On return the opaque result is shown only after a fresh authorized foreground.
+        try { documentLauncher.launch(documentPickerIntent()) }
+        catch (_: Exception) { importNotice = R.string.import_picker_failed }
+    }
+
+    private suspend fun confirmDocumentImport(request: IncomingImport, sources: List<ImportSource>,
+                                               mode: com.domenota.arcanum.database.ImportMode) {
+        if (importInbox.authorizedRequest(::canUseImportUi)?.id != request.id) throw ImportAccessDenied()
+        val app = application as ArcanumApplication
+        val batch = ImportSelectionQueue(app.catalog.importDao(), ::canUseImportUi)
+            .enqueue(sources, mode, requestId = request.id)
+        // No suspension between consuming the durable request and issuing the run.
+        // On cancellation during the transaction the request can replay idempotently.
+        if (!importInbox.consume(request.id)) return
+        val permit = if (canUseImportUi()) security.authorizeImport(batch, app.importPermits) else null
+        if (permit == null) {
+            importNotice = R.string.import_queue_saved_not_started
+            return
+        }
+        try {
+            ContextCompat.startForegroundService(this, Intent(this, ImportService::class.java)
+                .setAction(ImportService.ACTION_RUN)
+                .putExtra(ImportService.EXTRA_BATCH, batch)
+                .putExtra(ImportService.EXTRA_PERMIT, permit))
+            // Delivery is not completion; the service may still reject or fail.
+            importNotice = R.string.import_queue_saved
+        } catch (_: Exception) {
+            app.importPermits.revokeBatch(batch)
+            app.importRuntime.report(batch, "FOREGROUND_START_DENIED")
+            importNotice = R.string.import_queue_saved_not_started
         }
     }
 

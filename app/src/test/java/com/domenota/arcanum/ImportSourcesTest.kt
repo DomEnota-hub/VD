@@ -71,6 +71,40 @@ class ImportSourcesTest {
         assertTrue(runCatching { DocumentSources(context) { false }.readResult(Intent()) }.exceptionOrNull() is ImportAccessDenied)
     }
 
+    @Test fun sameRequestIsIdempotentEvenAfterProcessingStarts() = runBlocking<Unit> {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), CatalogDatabase::class.java).build()
+        try {
+            val dao = db.importDao()
+            val queue = ImportSelectionQueue(dao, { true })
+            val sources = listOf(source("a", 9L), source("b", null))
+            val id = queue.enqueue(sources, ImportMode.COPY, "confirmed-request")
+            val before = dao.items(id)
+            dao.claimNext(id)
+            assertEquals(id, queue.enqueue(sources, ImportMode.COPY, id))
+            val after = dao.items(id)
+            assertEquals(before.map { it.id }, after.map { it.id })
+            assertEquals("COPYING", after[0].state)
+            assertEquals("QUEUED", after[1].state)
+        } finally { db.close() }
+    }
+
+    @Test fun changedReplayCannotOverwriteOriginalBatch() = runBlocking<Unit> {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), CatalogDatabase::class.java).build()
+        try {
+            val dao = db.importDao()
+            val queue = ImportSelectionQueue(dao, { true })
+            val original = listOf(source("a", 9L))
+            val id = queue.enqueue(original, ImportMode.MOVE, "confirmed-request")
+            val before = dao.items(id)
+            assertTrue(runCatching { queue.enqueue(original, ImportMode.COPY, id) }.isFailure)
+            assertTrue(runCatching { queue.enqueue(listOf(source("b", 9L)), ImportMode.MOVE, id) }.isFailure)
+            assertEquals(before, dao.items(id))
+            assertEquals("MOVE", dao.batch(id)!!.mode)
+            assertTrue(runCatching { ImportSelectionQueue(dao, { false }).enqueue(original, ImportMode.MOVE, id) }
+                .exceptionOrNull() is ImportAccessDenied)
+        } finally { db.close() }
+    }
+
     @Test fun selectionEnqueuesStableDistinctRowsAndDefaultsToMove() = runBlocking<Unit> {
         val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), CatalogDatabase::class.java).build()
         try {

@@ -68,6 +68,27 @@ abstract class ImportDao {
         insertItems(items)
     }
 
+    /**
+     * A confirmed, memory-scoped request has a stable batch ID and stable item IDs.
+     * If cancellation races a successful commit, replay of the same selection
+     * returns the original batch without rewinding or duplicating any rows.
+     * Reject a changed selection or mode. No source or worker side effects.
+     */
+    @Transaction
+    open suspend fun enqueueOnce(request: ImportBatchEntity, requestedItems: List<ImportItemEntity>) {
+        val existing = batch(request.id)
+        if (existing == null) {
+            enqueue(request, requestedItems)
+            return
+        }
+        check(existing.mode == request.mode && requestedItems.isNotEmpty())
+        val saved = items(request.id)
+        check(saved.size == requestedItems.size)
+        check(saved.zip(requestedItems).all { (old, requested) ->
+            old.copy(state = "QUEUED", verifiedSize = null, verifiedSha256 = null, errorCode = null) == requested
+        }) { "Confirmed selection changed; existing batch retained" }
+    }
+
     @Query("""SELECT i.* FROM import_items i JOIN import_batches b ON i.batchId = b.id
         WHERE i.state = 'QUEUED' AND b.runState = 'READY'
         AND (:batchId IS NULL OR b.id = :batchId)
