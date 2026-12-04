@@ -39,7 +39,7 @@ class ImportMigrationTest {
                 old.version = 1
             }
             val migrated = Room.databaseBuilder(context, CatalogDatabase::class.java, name)
-                .addMigrations(MIGRATION_1_2).build()
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
             try {
                     val saved = migrated.mediaDao().find("m")!!
                     assertEquals(5_000_000_000L, saved.sizeBytes)

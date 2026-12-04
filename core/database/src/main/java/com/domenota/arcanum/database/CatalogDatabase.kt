@@ -9,12 +9,13 @@ import java.nio.channels.FileChannel
 import java.nio.file.StandardOpenOption
 
 @Database(entities = [MediaEntity::class, CategoryEntity::class, TagEntity::class, MediaTagEntity::class,
-    ImportBatchEntity::class, ImportItemEntity::class],
-    version = 2, exportSchema = true)
+    ImportBatchEntity::class, ImportItemEntity::class, SourceRemovalAttemptEntity::class],
+    version = 3, exportSchema = true)
 abstract class CatalogDatabase : RoomDatabase() {
     abstract fun mediaDao(): MediaDao
     abstract fun organizationDao(): OrganizationDao
     abstract fun importDao(): ImportDao
+    abstract fun sourceRemovalDao(): SourceRemovalDao
 
     companion object {
         private const val DATABASE_NAME = "arcanum-catalog.db"
@@ -22,7 +23,7 @@ abstract class CatalogDatabase : RoomDatabase() {
         fun open(context: Context): CatalogDatabase {
             val app = context.applicationContext
             return Room.databaseBuilder(app, CatalogDatabase::class.java, DATABASE_NAME)
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 // One connection makes synchronous policy apply to every reader/writer.
                 // EXTRA also syncs rollback-journal directory changes on supported storage.
                 // Durability is preferred over concurrent reads during short writes.
