@@ -98,7 +98,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 }
             }
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = { columns = if (columns == 4) 1 else columns + 1 }) {
+            TextButton(onClick = { columns = if (columns == 4) 2 else columns + 1 }) {
                 Text(stringResource(R.string.library_columns, columns))
             }
         }
@@ -122,7 +122,8 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
             }
             is LoadState.NotLoading -> if (media.itemCount == 0) Text(
                 stringResource(if (typed.isNotBlank() || kind != LibraryKind.ALL)
-                    R.string.library_no_matches else R.string.empty_section),
+                    R.string.library_no_matches else if (section == LibraryScope.ALL)
+                    R.string.empty_library else R.string.empty_section),
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         LazyVerticalGrid(columns = GridCells.Fixed(columns), modifier = Modifier.fillMaxWidth().weight(1f),
@@ -132,7 +133,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 if (item != null) {
                     Card(onClick = { if (isAuthorized()) selected = item }) {
                         Column(Modifier.fillMaxWidth()) {
-                            Box(Modifier.fillMaxWidth().aspectRatio(if (columns == 1) 1.8f else 1f),
+                            Box(Modifier.fillMaxWidth().aspectRatio(1f),
                                 contentAlignment = Alignment.Center) {
                                 Icon(when (item.kind) {
                                     "IMAGE" -> Icons.Default.Image

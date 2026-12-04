@@ -248,3 +248,7 @@ Added Room PagingSource with bound LibraryQuery, active/favorite/continue/trash 
 
 ## Stage 3 — history pagination, regrant, explicit keep both
 Persisted compiler schema3.json exact Git blob b4d96d908fbf166168fada75685acefda622d27a matches CI44 attempt2 artifact bytes/hash. Added keyset queue history pages (30, no inaccessible older batches), explicit duplicate KEEP_BOTH confirmation (verified incoming bytes, no external delete), memory-only exact-URI regrant for SOURCE_PERMISSION/UNAVAILABLE via separate picker and gate, exact single selection and metadata match, durable grant verification through DocumentSources, no URI replacement, no auto-retry or state change. Cannot prove unchanged external bytes merely from metadata; stable staging independently compares existing prefix; different URI intentionally rejected. Actual provider/SAF/Share grant lifetime, user intent/lifecycle/rotation and foreground race tests remain for Codex. Six more planned test invocations. No CI marker, no real deletion. 
+
+
+## Codex handoff
+Owner requested maximize implementation now, delegate compilation/debugging/native QA. Functional checkpoint 72019eb9c23c3831ad51134976e983cd9a7ebbc3, no local SDK/new CI for post-CI44 code. Schema artifact exact verified, handoff docs/CODEX_HANDOFF.md. Final small browser correction preserves approved grid2/3/4 and empty library string; no list-mode claim. Expected total361, actual only341 verified at b805de4. No destructive operation or new release enabled. Stop branch writes before Codex resumes. 
