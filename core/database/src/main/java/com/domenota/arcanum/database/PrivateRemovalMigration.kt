@@ -7,6 +7,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * A separate intent survives interrupted removal of an owned file. */
 val MIGRATION_4_5=object: Migration(4,5) {
     override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE import_batches ADD COLUMN seriesId TEXT")
+        db.execSQL("ALTER TABLE import_batches ADD COLUMN season INTEGER")
+        db.execSQL("ALTER TABLE import_batches ADD COLUMN firstEpisode INTEGER")
+        db.execSQL("ALTER TABLE import_items ADD COLUMN seriesIssue TEXT")
         db.execSQL("ALTER TABLE export_batches ADD COLUMN conflictPolicy TEXT NOT NULL DEFAULT 'KEEP_BOTH'")
         db.execSQL("""CREATE TABLE `export_items_new` (`id` TEXT NOT NULL, `batchId` TEXT NOT NULL,
             `mediaId` TEXT NOT NULL, `ordinal` INTEGER NOT NULL, `name` TEXT NOT NULL,

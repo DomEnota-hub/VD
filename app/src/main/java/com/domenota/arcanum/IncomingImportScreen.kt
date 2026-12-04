@@ -13,6 +13,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.domenota.arcanum.database.ImportMode
+import com.domenota.arcanum.database.CatalogDatabase
+import com.domenota.arcanum.database.ImportSeriesPlan
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -23,7 +25,9 @@ internal fun IncomingImportScreen(
     documents: DocumentSources,
     isAuthorized: () -> Boolean,
     onCancel: () -> Unit,
-    onConfirm: suspend (List<ImportSource>, ImportMode, Set<String>) -> Unit
+    onConfirm: suspend (List<ImportSource>, ImportMode, Set<String>) -> Unit,
+    catalog: CatalogDatabase?=null,
+    onConfirmSeries: (suspend (List<ImportSource>,ImportMode,Set<String>,ImportSeriesPlan)->Unit)?=null
 ) {
     var selection by remember(request.id) { mutableStateOf<DocumentSelection?>(null) }
     var loading by remember(request.id) { mutableStateOf(true) }
@@ -98,16 +102,15 @@ internal fun IncomingImportScreen(
     }
 
     if (confirming && result != null) {
-        ImportConfirmationDialog(summarizeSources(result.accepted), busy, onDismiss = {
-            if (!busy) confirming = false
-        }, onConfirm = { mode ->
+        fun submit(mode: ImportMode,plan: ImportSeriesPlan?) {
             if (!busy && !submitted) {
                 busy = true
                 scope.launch {
                     try {
                         if (!isAuthorized()) throw ImportAccessDenied()
                         // The caller must consume request.id only after durable enqueue succeeds.
-                        onConfirm(result.accepted, mode, result.temporaryUris)
+                        if(plan!=null)requireNotNull(onConfirmSeries).invoke(result.accepted,mode,result.temporaryUris,plan)
+                        else onConfirm(result.accepted, mode, result.temporaryUris)
                         submitted = true
                         confirming = false
                     } catch (cancelled: CancellationException) { throw cancelled }
@@ -115,6 +118,10 @@ internal fun IncomingImportScreen(
                     finally { busy = false }
                 }
             }
-        })
+        }
+        ImportConfirmationDialog(summarizeSources(result.accepted), busy, onDismiss = {
+            if (!busy) confirming = false
+        }, onConfirm = {mode->submit(mode,null)},catalog=catalog,sources=result.accepted,
+            authorized=isAuthorized,onPlanConfirm=if(onConfirmSeries!=null){{mode,plan->submit(mode,plan)}} else null)
     }
 }

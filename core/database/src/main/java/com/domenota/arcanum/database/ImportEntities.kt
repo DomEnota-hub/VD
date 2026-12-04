@@ -6,6 +6,7 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 
 enum class ImportMode { MOVE, COPY }
+data class ImportSeriesPlan(val seriesId: String,val season: Int,val firstEpisode: Int)
 
 /** Queue records contain source references, not source bytes or credentials. */
 @Entity(tableName = "import_batches")
@@ -13,7 +14,10 @@ data class ImportBatchEntity(
     @PrimaryKey val id: String,
     val mode: String,
     val createdAt: Long,
-    val runState: String = "READY"
+    val runState: String = "READY",
+    val seriesId: String? = null,
+    val season: Int? = null,
+    val firstEpisode: Int? = null
 )
 
 @Entity(
@@ -34,5 +38,6 @@ data class ImportItemEntity(
     val state: String = "QUEUED",
     val verifiedSize: Long? = null,
     val verifiedSha256: String? = null,
-    val errorCode: String? = null
+    val errorCode: String? = null,
+    val seriesIssue: String? = null
 )

@@ -12,6 +12,9 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.domenota.arcanum.database.CatalogDatabase
+import com.domenota.arcanum.database.ImportSeriesPlan
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
@@ -56,7 +59,9 @@ internal fun GalleryPickerScreen(
     onCancel: () -> Unit,
     onConfirm: suspend (List<ImportSource>, ImportMode) -> Unit,
     thumbnailLoader: GalleryThumbnailLoader? = null,
-    permissionRevision: Int = 0
+    permissionRevision: Int = 0,
+    catalog: CatalogDatabase?=null,
+    onConfirmSeries: (suspend (List<ImportSource>,ImportMode,ImportSeriesPlan)->Unit)?=null
 ) {
     val selection = remember(data) { GallerySelection() }
     val coroutineScope = rememberCoroutineScope()
@@ -269,15 +274,14 @@ internal fun GalleryPickerScreen(
     }
 
     if (confirming) {
-        ImportConfirmationDialog(selection.summary(), busy = submitting, onDismiss = {
-            if (!submitting) confirming = false
-        }, onConfirm = { mode ->
+        fun submit(mode: ImportMode,plan: ImportSeriesPlan?) {
             if (!submitting) {
                 submitting = true
                 coroutineScope.launch {
                     try {
                         if (!isAuthorized()) throw ImportAccessDenied()
-                        onConfirm(selection.snapshot(), mode)
+                        val selected=selection.snapshot()
+                        if(plan!=null)requireNotNull(onConfirmSeries).invoke(selected,mode,plan) else onConfirm(selected,mode)
                         selection.clear()
                         confirming = false
                     } catch (cancelled: CancellationException) { throw cancelled }
@@ -285,7 +289,11 @@ internal fun GalleryPickerScreen(
                     finally { submitting = false }
                 }
             }
-        })
+        }
+        ImportConfirmationDialog(selection.summary(), busy = submitting, onDismiss = {
+            if (!submitting) confirming = false
+        }, onConfirm = {mode->submit(mode,null)},catalog=catalog,sources=selection.snapshot(),
+            authorized=isAuthorized,onPlanConfirm=if(onConfirmSeries!=null){{mode,plan->submit(mode,plan)}} else null)
     }
 }
 
@@ -315,13 +323,29 @@ private fun GalleryTile(source: ImportSource, selected: Boolean, enabled: Boolea
 /** Shared with the SAF/Share confirmation; each fresh confirmation defaults to MOVE. */
 @Composable
 internal fun ImportConfirmationDialog(summary: SourceSummary, busy: Boolean,
-                                      onDismiss: () -> Unit, onConfirm: (ImportMode) -> Unit) {
+                                      onDismiss: () -> Unit, onConfirm: (ImportMode) -> Unit,
+                                      catalog: CatalogDatabase?=null,sources: List<ImportSource> = emptyList(),
+                                      authorized: ()->Boolean={true},
+                                      onPlanConfirm: ((ImportMode,ImportSeriesPlan)->Unit)?=null) {
     val context=androidx.compose.ui.platform.LocalContext.current
     var mode by remember { mutableStateOf(if(transferPrefs(context).getString("import_mode","MOVE")=="COPY")ImportMode.COPY else ImportMode.MOVE) }
+    var chooseSeries by remember {mutableStateOf(false)}
+    var seriesId by remember {mutableStateOf<String?>(null)}
+    var seriesName by remember {mutableStateOf("")}
+    var season by remember {mutableStateOf("1")}
+    var episode by remember {mutableStateOf("1")}
+    val available=catalog!=null && onPlanConfirm!=null && sources.size in 1..500 && sources.all {it.kind==SourceKind.VIDEO}
+    LaunchedEffect(seriesId) {
+        val id=seriesId
+        if(id!=null && catalog!=null && authorized())seriesName=catalog.relationsDao().collection(id)?.name.orEmpty()
+    }
+    val s=season.toIntOrNull();val n=episode.toIntOrNull()
+    val plan=if(available && seriesId!=null && s!=null && s>=0 && n!=null && n>=0 && n.toLong()+sources.size-1<=Int.MAX_VALUE)
+        ImportSeriesPlan(requireNotNull(seriesId),s,n) else null
     AlertDialog(onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(stringResource(R.string.import_confirmation)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.heightIn(max=480.dp).verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(pluralStringResource(R.plurals.material_count, summary.count, summary.count))
                 Text(importSizeText(summary))
                 ImportMode.entries.forEach { option ->
@@ -337,17 +361,35 @@ internal fun ImportConfirmationDialog(summary: SourceSummary, busy: Boolean,
                     else if (TransferAcceptance.EXTERNAL_SOURCE_REMOVAL) R.string.import_move_active_notice
                     else R.string.import_move_notice),
                     style = MaterialTheme.typography.bodySmall)
+                if(available) {
+                    TextButton(enabled=!busy,onClick={chooseSeries=true}) {Text(if(seriesId==null)"Назначить сериал" else seriesName.ifBlank {"Выбрать другой сериал"})}
+                    if(seriesId!=null) {
+                        Row {
+                            OutlinedTextField(season,{season=it.filter(Char::isDigit).take(10)},label={Text("Сезон")},modifier=Modifier.weight(1f),singleLine=true,enabled=!busy)
+                            OutlinedTextField(episode,{episode=it.filter(Char::isDigit).take(10)},label={Text("Первая серия")},modifier=Modifier.weight(1f),singleLine=true,enabled=!busy)
+                        }
+                        val sorted=remember(sources){orderedSeriesSources(sources)}
+                        Text("Порядок по имени файла",style=MaterialTheme.typography.bodySmall)
+                        sorted.take(5).forEachIndexed {index,row->
+                            Text("${if(plan!=null)plan.firstEpisode.toLong()+index else "—"} · ${row.name}",maxLines=1)
+                        }
+                        if(sorted.size>5)Text("Ещё ${sorted.size-5}",style=MaterialTheme.typography.bodySmall)
+                        TextButton(enabled=!busy,onClick={seriesId=null;seriesName=""}) {Text("Не назначать сериал")}
+                    }
+                }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
         },
         confirmButton = {
-            Button(onClick = { onConfirm(mode) }, enabled = !busy && summary.count > 0) {
+            Button(onClick = { if(plan!=null)requireNotNull(onPlanConfirm).invoke(mode,plan) else onConfirm(mode) },
+                enabled = !busy && summary.count > 0 && (seriesId==null || plan!=null)) {
                 Text(stringResource(R.string.import_enqueue))
             }
         },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) {
             Text(stringResource(R.string.import_cancel))
         } })
+    if(chooseSeries && catalog!=null)SeriesPickerDialog(catalog,authorized,onClose={chooseSeries=false},onSelect={seriesId=it;chooseSeries=false})
 }
 
 @Composable

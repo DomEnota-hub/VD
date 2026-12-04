@@ -106,6 +106,29 @@ abstract class ImportDao {
         return queryPage(batchId, afterOrdinal, limit)
     }
 
+    @Query("SELECT kind FROM collections WHERE id=:id")
+    protected abstract suspend fun seriesKind(id: String): String?
+    @Query("""SELECT COUNT(*) FROM media_collections WHERE collectionId=:id AND season=:season
+        AND episode BETWEEN :first AND :last AND (:except IS NULL OR mediaId!=:except)""")
+    protected abstract suspend fun occupied(id: String,season: Int,first: Int,last: Int,except: String?): Int
+    @Insert(onConflict=androidx.room.OnConflictStrategy.IGNORE)
+    protected abstract suspend fun linkEpisode(row: MediaCollectionEntity): Long
+    @Query("UPDATE import_items SET seriesIssue=:reason WHERE id=:id")
+    protected abstract suspend fun seriesIssue(id: String,reason: String?): Int
+
+    private suspend fun attachEpisode(row: ImportItemEntity,parent: ImportBatchEntity) {
+        val series=parent.seriesId ?: return
+        val season=requireNotNull(parent.season)
+        val episode=Math.addExact(requireNotNull(parent.firstEpisode),row.ordinal)
+        val reason=when {
+            seriesKind(series)!="SERIES" -> "SERIES_UNAVAILABLE"
+            occupied(series,season,episode,episode,row.id)>0 -> "EPISODE_CONFLICT"
+            linkEpisode(MediaCollectionEntity(row.id,series,row.ordinal.toLong(),season,episode)) == -1L -> "EPISODE_LINK_EXISTS"
+            else -> null
+        }
+        check(seriesIssue(row.id,reason)==1)
+    }
+
     @Transaction
     open suspend fun enqueue(batch: ImportBatchEntity, items: List<ImportItemEntity>) {
         require(batch.id.isNotBlank() && batch.runState == "READY")
@@ -118,6 +141,14 @@ abstract class ImportDao {
             it.state == "QUEUED" && it.verifiedSize == null &&
             it.verifiedSha256 == null && it.errorCode == null })
         require(items.map { it.sourceUri }.distinct().size == items.size)
+        require(items.all {it.seriesIssue==null})
+        val series=batch.seriesId
+        if(series!=null) {
+            val season=requireNotNull(batch.season);val start=requireNotNull(batch.firstEpisode)
+            require(season>=0 && start>=0 && items.size<=500 && items.all {it.kind=="VIDEO"})
+            val last=Math.addExact(start,items.maxOf {it.ordinal})
+            check(seriesKind(series)=="SERIES" && occupied(series,season,start,last,null)==0) {"EPISODE_CONFLICT"}
+        } else require(batch.season==null && batch.firstEpisode==null)
         insertBatch(batch)
         insertItems(items)
     }
@@ -135,11 +166,12 @@ abstract class ImportDao {
             enqueue(request, requestedItems)
             return
         }
-        check(existing.mode == request.mode && requestedItems.isNotEmpty())
+        check(existing.mode == request.mode && existing.seriesId==request.seriesId &&
+            existing.season==request.season && existing.firstEpisode==request.firstEpisode && requestedItems.isNotEmpty())
         val saved = items(request.id)
         check(saved.size == requestedItems.size)
         check(saved.zip(requestedItems).all { (old, requested) ->
-            old.copy(state = "QUEUED", verifiedSize = null, verifiedSha256 = null, errorCode = null) == requested
+            old.copy(state = "QUEUED", verifiedSize = null, verifiedSha256 = null, errorCode = null,seriesIssue=null) == requested
         }) { "Confirmed selection changed; existing batch retained" }
     }
 
@@ -210,6 +242,7 @@ abstract class ImportDao {
             previous.sizeBytes == size && previous.sha256 == sha && previous.trashedAt == null) {
             "Catalog ID conflict"
         }
+        attachEpisode(row,requireNotNull(batch(row.batchId)))
         check(markCatalogCommitted(id) == 1)
     }
 
@@ -331,6 +364,7 @@ abstract class ImportDao {
         insertMedia(MediaEntity(expected.id, expected.kind, "${expected.id}.bin",
             expected.originalName, expected.originalName, expected.mimeType, size, addedAt,
             sha256 = sha))
+        attachEpisode(expected,parent)
         val terminal = if (mode == ImportMode.COPY) "COMPLETED" else "SOURCE_RETAINED"
         // Keep this distinct from ordinary MOVE. A conflict resolution must not
         // implicitly qualify for the future source-removal journal.

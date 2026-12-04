@@ -229,6 +229,8 @@ internal fun ImportQueueScreen(
                     Column(Modifier.fillMaxWidth()) {
                         Text(item.originalName, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(stringResource(importStatus(item, value?.mode)), style = MaterialTheme.typography.bodySmall)
+                        if(item.seriesIssue!=null)Text("Видео сохранено, но номер серии не назначен. Проверьте сериал в каталоге.",
+                            style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.error)
                         if (item.state == "FAILED" || (item.state == "CATALOG_COMMITTED" && item.errorCode != null)) {
                             TextButton(onClick = { action { onRetry(id, item.id) } }, enabled = !busy && active == null) {
                                 Text(stringResource(R.string.import_retry))

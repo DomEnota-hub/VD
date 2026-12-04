@@ -13,7 +13,7 @@ interface OperationJournalDao {
      * Terminal evidence remains in the underlying tables even when hidden from history. */
     @Query("""SELECT * FROM (
         SELECT 'IMPORT' AS kind,i.id AS id,i.batchId AS batchId,i.originalName AS name,
-            b.createdAt AS startedAt,i.state AS state,i.errorCode AS error,
+            b.createdAt AS startedAt,i.state AS state,COALESCE(i.seriesIssue,i.errorCode) AS error,
             COALESCE(i.verifiedSize,i.expectedSize,0) AS bytes,
             CASE WHEN i.state='COMPLETED' OR (i.state='SOURCE_RETAINED' AND
                 i.errorCode IN ('MOVE_SOURCE_SKIPPED','DUPLICATE_KEEP_BOTH_SOURCE_RETAINED')) THEN 0 ELSE 1 END AS unfinished

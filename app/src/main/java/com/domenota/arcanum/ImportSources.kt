@@ -324,12 +324,14 @@ internal class DocumentSources(context: Context, private val isAuthorized: () ->
 internal class ImportSelectionQueue(private val dao: ImportDao, private val isAuthorized: () -> Boolean,
                                     private val now: () -> Long = System::currentTimeMillis) {
     suspend fun enqueue(sources: Collection<ImportSource>, mode: ImportMode = ImportMode.MOVE,
-                        requestId: String = UUID.randomUUID().toString()): String {
+                        requestId: String = UUID.randomUUID().toString(),
+                        series: com.domenota.arcanum.database.ImportSeriesPlan?=null): String {
         if (!isAuthorized()) throw ImportAccessDenied()
         require(Regex("[A-Za-z0-9_-]{1,100}").matches(requestId))
-        val selected = sources.distinctBy { it.uri }
+        val distinct=sources.distinctBy {it.uri}
+        val selected=if(series==null)distinct else orderedSeriesSources(distinct)
         require(selected.isNotEmpty())
-        val batch = ImportBatchEntity(requestId, mode.name, now())
+        val batch = ImportBatchEntity(requestId, mode.name, now(),seriesId=series?.seriesId,season=series?.season,firstEpisode=series?.firstEpisode)
         val items = selected.mapIndexed { index, source ->
             val itemId = UUID.nameUUIDFromBytes("$requestId:$index".toByteArray(Charsets.UTF_8)).toString()
             ImportItemEntity(itemId, requestId, index, source.uri,
@@ -347,3 +349,6 @@ private fun Cursor.stringOrNull(index: Int): String? =
 
 private fun Cursor.sizeOrNull(index: Int): Long? =
     if (isNull(index)) null else getLong(index).takeIf { it >= 0L }
+
+internal fun orderedSeriesSources(sources: Collection<ImportSource>): List<ImportSource> =
+    sources.sortedWith(compareBy<ImportSource> {com.domenota.arcanum.database.catalogKey(it.name)}.thenBy {it.uri})
