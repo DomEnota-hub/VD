@@ -1,3 +1,9 @@
+# Fast96 — основной Kotlin compile и тестовые исправления
+
+Fast96 (2cd962b, run 47401729085) completed failure: :core:database:compileDebugUnitTestKotlin, CatalogDatabaseTest.kt:47,53, старый trailing lambda saveMetadata теперь привязывался к knownTagIds. :app:compileDebugKotlin не сообщил ошибок. Исправлены оба вызова с именованным authorized, включая проверку отказа, без изменения production authorization. Также включены предыдущие обновлённые migration tests 1/2→4 и direct 3→4 на API26/35 (5242cbe). Из CI95 compiler artifact 15873642442 извлечён реальный 4.json, identity 78980a24486c652acd674406c76cb836, 27 сущностей: 20 новых DDL/index signatures совпали с миграцией, 6 старых таблиц неизменны, категории расширены. Runtime migration ещё не доказана. Fast повторяется для выполнения тестов, не Full. APK нет; gates неизменны.
+
+---
+
 # Исправление первого диагностического Fast95 — 04.12.2026
 
 Fast95 (9e35529, run 47397195804) завершился failure на :app:compileDebugKotlin. Единственная зарегистрированная ошибка: ExportScreen.kt:167:17, невозможный smart cast public nullable verifiedSize из другого модуля. Проверка UI-001 №9 успешна. Исправление: один локальный non-null val после requireNotNull, используется и для target, и для verify; прежняя fail-closed проверка SHA/размера, авторизации, состояния и URI сохранена. Повторный Fast для фактической компиляции и тестов; это не принятие Room4, APK или разрешение необратимых операций. Версия preview.3/code4, MOVE/purge gates не изменены.

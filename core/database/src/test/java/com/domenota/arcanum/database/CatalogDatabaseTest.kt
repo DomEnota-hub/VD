@@ -44,13 +44,13 @@ class CatalogDatabaseTest {
         val row = MediaEntity("m", "IMAGE", "m.bin", "Фото", "photo.jpg", "image/jpeg", 5000000000L, 1)
         db.mediaDao().insert(row)
         val org = db.organizationDao()
-        org.saveMetadata("m", "Новое название", "Описание", "Архив", listOf("Природа", "ПРИРОДА")) { true }
+        org.saveMetadata("m", "Новое название", "Описание", "Архив", listOf("Природа", "ПРИРОДА"), authorized = { true })
         val saved = requireNotNull(db.mediaDao().find("m"))
         assertEquals(row.copy(title = "Новое название", description = "Описание", categoryId = saved.categoryId), saved)
         val tag = org.tagIds("m").single()
         assertEquals(listOf("Природа"), org.materialMetadata(saved).tags)
         assertEquals(1, db.mediaDao().libraryCount(LibraryQuery(categoryId = saved.categoryId, tagId = tag).build(true)))
-        assertTrue(runCatching { org.saveMetadata("m", "Отмена", "", "", emptyList()) { false } }.isFailure)
+        assertTrue(runCatching { org.saveMetadata("m", "Отмена", "", "", emptyList(), authorized = { false }) }.isFailure)
         assertEquals(saved, db.mediaDao().find("m"))
     }
 
