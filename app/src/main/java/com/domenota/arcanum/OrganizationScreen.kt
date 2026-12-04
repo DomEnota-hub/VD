@@ -36,6 +36,7 @@ internal fun OrganizationScreen(catalog: CatalogDatabase, tags: Boolean, authori
         failed = false
         try {
             delay(180)
+            if (!authorized()) throw ImportAccessDenied()
             val dao = catalog.organizationDao()
             val normalized = Normalizer.normalize(term.trim(), Normalizer.Form.NFKC).lowercase(Locale.ROOT)
             val flow = if (tags) dao.tags(normalized) else dao.categories(term.trim())

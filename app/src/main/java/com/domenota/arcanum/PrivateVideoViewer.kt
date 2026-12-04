@@ -87,7 +87,7 @@ internal fun PrivateVideoViewer(item: MediaEntity, isAuthorized: () -> Boolean,
                 if (failureCode != null) Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     TextButton(onClick = onClose) { Text("Назад") }
                     Text(stringResource(R.string.video_open_failed), color = MaterialTheme.colorScheme.error)
-                    Text(requireNotNull(failureCode), style = MaterialTheme.typography.bodySmall)
+                    Text(requireNotNull(failureCode), color = Color.White, style = MaterialTheme.typography.bodySmall)
                     TextButton(onClick = { revision++ }) { Text(stringResource(R.string.import_retry)) }
                 } else if (local == null) Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(stringResource(R.string.loading), color = Color.White)
@@ -181,6 +181,7 @@ private fun MLVideoControls(item: MediaEntity, player: ExoPlayer,
     var scrub by remember(item.id) { mutableStateOf<Float?>(null) }
     var resize by remember(item.id) { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
     var settings by remember(item.id) { mutableStateOf<String?>(null) }
+    var menuOpen by remember(item.id) { mutableStateOf(false) }
     var repeat by remember(item.id) { mutableStateOf(false) }
     var speed by remember(item.id) { mutableFloatStateOf(1f) }
     var touch by remember(item.id) { mutableIntStateOf(0) }
@@ -206,8 +207,8 @@ private fun MLVideoControls(item: MediaEntity, player: ExoPlayer,
             delay(200)
         }
     }
-    LaunchedEffect(playing, chrome, touch, settings, scrub, locked) {
-        if (playing && chrome && settings == null && scrub == null && !locked) {
+    LaunchedEffect(playing, chrome, touch, settings, scrub, locked, menuOpen) {
+        if (playing && chrome && settings == null && scrub == null && !locked && !menuOpen) {
             delay(3000)
             chrome = false
         }
@@ -288,13 +289,15 @@ private fun MLVideoControls(item: MediaEntity, player: ExoPlayer,
                             inactiveTrackColor = Color(0xFF777777)))
                     Text(formatViewerTime(duration), color = Color.White)
                 }
-                if (!fullscreen) ViewerFooter(item, onInfo, onFavorite, onTrash, onMetadata) {
+                if (!fullscreen) ViewerFooter(item, onInfo, onFavorite, onTrash, onMetadata,
+                    onMenuVisibility = { menuOpen = it; touch++ }) { close ->
                     HorizontalDivider(color = Color(0xFF555555))
-                    ViewerMenuItem("Скорость воспроизведения", Icons.Rounded.Speed) { settings = "Скорость воспроизведения" }
-                    ViewerMenuItem("Пропорции видео", Icons.Rounded.AspectRatio) { settings = "Пропорции видео" }
-                    ViewerMenuItem("Звуковые дорожки", Icons.Rounded.MusicNote) { settings = "Звуковые дорожки" }
-                    ViewerMenuItem("Перейти ко времени", Icons.Rounded.AccessTime) { settings = "Перейти ко времени" }
+                    ViewerMenuItem("Скорость воспроизведения", Icons.Rounded.Speed) { close(); settings = "Скорость воспроизведения" }
+                    ViewerMenuItem("Пропорции видео", Icons.Rounded.AspectRatio) { close(); settings = "Пропорции видео" }
+                    ViewerMenuItem("Звуковые дорожки", Icons.Rounded.MusicNote) { close(); settings = "Звуковые дорожки" }
+                    ViewerMenuItem("Перейти ко времени", Icons.Rounded.AccessTime) { close(); settings = "Перейти ко времени" }
                     ViewerMenuItem(if (repeat) "Отключить повтор" else "Зациклить видео", Icons.Rounded.Repeat) {
+                        close()
                         if (authorized()) {
                             repeat = !repeat
                             player.repeatMode = if (repeat) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF

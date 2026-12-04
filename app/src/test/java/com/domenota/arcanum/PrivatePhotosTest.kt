@@ -81,6 +81,16 @@ class PrivatePhotosTest {
         } finally { java.nio.file.Files.deleteIfExists(alias.toPath()) }
     }
 
+    @Test fun inaccessibleDerivedCacheDoesNotPreventThumbnail() = runBlocking {
+        val original = source()
+        val row = imported("cache-fallback", original)
+        File(app.cacheDir, "photo-thumbnails").writeText("blocked")
+        val bitmap = PrivatePhotos(app) { true }.thumbnail(row)
+        assertTrue(bitmap.width <= 320 && bitmap.height <= 320)
+        assertEquals(Color.GREEN, bitmap.getPixel(bitmap.width / 2, bitmap.height / 2))
+        assertArrayEquals(original.readBytes(), File(app.filesDir, "private-media/${row.storageName}").readBytes())
+    }
+
     @Test fun jpegExifIsAppliedWithoutRewritingEitherCopy() = runBlocking {
         val source = source("rotation.jpg",60,20)
         ExifInterface(source).apply { setAttribute(ExifInterface.TAG_ORIENTATION,"6"); saveAttributes() }

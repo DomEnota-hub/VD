@@ -68,7 +68,7 @@ fun ArcanumRoot(
                     verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Image(painterResource(R.drawable.arcanum_logo), null, Modifier.size(44.dp))
+                        Image(painterResource(R.drawable.arcanum_logo), stringResource(R.string.personal_library), Modifier.size(44.dp))
                         Spacer(Modifier.width(10.dp))
                         Text(stringResource(R.string.app_name), modifier = Modifier.weight(1f),
                             style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = accent)

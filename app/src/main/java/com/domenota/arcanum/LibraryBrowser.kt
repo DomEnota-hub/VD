@@ -59,6 +59,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     var viewing by remember(section) { mutableStateOf<MediaEntity?>(null) }
     var selected by remember(section) { mutableStateOf<MediaEntity?>(null) }
     var editing by remember(section) { mutableStateOf<MediaEntity?>(null) }
+    var trashTarget by remember(section) { mutableStateOf<MediaEntity?>(null) }
     var undo by remember(section) { mutableStateOf<List<TrashStamp>>(emptyList()) }
     var error by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -227,7 +228,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                     viewing = viewing?.takeIf { it.id == item.id }?.copy(favorite = !item.favorite)
             }
         })
-        val onTrash: (() -> Unit)? = if (!active) null else ({ selected = item })
+        val onTrash: (() -> Unit)? = if (!active) null else ({ trashTarget = item })
         val onMetadata: (() -> Unit)? = if (!active) null else ({ editing = item })
         val index = media.itemSnapshotList.items.indexOfFirst { it.id == item.id }
         fun navigate(delta: Int) {
@@ -239,17 +240,30 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
             "IMAGE" -> PhotoViewer(item, photos, onClose = { viewing = null }, onInfo = { selected = item },
                 onFavorite = onFavorite, onTrash = onTrash, onMetadata = onMetadata,
                 onNavigate = ::navigate)
-            "VIDEO" -> PrivateVideoViewer(item, isAuthorized, onClose = { viewing = null },
+            "VIDEO" -> key(item.id) { PrivateVideoViewer(item, isAuthorized, onClose = { viewing = null },
                 onInfo = { selected = item }, onPosition = { position, duration ->
                     if (section != LibraryScope.TRASH && isAuthorized()) scope.launch {
                         if (isAuthorized()) catalog.mediaDao().saveVideoPosition(item.id, position, duration)
                     }
                 }, onFavorite = onFavorite, onTrash = onTrash, onMetadata = onMetadata,
                 onPrevious = if (index > 0) ({ navigate(-1) }) else null,
-                onNext = if (index >= 0 && index < media.itemCount - 1) ({ navigate(1) }) else null)
+                onNext = if (index >= 0 && index < media.itemCount - 1) ({ navigate(1) }) else null) }
             "PDF" -> PrivatePdfViewer(item, isAuthorized, onClose = { viewing = null },
                 onInfo = { selected = item })
         }
+    }
+    trashTarget?.takeIf { isAuthorized() }?.let { target ->
+        AlertDialog(onDismissRequest = { trashTarget = null }, title = { Text("Переместить в корзину?") },
+            text = { Text("Материал можно восстановить. Файл не будет удалён с устройства.") },
+            confirmButton = { TextButton(enabled = !busy, onClick = {
+                action {
+                    val result = catalog.trashDao().moveToTrash(listOf(target.id), System.currentTimeMillis())
+                    if (result.changed.isEmpty()) error = true
+                    else { undo = result.changed; if (viewing?.id == target.id) viewing = null }
+                    trashTarget = null
+                }
+            }) { Text("В корзину", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { trashTarget = null }) { Text("Отмена") } })
     }
     editing?.takeIf { isAuthorized() }?.let { target ->
         MetadataEditor(target, catalog, isAuthorized, onClose = { editing = null }, onSaved = { updated ->

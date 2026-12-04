@@ -51,8 +51,10 @@ internal fun ViewerHeader(item: MediaEntity, onClose: () -> Unit,
 internal fun ViewerFooter(item: MediaEntity, onInfo: () -> Unit, onFavorite: (() -> Unit)?,
                           onTrash: (() -> Unit)?, onMetadata: (() -> Unit)?,
                           modifier: Modifier = Modifier,
-                          additional: @Composable ColumnScope.(() -> Unit) = {}) {
+                          onMenuVisibility: (Boolean) -> Unit = {},
+                          additional: @Composable ColumnScope.(close: () -> Unit) -> Unit = { _ -> }) {
     var menu by remember(item.id) { mutableStateOf(false) }
+    fun dismiss() { menu = false; onMenuVisibility(false) }
     Row(modifier.fillMaxWidth().padding(horizontal = 7.dp, vertical = 18.dp),
         horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically) {
         IconButton(onInfo) { Icon(Icons.Rounded.Info, "Сведения", tint = Color.White) }
@@ -65,17 +67,17 @@ internal fun ViewerFooter(item: MediaEntity, onInfo: () -> Unit, onFavorite: (()
             Icon(Icons.Rounded.DeleteOutline, "В корзину", tint = viewerTrashColor)
         }
         Box {
-            IconButton({ menu = true }) { Icon(Icons.Rounded.MoreHoriz, "Ещё", tint = Color.White) }
+            IconButton({ menu = true; onMenuVisibility(true) }) { Icon(Icons.Rounded.MoreHoriz, "Ещё", tint = Color.White) }
             MaterialTheme(colorScheme = darkColorScheme(surface = Color(0xFF2C2C2C),
                 surfaceContainer = Color(0xFF2C2C2C), onSurface = Color.White,
                 onSurfaceVariant = Color(0xFFEEEEEE), primary = Color.White)) {
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false },
+                DropdownMenu(expanded = menu, onDismissRequest = ::dismiss,
                     modifier = Modifier.widthIn(min = 240.dp, max = 310.dp)) {
-                    ViewerMenuItem("Сведения", Icons.Rounded.Info) { menu = false; onInfo() }
+                    ViewerMenuItem("Сведения", Icons.Rounded.Info) { dismiss(); onInfo() }
                     if (onMetadata != null) ViewerMenuItem("Изменить сведения", Icons.Rounded.Label) {
-                        menu = false; onMetadata()
+                        dismiss(); onMetadata()
                     }
-                    additional()
+                    additional(::dismiss)
                 }
             }
         }

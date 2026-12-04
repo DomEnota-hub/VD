@@ -148,7 +148,8 @@ def navigate_visual(package, destination):
     # visit can leave Library above the viewport; first restore the known top.
     for attempt in range(12):
         tree = dump(f"drawer-reset-top-{attempt:02d}.xml")
-        if find_label(tree, package, "Персональная медиатека") is not None:
+        if any(node.get("package") == package and node.get("content-desc") == "Персональная медиатека"
+               for node in tree.iter("node")):
             break
         scrolls = [node for node in tree.iter("node") if node.get("package") == package
                    and node.get("scrollable") == "true" and node.get("bounds")]
@@ -161,7 +162,7 @@ def navigate_visual(package, destination):
         time.sleep(1)
     else:
         raise AssertionError("Drawer did not return to its known top")
-    tap(wait_app_node(package, lambda n: n.attrib.get("text") == destination, "destination", scroll=True))
+    tap(wait_app_node(package, lambda n: destination in (n.attrib.get("text"), n.attrib.get("content-desc")), "destination", scroll=True))
 
 def set_screenshot_block(package, blocked):
     label = "Запрет скриншотов и записи экрана"
@@ -573,8 +574,8 @@ with (out / "emulator.log").open("w") as log:
         # Wait for the drawer and keep bounded UI dumps for diagnosis.
         tree = dump("drawer.xml")
         if visual:
-            wait_app_node(package, lambda n: n.attrib.get("text") == "Персональная медиатека", "drawer")
-            capture_visual(package, "03-drawer", lambda n: n.attrib.get("text") == "Персональная медиатека")
+            wait_app_node(package, lambda n: n.attrib.get("content-desc") == "Персональная медиатека", "drawer")
+            capture_visual(package, "03-drawer", lambda n: n.attrib.get("content-desc") == "Персональная медиатека")
             tree = dump("drawer.xml")
         about = None
         for attempt in range(10):
