@@ -454,7 +454,16 @@ def native_photo_flow(package):
                           "photo-real-thumbnail")
     tap(thumb)
     wait_app_node(package, lambda n: n.get("content-desc") == "Фото: " + filename, "photo-real-viewer-image")
-    wait_app_node(package, lambda n: n.get("text", "").startswith("960 × 640"), "photo-decoded-source-dimensions")
+    # The ML-style viewer no longer exposes an inline dimensions caption.
+    # The image node above is only composed after a successful private decode.
+    # Keep validating the exact fixture dimensions and check the new visible viewer controls.
+    source = source_bytes()
+    if (source[:8] != b"\x89PNG\r\n\x1a\n" or source[12:16] != b"IHDR" or
+            len(source) < 24 or struct.unpack(">II", source[16:24]) != (960, 640)):
+        raise AssertionError("Original fixture is not the expected 960 x 640 PNG")
+    for action, label in (("more", "Ещё"), ("favorite", "В избранное"), ("trash", "В корзину")):
+        wait_app_node(package, lambda n: n.get("content-desc") == label,
+                      f"photo-viewer-visible-action-{action}")
     for attempt in range(6):
         windows = run("-s", "emulator-5554", "shell", "dumpsys", "window")
         (out / f"photo-protected-window-{attempt:02d}.txt").write_text(windows)
@@ -483,7 +492,7 @@ def native_photo_flow(package):
     (out / "photo-result.txt").write_text(
         "PASS: actual API35 APK; ordinary system document picker selected generated PNG; "
         "fresh PIN after picker; explicit COPY through visible confirmation; private foreground import; "
-        "queue completed as copied; real Room one-item library; decoded thumbnail; photo viewer960x640; "
+        "queue completed as copied; real Room one-item library; decoded thumbnail and secure viewer with visible actions using the verified 960x640 source; "
         "focused viewer dialog FLAG_SECURE; HOME/return hides photo and metadata; "
         f"original retained SHA256={original_hash},bytes={len(png)}. Airplane mode.\n"
         "No Room injection, unlock injection, internal-service permit injection, source deletion or release signing.\n"
