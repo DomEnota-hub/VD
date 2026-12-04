@@ -45,13 +45,14 @@ import com.domenota.arcanum.database.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 
 /** Catalog-only browser; no file decode or sharing is performed by these cards. */
 @Composable
 internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                             isAuthorized: () -> Boolean, modifier: Modifier = Modifier,
                             categoryId: String? = null, tagId: String? = null,
-                            onExport: ((List<String>) -> Unit)? = null,
+                            onExport: ((List<String>) -> Unit)? = null, onShare: ((List<String>) -> Unit)? = null,
                             collectionId: String? = null, personId: String? = null,
                             withoutCategory: Boolean = false) {
     val context = LocalContext.current
@@ -72,7 +73,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     var columns by remember(preferences) { mutableIntStateOf(preferences.getInt("grid", 3).coerceIn(2, 4)) }
     var feed by remember(preferences) { mutableStateOf(preferences.getBoolean("feed", false)) }
     var labels by remember(preferences) { mutableStateOf(preferences.getBoolean("labels", false)) }
-    var viewing by remember(section) { mutableStateOf<MediaEntity?>(null) }
+    var viewing by session.viewing
     var selected by remember(section) { mutableStateOf<MediaEntity?>(null) }
     var editing by remember(section) { mutableStateOf<MediaEntity?>(null) }
     var editingField by remember(section) { mutableStateOf(ViewerMetadataField.ALL) }
@@ -265,26 +266,56 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
         val onMetadata: ((ViewerMetadataField) -> Unit)? = if (!active) null else ({ field ->
             editingField = field; editing = item
         })
-        val index = media.itemSnapshotList.items.indexOfFirst { it.id == item.id }
+        val navigationQuery=query.copy(kind=when(item.kind) {"IMAGE"->LibraryKind.IMAGE;"VIDEO"->LibraryKind.VIDEO;else->LibraryKind.PDF})
+        val navigator=remember(catalog,isAuthorized) {LibraryNavigator(catalog,isAuthorized)}
+        var viewerPosition by remember(item.id,navigationQuery) {mutableStateOf(0 to -1)}
+        var contextRows by remember(item.id,navigationQuery) {mutableStateOf(emptyList<MediaEntity>())}
+        var previous by remember(item.id,navigationQuery) {mutableStateOf<MediaEntity?>(null)}
+        var next by remember(item.id,navigationQuery) {mutableStateOf<MediaEntity?>(null)}
+        LaunchedEffect(item.id,navigationQuery) {
+            try {
+                viewerPosition=navigator.position(navigationQuery,item)
+                contextRows=navigator.window(navigationQuery,item)
+                previous=navigator.neighbor(navigationQuery,item,-1);next=navigator.neighbor(navigationQuery,item,1)
+            } catch(c: CancellationException) {throw c} catch(_: Exception) {error=true}
+        }
         fun navigate(delta: Int) {
-            if (!isAuthorized() || index < 0) return
-            val target = index + delta
-            if (target in 0 until media.itemCount) media[target]?.let { viewing = it }
+            if(!isAuthorized())return
+            scope.launch {session.navigation.withLock {
+                try {
+                    val anchor=viewing ?: return@withLock
+                    val target=navigator.neighbor(navigationQuery,anchor,delta)
+                    if(isAuthorized() && target!=null)viewing=target
+                } catch(c: CancellationException) {throw c} catch(_: Exception) {error=true}
+            }}
+        }
+        fun jumpTo(index: Int) {
+            if(!isAuthorized() || index<1)return
+            scope.launch {session.navigation.withLock {
+                try {val target=navigator.at(navigationQuery,index-1);if(isAuthorized() && target!=null)viewing=target}
+                catch(c: CancellationException){throw c}catch(_: Exception){error=true}
+            }}
         }
         when (item.kind) {
             "IMAGE" -> PhotoViewer(item, photos, onClose = { viewing = null }, onInfo = { selected = item },
                 onFavorite = onFavorite, onTrash = onTrash, onMetadata = onMetadata,
-                onNavigate = ::navigate)
+                onNavigate = ::navigate,position=viewerPosition.first,count=viewerPosition.second,
+                contextItems=contextRows,onJump=::jumpTo,onSelect={if(isAuthorized())viewing=it},
+                onShare=if(onShare!=null && active) ({onShare(listOf(item.id))}) else null)
             "VIDEO" -> key(item.id) { PrivateVideoViewer(item, isAuthorized, onClose = { viewing = null },
                 onInfo = { selected = item }, onPosition = { position, duration ->
-                    if (section != LibraryScope.TRASH && isAuthorized()) scope.launch {
-                        if (isAuthorized()) catalog.mediaDao().saveVideoPosition(item.id, position, duration)
+                    if (section != LibraryScope.TRASH) {
+                        // Final pause/release may arrive after gate closure: retain only
+                        // opaque progress in the VM; write Room only while authorized.
+                        viewing=viewing?.takeIf {it.id==item.id}?.copy(positionMs=position,durationMs=duration)
+                        if(isAuthorized())scope.launch {if(isAuthorized())catalog.mediaDao().saveVideoPosition(item.id,position,duration)}
                     }
                 }, onFavorite = onFavorite, onTrash = onTrash, onMetadata = onMetadata,
-                onPrevious = if (index > 0) ({ navigate(-1) }) else null,
-                onNext = if (index >= 0 && index < media.itemCount - 1) ({ navigate(1) }) else null) }
+                onPrevious = if (previous!=null) ({ navigate(-1) }) else null,
+                onNext = if (next!=null) ({ navigate(1) }) else null,
+                onShare=if(onShare!=null && active) ({onShare(listOf(item.id))}) else null,catalog=catalog) }
             "PDF" -> PrivatePdfViewer(item, isAuthorized, onClose = { viewing = null },
-                onInfo = { selected = item })
+                onInfo = { selected = item }, catalog=catalog)
         }
     }
     trashTarget?.takeIf { isAuthorized() }?.let { target ->
@@ -316,6 +347,9 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 if (item.description.isNotBlank()) Text(item.description)
                 if (item.kind !in setOf("IMAGE", "VIDEO", "PDF")) Text(stringResource(R.string.library_viewer_pending), style = MaterialTheme.typography.bodySmall)
                 if (section != LibraryScope.TRASH) {
+                    if (onShare != null) TextButton(enabled = !busy, onClick = {
+                        if (isAuthorized()) { selected = null; onShare(listOf(item.id)) }
+                    }) { Text("Поделиться через безопасный экспорт") }
                     if (onExport != null) TextButton(enabled = !busy, onClick = {
                         if (isAuthorized()) { selected = null; onExport(listOf(item.id)) }
                     }) { Text("Экспорт") }
@@ -366,7 +400,7 @@ private fun sortLabel(sort: LibrarySort): Int = when (sort) {
 
 /** Async owned-file decode; no resolver or original-file mutation from a lazy card. */
 @Composable
-private fun PrivateMediaThumbnail(item: MediaEntity, photos: PrivatePhotos, scale: ContentScale,
+internal fun PrivateMediaThumbnail(item: MediaEntity, photos: PrivatePhotos, scale: ContentScale,
                                   onAspect: (Float) -> Unit) {
     var bitmap by remember(item.id, item.sha256) { mutableStateOf<android.graphics.Bitmap?>(null) }
     var failed by remember(item.id, item.sha256) { mutableStateOf(false) }

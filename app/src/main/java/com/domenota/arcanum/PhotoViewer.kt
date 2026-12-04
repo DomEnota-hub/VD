@@ -3,6 +3,10 @@ package com.domenota.arcanum
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.rounded.ViewWeek
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
@@ -46,10 +50,14 @@ import kotlin.math.max
 internal fun PhotoViewer(item: MediaEntity, photos: PrivatePhotos, onClose: () -> Unit,
                          onInfo: () -> Unit, onFavorite: (() -> Unit)?,
                          onTrash: (() -> Unit)? = null, onMetadata: ((ViewerMetadataField) -> Unit)? = null,
-                         onNavigate: (Int) -> Unit = {}) {
+                         onNavigate: (Int) -> Unit = {},position: Int=1,count: Int=1,
+                         contextItems: List<MediaEntity> = emptyList(),onJump: (Int)->Unit={},
+                         onSelect: (MediaEntity)->Unit={},onShare: (() -> Unit)?=null) {
     var controls by remember(item.id) { mutableStateOf(true) }
     var revision by remember(item.id) { mutableIntStateOf(0) }
     var rotation by remember(item.id) { mutableIntStateOf(0) }
+    var strip by remember {mutableStateOf(false)}
+    var jump by remember {mutableStateOf<String?>(null)}
     Dialog(onDismissRequest = onClose, properties = DialogProperties(
         usePlatformDefaultWidth = false, decorFitsSystemWindows = false,
         securePolicy = SecureFlagPolicy.Inherit)) {
@@ -67,7 +75,7 @@ internal fun PhotoViewer(item: MediaEntity, photos: PrivatePhotos, onClose: () -
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             key(item.id, revision) {
                 PrivateZoomablePhoto(item, photos, onRetry = { revision++ },
-                    position = 1, count = 1, onZoomedChanged = {},
+                    position = position, count = count, onZoomedChanged = {},
                     modifier = Modifier.fillMaxSize(), showMetadata = false,
                     onTap = { controls = !controls }, rotation = rotation, onNavigate = onNavigate)
             }
@@ -76,17 +84,33 @@ internal fun PhotoViewer(item: MediaEntity, photos: PrivatePhotos, onClose: () -
                 // bottom alignment outside the dialog's usable viewport.
                 Column(Modifier.matchParentSize().safeDrawingPadding()) {
                     ViewerHeader(item, onClose, Modifier.background(Color.Black.copy(alpha = .58f))) {
+                        TextButton(onClick={jump=position.coerceAtLeast(1).toString()},enabled=count>0) {
+                            Text(if(count<0) "Загрузка…" else if(position<=0) "Вне выборки" else "$position / $count",color=Color.White)
+                        }
+                        IconButton(onClick={strip=!strip}) {Icon(Icons.Rounded.ViewWeek,"Лента миниатюр",tint=Color.White)}
                         IconButton(onClick = { rotation = (rotation + 90) % 360 }) {
                             Icon(Icons.Rounded.RotateRight, "Повернуть изображение", tint = Color.White,
                                 modifier = Modifier.size(26.dp))
                         }
                     }
                     Spacer(Modifier.weight(1f))
+                    if(strip) LazyRow(Modifier.fillMaxWidth().height(76.dp).background(Color.Black.copy(alpha=.75f)),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                        items(contextItems,key={it.id}) {row ->
+                            Box(Modifier.padding(4.dp).size(64.dp).clickable {onSelect(row)},contentAlignment=Alignment.Center) {
+                                PrivateMediaThumbnail(row,photos,ContentScale.Fit) {}
+                                if(row.id==item.id)Box(Modifier.matchParentSize().background(Color.White.copy(alpha=.16f)))
+                            }
+                        }
+                    }
                     ViewerFooter(item, onInfo, onFavorite, onTrash, onMetadata,
-                        Modifier.background(Color.Black.copy(alpha = .58f)))
+                        Modifier.background(Color.Black.copy(alpha = .58f)),onShare=onShare)
                 }
             }
         }
+        jump?.let {value->AlertDialog(onDismissRequest={jump=null},title={Text("Перейти к фотографии")},
+            text={OutlinedTextField(value,{jump=it.filter(Char::isDigit).take(9)},label={Text("Номер от 1 до $count")},singleLine=true)},
+            confirmButton={TextButton(enabled=value.toIntOrNull()?.let {it in 1..count}==true,onClick={onJump(value.toInt());jump=null}) {Text("Перейти")}},
+            dismissButton={TextButton(onClick={jump=null}) {Text("Отмена")}})}
     }
 }
 

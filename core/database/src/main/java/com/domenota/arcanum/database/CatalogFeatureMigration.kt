@@ -26,12 +26,13 @@ private fun createFeatureTables(db: SupportSQLiteDatabase) {
         "media_people" to "`mediaId` TEXT NOT NULL, `personId` TEXT NOT NULL, PRIMARY KEY(`mediaId`,`personId`), FOREIGN KEY(`mediaId`) REFERENCES `media`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE, FOREIGN KEY(`personId`) REFERENCES `people`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE",
         "tag_aliases" to "`tagId` TEXT NOT NULL, `normalizedName` TEXT NOT NULL, `name` TEXT NOT NULL, PRIMARY KEY(`tagId`,`normalizedName`), FOREIGN KEY(`tagId`) REFERENCES `tags`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE",
         "person_aliases" to "`personId` TEXT NOT NULL, `normalizedName` TEXT NOT NULL, `name` TEXT NOT NULL, PRIMARY KEY(`personId`,`normalizedName`), FOREIGN KEY(`personId`) REFERENCES `people`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE",
-        "video_markers" to "`id` TEXT NOT NULL, `mediaId` TEXT NOT NULL, `name` TEXT NOT NULL, `startMs` INTEGER NOT NULL, `endMs` INTEGER, `description` TEXT NOT NULL, `favorite` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`mediaId`) REFERENCES `media`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE",
+        "video_markers" to "`id` TEXT NOT NULL, `mediaId` TEXT NOT NULL, `name` TEXT NOT NULL, `startMs` INTEGER NOT NULL, `endMs` INTEGER, `description` TEXT NOT NULL, `favorite` INTEGER NOT NULL, `searchText` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`mediaId`) REFERENCES `media`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE",
         "marker_tags" to "`markerId` TEXT NOT NULL, `tagId` TEXT NOT NULL, PRIMARY KEY(`markerId`,`tagId`), FOREIGN KEY(`markerId`) REFERENCES `video_markers`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE, FOREIGN KEY(`tagId`) REFERENCES `tags`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE",
         "marker_people" to "`markerId` TEXT NOT NULL, `personId` TEXT NOT NULL, PRIMARY KEY(`markerId`,`personId`), FOREIGN KEY(`markerId`) REFERENCES `video_markers`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE, FOREIGN KEY(`personId`) REFERENCES `people`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE",
-        "pdf_bookmarks" to "`id` TEXT NOT NULL, `mediaId` TEXT NOT NULL, `name` TEXT NOT NULL, `page` INTEGER NOT NULL, `offset` REAL NOT NULL, `zoom` REAL NOT NULL, `description` TEXT NOT NULL, `favorite` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`mediaId`) REFERENCES `media`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE",
+        "pdf_bookmarks" to "`id` TEXT NOT NULL, `mediaId` TEXT NOT NULL, `name` TEXT NOT NULL, `page` INTEGER NOT NULL, `offset` REAL NOT NULL, `zoom` REAL NOT NULL, `description` TEXT NOT NULL, `favorite` INTEGER NOT NULL, `panX` REAL NOT NULL, `panY` REAL NOT NULL, `searchText` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`mediaId`) REFERENCES `media`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE",
         "bookmark_tags" to "`bookmarkId` TEXT NOT NULL, `tagId` TEXT NOT NULL, PRIMARY KEY(`bookmarkId`,`tagId`), FOREIGN KEY(`bookmarkId`) REFERENCES `pdf_bookmarks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE, FOREIGN KEY(`tagId`) REFERENCES `tags`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE",
-        "view_states" to "`mediaId` TEXT NOT NULL, `watched` INTEGER NOT NULL, `viewedMillis` INTEGER NOT NULL, `lastViewedAt` INTEGER NOT NULL, `modifiedAt` INTEGER NOT NULL, `pdfPage` INTEGER NOT NULL, `pdfOffset` REAL NOT NULL, `pdfZoom` REAL NOT NULL, PRIMARY KEY(`mediaId`), FOREIGN KEY(`mediaId`) REFERENCES `media`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE",
+        "view_states" to "`mediaId` TEXT NOT NULL, `watched` INTEGER NOT NULL, `viewedMillis` INTEGER NOT NULL, `lastViewedAt` INTEGER NOT NULL, `modifiedAt` INTEGER NOT NULL, `pdfPage` INTEGER NOT NULL, `pdfOffset` REAL NOT NULL, `pdfZoom` REAL NOT NULL, `pdfPanX` REAL NOT NULL, `pdfPanY` REAL NOT NULL, PRIMARY KEY(`mediaId`), FOREIGN KEY(`mediaId`) REFERENCES `media`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE",
+        "viewed_intervals" to "`mediaId` TEXT NOT NULL, `startMs` INTEGER NOT NULL, `endMs` INTEGER NOT NULL, PRIMARY KEY(`mediaId`,`startMs`), FOREIGN KEY(`mediaId`) REFERENCES `media`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE",
         "export_batches" to "`id` TEXT NOT NULL, `treeUri` TEXT NOT NULL, `mode` TEXT NOT NULL, `naming` TEXT NOT NULL, `layout` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `state` TEXT NOT NULL, PRIMARY KEY(`id`)",
         "export_items" to "`id` TEXT NOT NULL, `batchId` TEXT NOT NULL, `mediaId` TEXT NOT NULL, `ordinal` INTEGER NOT NULL, `name` TEXT NOT NULL, `state` TEXT NOT NULL, `destinationUri` TEXT, `verifiedSize` INTEGER, `verifiedSha256` TEXT, `copiedBytes` INTEGER NOT NULL, `errorCode` TEXT, PRIMARY KEY(`id`), FOREIGN KEY(`batchId`) REFERENCES `export_batches`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE, FOREIGN KEY(`mediaId`) REFERENCES `media`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT"
     )
@@ -47,6 +48,7 @@ private fun createFeatureTables(db: SupportSQLiteDatabase) {
     indexes.forEach { (table, columns) -> columns.forEach { column ->
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_${table}_$column` ON `$table` (`$column`)")
     } }
+    db.execSQL("CREATE INDEX IF NOT EXISTS `index_viewed_intervals_mediaId_endMs` ON `viewed_intervals` (`mediaId`,`endMs`)")
     db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_export_items_batchId_ordinal` ON `export_items` (`batchId`,`ordinal`)")
     db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_export_items_batchId_mediaId` ON `export_items` (`batchId`,`mediaId`)")
     db.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS `media_search` USING FTS4(`mediaId` TEXT NOT NULL, `body` TEXT NOT NULL, tokenize=unicode61, notindexed=`mediaId`)")
@@ -68,9 +70,14 @@ fun installCatalogSearch(db: SupportSQLiteDatabase, rebuild: Boolean = false) {
         "(SELECT group_concat(t.name,' ') FROM bookmark_tags l JOIN tags t ON t.id=l.tagId JOIN pdf_bookmarks b ON b.id=l.bookmarkId WHERE b.mediaId=m.id)")
     val body = "replace(replace(" + fields.joinToString(" || ' ' || ") { "coalesce($it,'')" } + ", 'ё','е'), 'Ё','Е')"
     fun insert(where: String) = "INSERT INTO media_search(rowid,mediaId,body) SELECT m.rowid,m.id,$body FROM media m WHERE $where;"
-    fun refresh(ids: String) = "DELETE FROM media_search WHERE rowid IN (SELECT rowid FROM media WHERE id IN ($ids));" + insert("m.id IN ($ids)")
+    fun touch(ids: String): String {
+        val now="(CAST(strftime('%s','now') AS INTEGER)*1000)"
+        return "INSERT OR IGNORE INTO view_states(mediaId,watched,viewedMillis,lastViewedAt,modifiedAt,pdfPage,pdfOffset,pdfZoom,pdfPanX,pdfPanY) SELECT id,0,0,0,$now,0,0,1,0,0 FROM media WHERE id IN ($ids);" +
+            "UPDATE view_states SET modifiedAt=MAX(modifiedAt+1,$now) WHERE mediaId IN ($ids);"
+    }
+    fun refresh(ids: String) = "DELETE FROM media_search WHERE rowid IN (SELECT rowid FROM media WHERE id IN ($ids));" + insert("m.id IN ($ids)") + touch(ids)
     db.execSQL("CREATE TRIGGER IF NOT EXISTS catalog_search_media_insert AFTER INSERT ON media BEGIN " + insert("m.rowid=NEW.rowid") + " END")
-    db.execSQL("CREATE TRIGGER IF NOT EXISTS catalog_search_media_update AFTER UPDATE OF title,originalName,description,categoryId ON media BEGIN DELETE FROM media_search WHERE rowid=OLD.rowid;" + insert("m.rowid=NEW.rowid") + " END")
+    db.execSQL("CREATE TRIGGER IF NOT EXISTS catalog_search_media_update AFTER UPDATE OF title,originalName,description,categoryId ON media BEGIN DELETE FROM media_search WHERE rowid=OLD.rowid;" + insert("m.rowid=NEW.rowid") + touch("SELECT NEW.id") + " END")
     db.execSQL("CREATE TRIGGER IF NOT EXISTS catalog_search_media_delete AFTER DELETE ON media BEGIN DELETE FROM media_search WHERE rowid=OLD.rowid; END")
     val sources = mapOf(
         "media_tags" to "SELECT @.mediaId", "media_people" to "SELECT @.mediaId", "media_collections" to "SELECT @.mediaId",

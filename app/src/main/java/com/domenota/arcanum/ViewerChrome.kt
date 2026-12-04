@@ -59,15 +59,16 @@ internal fun ViewerFooter(item: MediaEntity, onInfo: () -> Unit, onFavorite: (()
                           onTrash: (() -> Unit)?, onMetadata: ((ViewerMetadataField) -> Unit)?,
                           modifier: Modifier = Modifier,
                           onMenuVisibility: (Boolean) -> Unit = {},
+                          onShare: (() -> Unit)? = null,
                           additional: @Composable ColumnScope.(close: () -> Unit) -> Unit = { _ -> }) {
     var menu by remember(item.id) { mutableStateOf(false) }
     fun dismiss() { menu = false; onMenuVisibility(false) }
     Row(modifier.fillMaxWidth().height(68.dp).padding(horizontal = 10.dp)
         .testTag("viewer_action_bar"),
         horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = {}, enabled = false) {
-            Icon(Icons.Rounded.IosShare, "Поделиться — безопасный экспорт пока недоступен",
-                modifier = Modifier.size(26.dp), tint = Color.White.copy(alpha = .38f))
+        IconButton(onClick = { onShare?.invoke() }, enabled = onShare != null) {
+            Icon(Icons.Rounded.IosShare, "Поделиться через проверенный экспорт копии",
+                modifier = Modifier.size(26.dp), tint = if(onShare==null)Color.White.copy(alpha = .38f) else Color.White)
         }
         IconButton(onClick = { onFavorite?.invoke() }, enabled = onFavorite != null) {
             Icon(if (item.favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
@@ -104,9 +105,9 @@ internal fun ViewerFooter(item: MediaEntity, onInfo: () -> Unit, onFavorite: (()
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), color = Color(0xFF555555))
                     additional(::dismiss)
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), color = Color(0xFF555555))
-                    ViewerMenuItem("Копировать", Icons.Rounded.ContentCopy, enabled = false) {}
-                    ViewerMenuItem("Открыть другим приложением", Icons.Rounded.OpenInNew, enabled = false) {}
-                    Text("Внешние действия недоступны до подключения безопасного экспорта.",
+                    if(onShare!=null) ViewerMenuItem("Экспорт копии для передачи", Icons.Rounded.ContentCopy) {dismiss();onShare()}
+                    if(onShare!=null) ViewerMenuItem("Открыть экспортированную копию", Icons.Rounded.OpenInNew) {dismiss();onShare()}
+                    Text("Внешние действия требуют явного экспорта копии. Исходник не удаляется.",
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                         fontSize = 11.sp, color = Color(0xFFAAAAAA))
                 }

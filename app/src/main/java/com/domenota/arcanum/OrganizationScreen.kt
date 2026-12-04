@@ -172,7 +172,7 @@ private fun MetadataSuggestions(catalog: CatalogDatabase,kind: String,term: Stri
 }
 
 @Composable
-private fun MaterialLinkChoices(catalog: CatalogDatabase,kind: String,selected: Set<String>,authorized: ()->Boolean,
+internal fun MaterialLinkChoices(catalog: CatalogDatabase,kind: String,selected: Set<String>,authorized: ()->Boolean,
     enabled: Boolean,onChange: (Set<String>)->Unit) {
     var expanded by remember(kind) {mutableStateOf(false)}
     var term by remember(kind) {mutableStateOf("")}

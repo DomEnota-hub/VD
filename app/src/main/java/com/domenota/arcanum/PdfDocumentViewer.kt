@@ -1,0 +1,197 @@
+package com.domenota.arcanum
+
+import android.graphics.Bitmap
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.*
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.*
+import androidx.compose.ui.window.*
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.room.withTransaction
+import com.domenota.arcanum.database.*
+import com.domenota.arcanum.designsystem.AppSlider
+import com.domenota.arcanum.pdf.PdfEngine
+import kotlinx.coroutines.*
+import java.util.UUID
+import kotlin.math.*
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun PrivatePdfViewer(item: MediaEntity,authorized: ()->Boolean,onClose: ()->Unit,onInfo: ()->Unit,
+    catalog: CatalogDatabase?=null,initialBookmark: PdfBookmarkEntity?=null) {
+    val context=LocalContext.current;val scope=rememberCoroutineScope()
+    val prefs=remember {context.getSharedPreferences("pdf_display",android.content.Context.MODE_PRIVATE)}
+    var session by remember(item.id) {mutableStateOf<NativePdfSession?>(null)}
+    var attempt by remember(item.id) {mutableIntStateOf(0)};var password by remember(item.id) {mutableStateOf("")}
+    var passwordNeeded by remember(item.id) {mutableStateOf(false)};var failed by remember(item.id) {mutableStateOf(false)}
+    var pages by remember(item.id) {mutableIntStateOf(0)}
+    var horizontal by remember(item.id) {mutableStateOf(prefs.getBoolean("horizontal",false))}
+    var night by remember {mutableStateOf(prefs.getBoolean("night",false))}
+    var controls by remember {mutableStateOf(true)}
+    var rotation by remember {mutableIntStateOf(0)}
+    var zoom by remember(item.id) {mutableFloatStateOf(1f)};var pan by remember(item.id) {mutableStateOf(Offset.Zero)}
+    val list=rememberLazyListState();val row=rememberLazyListState()
+    val state=if(horizontal)row else list
+    val current by remember(state) {derivedStateOf {state.firstVisibleItemIndex}}
+    val fraction by remember(state) {derivedStateOf {
+        val height=state.layoutInfo.visibleItemsInfo.firstOrNull {it.index==state.firstVisibleItemIndex}?.size ?: 1
+        (state.firstVisibleItemScrollOffset.toFloat()/height.coerceAtLeast(1)).coerceIn(0f,1f)
+    }}
+    var restored by remember(item.id) {mutableStateOf(false)}
+    var sheet by remember {mutableStateOf<String?>(null)}
+    var jump by remember {mutableStateOf("")}
+    var selectedMatch by remember(item.id) {mutableStateOf<PdfEngine.Match?>(null)}
+    var bookmarkEditor by remember {mutableStateOf<PdfBookmarkEntity?>(null)}
+    var requestedPage by remember {mutableIntStateOf(-1)}
+    val latestSession by rememberUpdatedState(session)
+    DisposableEffect(item.id) {onDispose {latestSession?.close()}}
+    LaunchedEffect(item.id,attempt) {
+        failed=false;passwordNeeded=false;pages=0;restored=false
+        try {
+            session?.close();session=null
+            val opened=NativePdfSession.open(context,item,password.takeIf {it.isNotEmpty()},authorized)
+            password="";session=opened;pages=opened.count();check(pages>0)
+        } catch(c: CancellationException) {throw c}
+        catch(_: PdfEngine.PasswordRequiredException) {passwordNeeded=true}
+        catch(_: Throwable) {failed=true}
+    }
+    LaunchedEffect(session,pages) {
+        if(session!=null && pages>0) {
+            val saved=if(item.trashedAt==null && catalog!=null && authorized())catalog.annotationDao().viewState(item.id) else null
+            val bookmark=initialBookmark?.takeIf {it.mediaId==item.id}
+            requestedPage=(bookmark?.page ?: saved?.pdfPage ?: 0).coerceIn(0,pages-1)
+            zoom=(bookmark?.zoom ?: saved?.pdfZoom ?: 1f).coerceIn(1f,5f)
+            pan=Offset(bookmark?.panX ?: saved?.pdfPanX ?: 0f,bookmark?.panY ?: saved?.pdfPanY ?: 0f)
+            state.scrollToItem(requestedPage)
+            val offset=bookmark?.offset ?: saved?.pdfOffset ?: 0f
+            val size=state.layoutInfo.visibleItemsInfo.firstOrNull {it.index==requestedPage}?.size
+            if(size!=null && offset>0)state.scrollToItem(requestedPage,(size*offset).roundToInt())
+            restored=true
+        }
+    }
+    LaunchedEffect(current) {if(restored && current!=requestedPage)pan=Offset.Zero}
+    suspend fun savePosition() {
+        if(catalog!=null && item.trashedAt==null && pages>0 && authorized() && restored)
+            catalog.annotationDao().savePdfPosition(item.id,current.coerceIn(0,pages-1),pages,fraction,zoom,System.currentTimeMillis(),authorized,pan.x,pan.y)
+    }
+    LaunchedEffect(current,fraction,zoom,pan,restored) {delay(700);savePosition()}
+    fun close() {scope.launch {try {savePosition()} catch(c: CancellationException) {throw c} catch(_: Exception) {} finally {onClose()}}}
+    fun go(page: Int,offset: Float=0f,nextZoom: Float=1f,nextPan: Offset=Offset.Zero) {
+        if(!authorized() || page !in 0 until pages)return
+        requestedPage=page;zoom=nextZoom;pan=nextPan
+        scope.launch {state.scrollToItem(page);val size=state.layoutInfo.visibleItemsInfo.firstOrNull {it.index==page}?.size
+            if(size!=null && offset>0)state.scrollToItem(page,(size*offset.coerceIn(0f,1f)).roundToInt())}
+    }
+    Dialog(onDismissRequest=::close,properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false,securePolicy=SecureFlagPolicy.Inherit)) {
+        BackHandler(onBack=::close)
+        val view=LocalView.current;val window=(view.parent as? DialogWindowProvider)?.window
+        DisposableEffect(window,controls) {
+            val bars=window?.let {WindowInsetsControllerCompat(it,view)}
+            if(controls)bars?.show(WindowInsetsCompat.Type.systemBars()) else bars?.hide(WindowInsetsCompat.Type.systemBars())
+            onDispose {bars?.show(WindowInsetsCompat.Type.systemBars())}
+        }
+        Box(Modifier.fillMaxSize().background(if(night)Color.Black else Color(0xFF303030))) {
+            val pdf=session
+            when {
+                passwordNeeded->Column(Modifier.align(Alignment.Center).padding(20.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+                    Text("PDF защищён паролем",color=Color.White)
+                    OutlinedTextField(password,{password=it.take(256)},label={Text("Пароль PDF")},visualTransformation=PasswordVisualTransformation(),singleLine=true)
+                    Button(onClick={attempt++},enabled=password.isNotEmpty()) {Text("Открыть")}
+                    TextButton(onClick=::close) {Text("Назад")}
+                }
+                failed->Column(Modifier.align(Alignment.Center).padding(20.dp)) {
+                    Text("Не удалось открыть PDF. Файл сохранён.",color=MaterialTheme.colorScheme.error)
+                    TextButton(onClick={attempt++}) {Text("Повторить")};TextButton(onClick=::close) {Text("Назад")}
+                }
+                pdf==null || pages==0->Text("Открываем PDF…",Modifier.align(Alignment.Center),color=Color.White)
+                else->{
+                    val viewportHeight=with(LocalDensity.current) {LocalConfiguration.current.screenHeightDp.dp.toPx().roundToInt()}
+                    val content: @Composable LazyItemScope.(Int)->Unit={index->
+                        PdfNativePage(pdf,index,if(index==current)zoom else 1f,if(index==current)pan else Offset.Zero,night,rotation,
+                            if(horizontal)Modifier.fillParentMaxSize() else Modifier.fillParentMaxWidth(),
+                            onTap={controls=!controls},onTransform={z,p->if(index==current){zoom=z;pan=p}},
+                            matches=selectedMatch?.takeIf {it.page==index}?.boxes.orEmpty(),
+                            visibleOffset=if(index==current && !horizontal)state.firstVisibleItemScrollOffset else 0,
+                            viewportHeight=viewportHeight,vertical=!horizontal)
+                    }
+                    if(horizontal)LazyRow(state=row,modifier=Modifier.fillMaxSize(),userScrollEnabled=zoom<=1.01f) {items(pages,key={it},itemContent=content)}
+                    else LazyColumn(state=list,modifier=Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp),userScrollEnabled=zoom<=1.01f) {items(pages,key={it},itemContent=content)}
+                }
+            }
+            if(controls) Column(Modifier.matchParentSize().safeDrawingPadding()) {
+                Surface(color=MaterialTheme.colorScheme.surface.copy(alpha=.95f)) {
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                        IconButton(onClick=::close) {Icon(Icons.Default.ArrowBack,"Назад")}
+                        Text(item.title,Modifier.weight(1f),maxLines=1)
+                        IconButton(onClick={sheet="SEARCH"},enabled=pdf!=null) {Icon(Icons.Default.Search,"Поиск в PDF")}
+                        IconButton(onClick=onInfo) {Icon(Icons.Default.Info,"Карточка материала")}
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                if(pages>0) Surface(color=MaterialTheme.colorScheme.surface.copy(alpha=.96f)) {
+                    Column(Modifier.fillMaxWidth().padding(8.dp)) {
+                        TextButton(onClick={jump=(current+1).toString();sheet="JUMP"}) {Text("Страница ${current+1} из $pages")}
+                        AppSlider(value=if(pages>1)current.toFloat()/(pages-1) else 0f,onValueChange={if(pages>1)go((it*(pages-1)).roundToInt())},enabled=pages>1,modifier=Modifier.fillMaxWidth())
+                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
+                            IconButton(onClick={val page=current;horizontal=!horizontal;prefs.edit().putBoolean("horizontal",horizontal).apply();scope.launch {(if(horizontal)row else list).scrollToItem(page)}}) {Icon(Icons.Default.SwapHoriz,"Вертикально / горизонтально")}
+                            IconButton(onClick={night=!night;prefs.edit().putBoolean("night",night).apply()}) {Icon(Icons.Default.DarkMode,"Ночной / оригинальный режим")}
+                            IconButton(onClick={rotation=(rotation+90)%360;pan=Offset.Zero}) {Icon(Icons.Default.RotateRight,"Повернуть")}
+                            IconButton(onClick={sheet="OUTLINE"}) {Icon(Icons.Default.List,"Оглавление")}
+                            IconButton(onClick={sheet="THUMBS"}) {Icon(Icons.Default.GridView,"Миниатюры страниц")}
+                            IconButton(onClick={sheet="BOOKMARKS"}) {Icon(Icons.Default.Bookmarks,"Закладки")}
+                            IconButton(onClick={sheet="TEXT"}) {Icon(Icons.Default.TextFields,"Выделить и копировать текст страницы")}
+                        }
+                    }
+                }
+            }
+        }
+        if(sheet=="JUMP") AlertDialog(onDismissRequest={sheet=null},title={Text("Перейти к странице")},
+            text={OutlinedTextField(jump,{jump=it.filter(Char::isDigit).take(9)},singleLine=true)},
+            confirmButton={TextButton(enabled=jump.toIntOrNull()?.let {it in 1..pages}==true,onClick={go(jump.toInt()-1);sheet=null}) {Text("Перейти")}},
+            dismissButton={TextButton(onClick={sheet=null}) {Text("Отмена")}})
+        val pdf=session
+        if(pdf!=null && sheet in setOf("SEARCH","OUTLINE","THUMBS","TEXT","BOOKMARKS")) {
+            ModalBottomSheet(onDismissRequest={sheet=null},sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)) {
+                when(sheet) {
+                    "SEARCH"->PdfSearchPanel(pdf,pages,authorized) {match->selectedMatch=match;go(match.page);sheet=null}
+                    "OUTLINE"->PdfOutlinePanel(pdf) {page->go(page);sheet=null}
+                    "THUMBS"->LazyVerticalGrid(GridCells.Fixed(3),Modifier.fillMaxWidth().heightIn(max=520.dp)) {
+                        items(pages,key={it}) {index->Column(Modifier.padding(6.dp).clickable {go(index);sheet=null},horizontalAlignment=Alignment.CenterHorizontally) {
+                            PdfNativeThumbnail(pdf,index);Text("${index+1}")
+                        }}
+                    }
+                    "TEXT"->PdfTextPanel(pdf,current)
+                    "BOOKMARKS"->if(catalog!=null)PdfBookmarksPanel(catalog,item,pages,authorized,
+                        onAdd={bookmarkEditor=PdfBookmarkEntity(UUID.randomUUID().toString(),item.id,"Страница ${current+1}",current,fraction,zoom,panX=pan.x,panY=pan.y,createdAt=System.currentTimeMillis())},
+                        onEdit={bookmarkEditor=it},onGo={b->go(b.page,b.offset,b.zoom,Offset(b.panX,b.panY));sheet=null})
+                    else->Unit
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+        }
+        bookmarkEditor?.let {bookmark->if(catalog!=null)PdfBookmarkEditor(catalog,bookmark,pages,authorized,onClose={bookmarkEditor=null})}
+    }
+}

@@ -54,19 +54,20 @@ internal class PrivatePhotos(context: Context, private val isAuthorized: () -> B
         else -> throw IllegalArgumentException("Unsupported thumbnail kind")
     }
 
-    private fun videoThumbnail(file: File): Bitmap {
+    private fun videoThumbnail(file: File,timeMs: Long=0,maxSide: Int=320): Bitmap {
         val retriever = MediaMetadataRetriever()
         try {
             java.io.FileInputStream(file).use { input -> retriever.setDataSource(input.fd) }
             val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
             val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
-            val (w, h) = viewerRenderSize(width, height, 320)
+            val (w, h) = viewerRenderSize(width, height, maxSide)
+            val timeUs=Math.multiplyExact(timeMs,1000L)
             val frame = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                retriever.getScaledFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, w, h)
+                retriever.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST, w, h)
             } else {
                 // Older API has no bounded decode. Do not allocate an unbounded full frame.
                 require(width.toLong() * height <= 2_500_000L) { "VIDEO_THUMBNAIL_TOO_LARGE" }
-                retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST)
             }
             return requireNotNull(frame) { "VIDEO_THUMBNAIL_UNAVAILABLE" }
         } finally { retriever.release() }
@@ -196,6 +197,13 @@ internal class PrivatePhotos(context: Context, private val isAuthorized: () -> B
         for (entry in entries.sortedBy { it.lastModified() }) {
             if (total <= 64L * 1024 * 1024) break
             if (entry.delete()) total -= entry.length()
+        }
+    }
+    suspend fun frame(media: MediaEntity,timeMs: Long,maxSide: Int=320): Bitmap=withContext(Dispatchers.IO) {
+        requireAccess();require(media.kind=="VIDEO" && timeMs>=0 && maxSide in 64..1024)
+        decoding.withPermit {
+            val result=videoThumbnail(source(media),timeMs,maxSide)
+            try {requireAccess();result} catch(error: Throwable) {result.recycle();throw error}
         }
     }
     fun clearMemory() = memory.evictAll()

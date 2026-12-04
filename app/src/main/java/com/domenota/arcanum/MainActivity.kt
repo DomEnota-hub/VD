@@ -187,6 +187,7 @@ class MainActivity : FragmentActivity() {
                 }
                 SideEffect { applyPrivacy(options, foreground, route == EntryScreen.CATALOG) }
                 LaunchedEffect(route, foreground, security.busy, security.changeStage, moveOwner.resultCode) {
+                    if (!canUseImportUi()) moveOwner.job?.cancel()
                     if (canUseImportUi()) {
                         if (!moveOwner.reconciled && !moveOwner.busy && moveOwner.prepared == null) {
                             TransferCoordinator.consumer.withLock {
@@ -297,6 +298,7 @@ class MainActivity : FragmentActivity() {
                                 importNotice = importNotice,
                                 libraryAuthorized = ::canUseImportUi,
                                 onExport = { ids -> if (canUseImportUi()) exportInbox.offer(ids) },
+                                onShare = { ids -> if (canUseImportUi()) exportInbox.offer(ids,copyOnly=true) },
                                 importPanel = if (canUseImportUi()) { {
                                     ImportCompactPanel(arcanum.catalog.importDao(), arcanum.importRuntime) {
                                         queueBatch = it; queueOpen = true
@@ -354,7 +356,7 @@ class MainActivity : FragmentActivity() {
             return
         }
         moveOwner.busy = true
-        lifecycleScope.launch {
+        moveOwner.job = lifecycleScope.launch {
             try {
                 if (!canUseImportUi()) throw ImportAccessDenied()
                 val uri = Uri.parse(row.sourceUri)
@@ -386,7 +388,7 @@ class MainActivity : FragmentActivity() {
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) {
                 moveOwner.message = "Не удалось доказать неизменность и права на исходник. Удаление не подтверждено; проверьте журнал и наличие исходника. Для SAF выберите тот же файл с правом записи. Оригинальные байты MediaStore могут требовать отдельного доступа к метаданным."
-            } finally { moveOwner.busy = false }
+            } finally { moveOwner.busy = false; moveOwner.job = null }
         }
     }
 

@@ -41,6 +41,7 @@ fun ArcanumRoot(
     onLock: (() -> Unit)? = null,
     onImportFiles: (() -> Unit)? = null,
     onExport: ((List<String>) -> Unit)? = null,
+    onShare: ((List<String>) -> Unit)? = null,
     importNotice: Int? = null,
     importPanel: (@Composable () -> Unit)? = null,
     libraryAuthorized: (() -> Boolean)? = null
@@ -156,7 +157,7 @@ fun ArcanumRoot(
                                 style = MaterialTheme.typography.bodySmall)
                             val gate = libraryAuthorized
                             if (gate != null && gate()) {
-                                LibraryBrowser(catalog, LibraryScope.ALL, gate, Modifier.weight(1f), onExport = onExport)
+                                LibraryBrowser(catalog, LibraryScope.ALL, gate, Modifier.weight(1f), onExport = onExport,onShare=onShare)
                             } else if (count == 0) EmptyState(stringResource(R.string.empty_library))
                         }
                     }
@@ -168,7 +169,7 @@ fun ArcanumRoot(
                                 Destination.CONTINUE -> LibraryScope.CONTINUE
                                 else -> LibraryScope.TRASH
                             }
-                            LibraryBrowser(catalog, section, gate, Modifier.weight(1f), onExport = onExport)
+                            LibraryBrowser(catalog, section, gate, Modifier.weight(1f), onExport = onExport,onShare=onShare)
                         } else EmptyState(stringResource(R.string.empty_section))
                     }
                     Destination.CATEGORIES, Destination.TAGS, Destination.COLLECTIONS, Destination.PEOPLE -> {
@@ -176,7 +177,7 @@ fun ArcanumRoot(
                         if(gate!=null && gate()) CatalogDirectoryScreen(catalog,when(destination) {
                             Destination.CATEGORIES -> "CATEGORY";Destination.TAGS -> "TAG"
                             Destination.PEOPLE -> "PERSON";else -> "COLLECTION"
-                        },gate,Modifier.weight(1f),onExport)
+                        },gate,Modifier.weight(1f),onExport,onShare)
                     }
                     Destination.SETTINGS -> if (securitySettings != null) securitySettings()
                         else EmptyState(stringResource(R.string.empty_section))

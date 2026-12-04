@@ -7,6 +7,10 @@ enum class LibraryScope { ALL, FAVORITES, CONTINUE, TRASH }
 enum class LibraryKind { ALL, IMAGE, VIDEO, PDF }
 enum class LibrarySort { NEWEST, OLDEST, TITLE, SIZE, CREATED, DURATION, LAST_VIEWED, MODIFIED, SEASON, EPISODE }
 enum class MatchMode { ALL, ANY }
+data class LibraryCursor(val id: String,val value: Any?)
+data class CatalogStatement(val sql: String,val args: List<Any>) {
+    fun query(): SupportSQLiteQuery=SimpleSQLiteQuery(sql,args.toTypedArray())
+}
 
 /** Bound catalog queries. FTS indexes metadata only; punctuation-only queries
  * retain literal matching. No raw SQL, file scan, search history or network. */
@@ -38,7 +42,23 @@ data class LibraryQuery(
     val withoutTags: Boolean = false,
     val ascending: Boolean? = null
 ) {
-    fun build(count: Boolean = false): SupportSQLiteQuery {
+    fun statementForRead(): CatalogStatement=statement()
+    fun build(count: Boolean=false): SupportSQLiteQuery=statement(count).query()
+    fun page(limit: Int,offset: Int): SupportSQLiteQuery {
+        require(limit in 1..500 && offset>=0)
+        val plan=statement();return SimpleSQLiteQuery(plan.sql+" LIMIT ? OFFSET ?",(plan.args+limit+offset).toTypedArray())
+    }
+    fun neighbor(cursor: LibraryCursor,delta: Int): SupportSQLiteQuery {
+        require(delta==1 || delta== -1)
+        val plan=statement(cursor=cursor,relative=delta)
+        return SimpleSQLiteQuery(plan.sql+" LIMIT 1",plan.args.toTypedArray())
+    }
+    fun preceding(cursor: LibraryCursor): SupportSQLiteQuery=statement(count=true,cursor=cursor,relative= -1).query()
+    fun contains(id: String): SupportSQLiteQuery {
+        val plan=statement(count=true)
+        return SimpleSQLiteQuery(plan.sql+" AND m.id=?",(plan.args+id).toTypedArray())
+    }
+    private fun statement(count: Boolean=false,cursor: LibraryCursor?=null,relative: Int=1): CatalogStatement {
         require(includeTags.size<=200 && excludeTags.size<=200 && includePeople.size<=200 && excludePeople.size<=200)
         require(includeTags.intersect(excludeTags).isEmpty() && includePeople.intersect(excludePeople).isEmpty())
         for((min,max) in listOf(addedAfter to addedBefore,sizeMin to sizeMax,durationMin to durationMax)) {
@@ -53,12 +73,25 @@ data class LibraryQuery(
         if(kind!=LibraryKind.ALL) {clauses+="m.kind=?";args+=kind.name}
         categoryId?.let {clauses+="m.categoryId=?";args+=it}
         collectionId?.let {clauses+="EXISTS(SELECT 1 FROM media_collections mc WHERE mc.mediaId=m.id AND mc.collectionId=?)";args+=it}
-        personId?.let {clauses+="EXISTS(SELECT 1 FROM media_people mp WHERE mp.mediaId=m.id AND mp.personId=?)";args+=it}
-        tagId?.let {clauses+="EXISTS(SELECT 1 FROM media_tags mt WHERE mt.mediaId=m.id AND mt.tagId=?)";args+=it}
+        personId?.let {id->
+            clauses+="(EXISTS(SELECT 1 FROM media_people l WHERE l.mediaId=m.id AND l.personId=:context_person) OR EXISTS(SELECT 1 FROM marker_people l JOIN video_markers v ON v.id=l.markerId WHERE v.mediaId=m.id AND l.personId=:context_person))";args+=id
+        }
+        tagId?.let {id->
+            clauses+="(EXISTS(SELECT 1 FROM media_tags l WHERE l.mediaId=m.id AND l.tagId=:context_tag) OR EXISTS(SELECT 1 FROM marker_tags l JOIN video_markers v ON v.id=l.markerId WHERE v.mediaId=m.id AND l.tagId=:context_tag) OR EXISTS(SELECT 1 FROM bookmark_tags l JOIN pdf_bookmarks b ON b.id=l.bookmarkId WHERE b.mediaId=m.id AND l.tagId=:context_tag))";args+=id
+        }
         fun group(table: String,column: String,include: Set<String>,exclude: Set<String>,match: MatchMode) {
-            val each=include.sorted().map { id -> args+=id; "EXISTS(SELECT 1 FROM $table l WHERE l.mediaId=m.id AND l.$column=?)" }
-            if(each.isNotEmpty()) clauses+=each.joinToString(if(match==MatchMode.ALL) " AND " else " OR ","(",")")
-            exclude.sorted().forEach { id -> clauses+="NOT EXISTS(SELECT 1 FROM $table l WHERE l.mediaId=m.id AND l.$column=?)";args+=id }
+            fun link(id: String,index: Int,excluded: Boolean): String {
+                val token=":filter_"+column+"_"+(if(excluded)"not_" else "in_")+index
+                args+=id
+                val direct="EXISTS(SELECT 1 FROM $table l WHERE l.mediaId=m.id AND l.$column=$token)"
+                val markerTable=if(column=="tagId")"marker_tags" else "marker_people"
+                val markers="EXISTS(SELECT 1 FROM $markerTable l JOIN video_markers v ON v.id=l.markerId WHERE v.mediaId=m.id AND l.$column=$token)"
+                val bookmark=if(column=="tagId")" OR EXISTS(SELECT 1 FROM bookmark_tags l JOIN pdf_bookmarks b ON b.id=l.bookmarkId WHERE b.mediaId=m.id AND l.tagId=$token)" else ""
+                return "($direct OR $markers$bookmark)"
+            }
+            val each=include.sorted().mapIndexed {i,id->link(id,i,false)}
+            if(each.isNotEmpty())clauses+=each.joinToString(if(match==MatchMode.ALL)" AND " else " OR ","(",")")
+            exclude.sorted().forEachIndexed {i,id->clauses+="NOT "+link(id,i,true)}
         }
         group("media_tags","tagId",includeTags,excludeTags,tagMatch)
         group("media_people","personId",includePeople,excludePeople,peopleMatch)
@@ -84,7 +117,7 @@ data class LibraryQuery(
             val legacy=fallback.joinToString(" OR ","(",")")
             if(words.isNotEmpty()) {
                 clauses+="(m.rowid IN (SELECT rowid FROM media_search WHERE media_search MATCH ?) OR (NOT EXISTS(SELECT 1 FROM media_search s WHERE s.rowid=m.rowid) AND $legacy))"
-                args+=words.joinToString(" AND ") {"\"$it\"*"};args.addAll(fallbackArgs)
+                val quote=34.toChar().toString();args+=words.joinToString(" AND ") {quote+it+quote+"*"};args.addAll(fallbackArgs)
             } else {clauses+=legacy;args.addAll(fallbackArgs)}
         }
         val asc=ascending ?: (sort in setOf(LibrarySort.OLDEST,LibrarySort.TITLE,LibrarySort.SEASON,LibrarySort.EPISODE))
@@ -93,18 +126,36 @@ data class LibraryQuery(
             LibrarySort.NEWEST,LibrarySort.OLDEST -> if(scope==LibraryScope.TRASH) "m.trashedAt" else "m.addedAt"
             LibrarySort.TITLE -> "m.title COLLATE NOCASE";LibrarySort.SIZE -> "m.sizeBytes"
             LibrarySort.CREATED -> "m.createdAt";LibrarySort.DURATION -> "m.durationMs"
-            LibrarySort.LAST_VIEWED -> "vs.lastViewedAt";LibrarySort.MODIFIED -> "vs.modifiedAt"
+            LibrarySort.LAST_VIEWED -> "NULLIF(vs.lastViewedAt,0)";LibrarySort.MODIFIED -> "NULLIF(vs.modifiedAt,0)"
             LibrarySort.SEASON -> "(SELECT season FROM media_collections s WHERE s.mediaId=m.id AND s.collectionId=?)"
             LibrarySort.EPISODE -> "(SELECT episode FROM media_collections s WHERE s.mediaId=m.id AND s.collectionId=?)"
         }
+        val serial=sort in setOf(LibrarySort.SEASON,LibrarySort.EPISODE)
+        fun key(): String {if(serial)args+=collectionId.orEmpty();return column}
+        if(cursor!=null) {
+            val comparison=if(asc==(relative>0)) ">" else "<"
+            fun nullKey()=key()+" IS NULL"
+            fun notNullKey()=key()+" IS NOT NULL"
+            fun tie(): String {val k=key();args+=requireNotNull(cursor.value);args+=cursor.id;return "($k = ? AND m.id $comparison ?)"}
+            fun compare(): String {val k=key();args+=requireNotNull(cursor.value);return "$k $comparison ?"}
+            val condition=if(cursor.value==null) {
+                if(relative>0) {val k=nullKey();args+=cursor.id;"($k AND m.id $comparison ?)"}
+                else {val a=notNullKey();val b=nullKey();args+=cursor.id;"($a OR ($b AND m.id $comparison ?))"}
+            } else if(relative>0) {val n=nullKey();val c=compare();val t=tie();"($n OR $c OR $t)"}
+            else {val n=notNullKey();val c=compare();val t=tie();"($n AND ($c OR $t))"}
+            clauses+=condition
+        }
+        val effectiveDirection=if(cursor!=null && relative<0) (if(asc) "DESC" else "ASC") else direction
         val order=if(count) "" else {
-            if(sort in setOf(LibrarySort.SEASON,LibrarySort.EPISODE)) args+=collectionId.orEmpty()
             val nullColumn=when(sort) {
                 LibrarySort.CREATED -> "m.createdAt";LibrarySort.DURATION -> "m.durationMs"
-                LibrarySort.LAST_VIEWED -> "vs.lastViewedAt";LibrarySort.MODIFIED -> "vs.modifiedAt";else -> null
+                LibrarySort.LAST_VIEWED -> "NULLIF(vs.lastViewedAt,0)";LibrarySort.MODIFIED -> "NULLIF(vs.modifiedAt,0)"
+                LibrarySort.SEASON,LibrarySort.EPISODE -> {args+=collectionId.orEmpty();column};else -> null
             }
-            " ORDER BY " + (nullColumn?.let {"($it IS NULL) ASC, "} ?: "") + "$column $direction,m.id $direction"
+            if(serial)args+=collectionId.orEmpty()
+            val nullDirection=if(cursor!=null && relative<0) "DESC" else "ASC"
+            " ORDER BY " + (nullColumn?.let {"($it IS NULL) $nullDirection, "} ?: "") + "$column $effectiveDirection,m.id $effectiveDirection"
         }
-        return SimpleSQLiteQuery("SELECT ${if(count) "COUNT(*)" else "m.*"} FROM media m LEFT JOIN view_states vs ON vs.mediaId=m.id WHERE "+clauses.joinToString(" AND ")+order,args.toTypedArray())
+        return CatalogStatement("SELECT ${if(count) "COUNT(*)" else "m.*"} FROM media m LEFT JOIN view_states vs ON vs.mediaId=m.id WHERE "+clauses.joinToString(" AND ")+order,args.toList())
     }
 }

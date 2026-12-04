@@ -38,7 +38,8 @@ data class PersonAliasEntity(val personId: String, val normalizedName: String, v
 @Entity(tableName = "video_markers", foreignKeys = [ForeignKey(entity = MediaEntity::class,
     parentColumns = ["id"], childColumns = ["mediaId"], onDelete = ForeignKey.CASCADE)], indices = [Index("mediaId")])
 data class VideoMarkerEntity(@PrimaryKey val id: String, val mediaId: String, val name: String,
-    val startMs: Long, val endMs: Long? = null, val description: String = "", val favorite: Boolean = false)
+    val startMs: Long, val endMs: Long? = null, val description: String = "", val favorite: Boolean = false,
+    val searchText: String = "", val createdAt: Long = 0)
 
 @Entity(tableName = "marker_tags", primaryKeys = ["markerId", "tagId"], foreignKeys = [
     ForeignKey(entity = VideoMarkerEntity::class, parentColumns = ["id"], childColumns = ["markerId"], onDelete = ForeignKey.CASCADE),
@@ -55,7 +56,8 @@ data class MarkerPersonEntity(val markerId: String, val personId: String)
 @Entity(tableName = "pdf_bookmarks", foreignKeys = [ForeignKey(entity = MediaEntity::class,
     parentColumns = ["id"], childColumns = ["mediaId"], onDelete = ForeignKey.CASCADE)], indices = [Index("mediaId")])
 data class PdfBookmarkEntity(@PrimaryKey val id: String, val mediaId: String, val name: String, val page: Int,
-    val offset: Float = 0f, val zoom: Float = 1f, val description: String = "", val favorite: Boolean = false)
+    val offset: Float = 0f, val zoom: Float = 1f, val description: String = "", val favorite: Boolean = false,
+    val panX: Float = 0f, val panY: Float = 0f, val searchText: String = "", val createdAt: Long = 0)
 
 @Entity(tableName = "bookmark_tags", primaryKeys = ["bookmarkId", "tagId"], foreignKeys = [
     ForeignKey(entity = PdfBookmarkEntity::class, parentColumns = ["id"], childColumns = ["bookmarkId"], onDelete = ForeignKey.CASCADE),
@@ -67,7 +69,8 @@ data class BookmarkTagEntity(val bookmarkId: String, val tagId: String)
     parentColumns = ["id"], childColumns = ["mediaId"], onDelete = ForeignKey.CASCADE)])
 data class ViewStateEntity(@PrimaryKey val mediaId: String, val watched: Boolean = false,
     val viewedMillis: Long = 0, val lastViewedAt: Long = 0, val modifiedAt: Long = 0,
-    val pdfPage: Int = 0, val pdfOffset: Float = 0f, val pdfZoom: Float = 1f)
+    val pdfPage: Int = 0, val pdfOffset: Float = 0f, val pdfZoom: Float = 1f,
+    val pdfPanX: Float = 0f, val pdfPanY: Float = 0f)
 
 /** Catalog metadata only. Never indexes original PDF/media bytes. */
 @Fts4(tokenizer = FtsOptions.TOKENIZER_UNICODE61, notIndexed = ["mediaId"])
@@ -86,3 +89,8 @@ data class ExportItemEntity(@PrimaryKey val id: String, val batchId: String, val
     val ordinal: Int, val name: String, val state: String = "QUEUED", val destinationUri: String? = null,
     val verifiedSize: Long? = null, val verifiedSha256: String? = null, val copiedBytes: Long = 0,
     val errorCode: String? = null)
+
+@Entity(tableName = "viewed_intervals", primaryKeys = ["mediaId","startMs"], foreignKeys = [
+    ForeignKey(entity = MediaEntity::class, parentColumns = ["id"], childColumns = ["mediaId"], onDelete = ForeignKey.CASCADE)
+], indices = [Index(value = ["mediaId","endMs"])])
+data class ViewedIntervalEntity(val mediaId: String,val startMs: Long,val endMs: Long)

@@ -12,7 +12,7 @@ import java.nio.file.StandardOpenOption
     ImportBatchEntity::class, ImportItemEntity::class, SourceRemovalAttemptEntity::class, CollectionEntity::class, MediaCollectionEntity::class,
     PersonEntity::class, MediaPersonEntity::class, TagAliasEntity::class, PersonAliasEntity::class,
     VideoMarkerEntity::class, MarkerTagEntity::class, MarkerPersonEntity::class, PdfBookmarkEntity::class,
-    BookmarkTagEntity::class, ViewStateEntity::class, MediaSearchEntity::class, ExportBatchEntity::class, ExportItemEntity::class],
+    BookmarkTagEntity::class, ViewStateEntity::class, MediaSearchEntity::class, ViewedIntervalEntity::class, ExportBatchEntity::class, ExportItemEntity::class],
     version = 4, exportSchema = true)
 abstract class CatalogDatabase : RoomDatabase() {
     abstract fun mediaDao(): MediaDao

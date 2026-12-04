@@ -26,6 +26,8 @@ interface MediaDao {
     @RawQuery
     suspend fun libraryCount(query: SupportSQLiteQuery): Int
 
+    @RawQuery suspend fun libraryRows(query: SupportSQLiteQuery): List<MediaEntity>
+
     /** Local viewer resume only; never modify a trashed item or its original bytes. */
     @Query("""UPDATE media SET positionMs = :position, durationMs = :duration
         WHERE id = :id AND kind = 'VIDEO' AND trashedAt IS NULL

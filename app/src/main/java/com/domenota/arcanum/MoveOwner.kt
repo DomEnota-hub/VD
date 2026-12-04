@@ -13,6 +13,7 @@ internal class MoveOwner: ViewModel() {
     var prepared: PreparedMove? by mutableStateOf(null)
     var resultCode: Int? by mutableStateOf(null)
     var writeResult: Intent? by mutableStateOf(null)
+    var job: kotlinx.coroutines.Job? = null
     var busy by mutableStateOf(false)
     var reconciled by mutableStateOf(false)
     var message: String? by mutableStateOf(null)

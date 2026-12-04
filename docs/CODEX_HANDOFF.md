@@ -1,3 +1,13 @@
+# PDF, контекст просмотра и видеометки — промежуточный пакет 04.12.2026
+
+После 5cdff947 подготовлены: отдельный локальный PDFium-модуль (pinned 1.0.32, Kotlin metadata2.0, arm64 LOAD16KiB проверены по AAR), PDF password/search/TOC/страницы/закладки/ночной фильтр/ограниченный bitmap cache; полная SQL-навигация по контексту вне Paging window; счётчик/переход и миниатюры фото; видеометки/фрагменты/связи и интервальный учёт просмотренного без учёта seeks. Добавления Room4 ещё требуют compiler export/schema migration validation. Движок, нативные .so, Compose/Room API НЕ проверены Android-компиляцией или на устройстве. Текст выделяется в отдельной панели; on-page glyph selection, полная приёмка и лицензии движка остаются открыты. Photo region detail/animation, полный annotation hub, массовые операции, портреты, merge preview, серия/автопереход и оболочка ещё не завершены. Не считать пакет готовой сборкой.
+
+Старый storage sync-блокер разрешён безопасным additive diff: добавлен только read-only fileByStorageName из существующего ac1080e4, без изменения remove(uri). Файл должен совпадать с базовым remote. Удаление файлов в среде не выполнялось. ACCESS_MEDIA_LOCATION остаётся отсутствующим: auto-review требует отдельного согласия; MediaStore RAW fail-closed, SAF маршрут независим. MOVE разрешён лишь будущей приватной preview.4/code5; сейчас версия ещё preview.3/code4, purge и private-source removal экспорта выключены.
+
+UI-001 preflight PASS после последних изменений. Android compile/tests/Lint/сборка не запускались по единому проходу владельца; Full89 завершён failure на старом ac1080e4, не дублировался. Следующий шаг: связать глобальную выдачу меток/закладок с просмотрщиками, закончить доступный пакет, затем один локальный цикл с фактическими миграциями и целевыми исправлениями. Аппаратная/визуальная приёмка отдельно.
+
+---
+
 # Продолжение пакета: MOVE owner, справочники и фильтры — 04.12.2026
 
 Послеc87c455 добавлены foreground MoveOwner/точное SAF READ+WRITE и MediaStore write-request. Системный callback хранится непрочитанным до PIN/foreground; после write-consent вновь проверяются исходные байты/размер/ревизия и private destination, актуальные Room/READY/не-корзина. До provider side effect журнал EXECUTING; UNKNOWN/EXECUTING никогда автоматически не повторяются. Для MediaStore используется условие generation/size/MIME при delete, не автоматическое удаление самим delete-request до повторной проверки. Legacy подготовленный контракт сохранён для прежних тестов, live owner использует новый write-route. Gate разрешён только следующей приватной preview.4/versionCode5 по прямому разрешению владельца, сейчас source ещёpreview.3/code4; операции в среде не исполнялись. Purge и MOVE наружу выключены.

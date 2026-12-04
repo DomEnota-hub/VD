@@ -45,6 +45,8 @@ import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.domenota.arcanum.database.MediaEntity
+import com.domenota.arcanum.database.CatalogDatabase
+import com.domenota.arcanum.database.VideoMarkerEntity
 import com.domenota.arcanum.designsystem.AppSlider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -64,7 +66,9 @@ internal fun PrivateVideoViewer(item: MediaEntity, isAuthorized: () -> Boolean,
                                 onPosition: (Long, Long) -> Unit,
                                 onFavorite: (() -> Unit)? = null, onTrash: (() -> Unit)? = null,
                                 onMetadata: ((ViewerMetadataField) -> Unit)? = null, onPrevious: (() -> Unit)? = null,
-                                onNext: (() -> Unit)? = null) {
+                                onNext: (() -> Unit)? = null,onShare: (() -> Unit)? = null,
+                                catalog: CatalogDatabase? = null,initialMarker: VideoMarkerEntity? = null,
+                                playOnOpen: Boolean = false,onAutoNext: (() -> Unit)? = null) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val save by rememberUpdatedState(onPosition)
@@ -112,14 +116,17 @@ internal fun PrivateVideoViewer(item: MediaEntity, isAuthorized: () -> Boolean,
                             // Progressive and file-only: no HLS/DASH/HTTP fallback from untrusted bytes.
                             p.setMediaSource(ProgressiveMediaSource.Factory(FileDataSource.Factory())
                                 .createMediaSource(MediaItem.fromUri(Uri.fromFile(local))))
-                            if (item.positionMs > 0L && item.trashedAt == null) p.seekTo(item.positionMs)
-                            p.playWhenReady = false
+                            if (item.positionMs > 0L && item.trashedAt == null && initialMarker==null && !playOnOpen) p.seekTo(item.positionMs)
+                            p.playWhenReady = playOnOpen && isAuthorized()
                             listener = object : Player.Listener {
                                 override fun onPlayerError(error: PlaybackException) { failureCode = "MEDIA3_" + error.errorCode }
                             }
                             p.addListener(requireNotNull(listener))
                             observer = LifecycleEventObserver { _, event ->
-                                if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) p.pause()
+                                if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                                    if(p.duration>0L)save(videoResumePosition(p.currentPosition,p.duration),p.duration)
+                                    p.pause()
+                                }
                             }
                             owner.lifecycle.addObserver(requireNotNull(observer))
                             p.prepare()
@@ -136,7 +143,7 @@ internal fun PrivateVideoViewer(item: MediaEntity, isAuthorized: () -> Boolean,
                         onDispose {
                             observer?.let { owner.lifecycle.removeObserver(it) }
                             created?.let { p ->
-                                if (isAuthorized() && p.duration > 0L)
+                                if (p.duration > 0L)
                                     save(videoResumePosition(p.currentPosition, p.duration), p.duration)
                                 listener?.let { p.removeListener(it) }
                                 p.release()
@@ -154,7 +161,7 @@ internal fun PrivateVideoViewer(item: MediaEntity, isAuthorized: () -> Boolean,
                             }
                         }
                         MLVideoControls(item, p, onClose, onInfo, onFavorite, onTrash, onMetadata,
-                            onPrevious, onNext, isAuthorized)
+                            onPrevious, onNext, isAuthorized,onShare,catalog,initialMarker,playOnOpen,onAutoNext)
                     }
                 }
             }
@@ -172,8 +179,12 @@ private fun MLVideoControls(item: MediaEntity, player: ExoPlayer,
                             onClose: () -> Unit, onInfo: () -> Unit,
                             onFavorite: (() -> Unit)?, onTrash: (() -> Unit)?,
                             onMetadata: ((ViewerMetadataField) -> Unit)?, onPrevious: (() -> Unit)?,
-                            onNext: (() -> Unit)?, authorized: () -> Boolean) {
+                            onNext: (() -> Unit)?, authorized: () -> Boolean,onShare: (() -> Unit)?,
+                            catalog: CatalogDatabase?,initialMarker: VideoMarkerEntity?,playOnOpen: Boolean,onAutoNext: (() -> Unit)?) {
     var chrome by remember(item.id) { mutableStateOf(true) }
+    val annotations=if(catalog!=null)rememberVideoAnnotations(catalog,item,player,authorized,initialMarker) else null
+    var resumePrompt by remember(item.id) {mutableStateOf(item.positionMs>0 && initialMarker==null && !playOnOpen && item.trashedAt==null)}
+    LaunchedEffect(annotations?.blocking) {if(annotations?.blocking==true)chrome=true}
     var locked by remember(item.id) { mutableStateOf(false) }
     var fullscreen by remember(item.id) { mutableStateOf(false) }
     var playing by remember(item.id) { mutableStateOf(player.isPlaying) }
@@ -208,8 +219,8 @@ private fun MLVideoControls(item: MediaEntity, player: ExoPlayer,
             delay(200)
         }
     }
-    LaunchedEffect(playing, chrome, touch, settings, scrub, locked, menuOpen) {
-        if (playing && chrome && settings == null && scrub == null && !locked && !menuOpen) {
+    LaunchedEffect(playing, chrome, touch, settings, scrub, locked, menuOpen,annotations?.blocking,resumePrompt) {
+        if (playing && chrome && settings == null && scrub == null && !locked && !menuOpen && annotations?.blocking!=true && !resumePrompt) {
             delay(3000)
             chrome = false
         }
@@ -281,6 +292,7 @@ private fun MLVideoControls(item: MediaEntity, player: ExoPlayer,
             }
                 }
             Column(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = .65f))) {
+                if(annotations!=null && catalog!=null)VideoMarkerToolbar(annotations,catalog,item,player,authorized)
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(formatViewerTime(scrub?.let { (it * duration).toLong() } ?: position),
                         color = Color.White, style = MaterialTheme.typography.labelMedium)
@@ -294,8 +306,8 @@ private fun MLVideoControls(item: MediaEntity, player: ExoPlayer,
                     Text(formatViewerTime(duration), color = Color.White, style = MaterialTheme.typography.labelMedium)
                 }
                 if (!fullscreen) ViewerFooter(item, onInfo, onFavorite, onTrash, onMetadata,
-                    onMenuVisibility = { menuOpen = it; touch++ }) { close ->
-                    ViewerMenuItem(if (repeat) "Отключить повтор" else "Зациклить видео", Icons.Rounded.Repeat) {
+                    onMenuVisibility = { menuOpen = it; touch++ },onShare=onShare) { close ->
+                    ViewerMenuItem(if (repeat) "Отключить повтор" else "Зациклить видео", Icons.Rounded.Repeat,enabled=annotations?.fragment==null) {
                         close()
                         if (authorized()) {
                             repeat = !repeat
@@ -315,6 +327,11 @@ private fun MLVideoControls(item: MediaEntity, player: ExoPlayer,
             Icon(Icons.Rounded.Lock, "Разблокировать управление", tint = Color.White)
         }
     }
+    if(annotations!=null && catalog!=null)VideoAnnotationDialogs(annotations,catalog,item,player,authorized)
+    if(resumePrompt)AlertDialog(onDismissRequest={resumePrompt=false},title={Text("Продолжить просмотр?")},
+        text={Text("Сохранённая позиция: ${formatViewerTime(item.positionMs)}")},
+        confirmButton={TextButton(onClick={if(authorized()){player.seekTo(item.positionMs);player.play()};resumePrompt=false}) {Text("Продолжить")}},
+        dismissButton={TextButton(onClick={if(authorized()){player.seekTo(0);player.play()};resumePrompt=false}) {Text("Сначала")}})
     settings?.let { option ->
         MaterialTheme(colorScheme = darkColorScheme(primary = Color.White, surface = Color(0xFF2C2C2C), onSurface = Color.White)) {
             var time by remember(option) { mutableStateOf(formatViewerTime(position)) }

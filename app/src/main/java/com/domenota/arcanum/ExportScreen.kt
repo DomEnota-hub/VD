@@ -22,7 +22,7 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
     onChooseFolder: () -> Unit,onClose: () -> Unit) {
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
-    var mode by rememberSaveable(draft.id) { mutableStateOf("MOVE") }
+    var mode by rememberSaveable(draft.id) { mutableStateOf(if(draft.copyOnly) "COPY" else "MOVE") }
     var naming by rememberSaveable(draft.id) { mutableStateOf("ORIGINAL") }
     var layout by rememberSaveable(draft.id) { mutableStateOf("FLAT") }
     var added by rememberSaveable(draft.id) { mutableStateOf(false) }
@@ -52,7 +52,8 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
         failure?.let { Text(it,color=MaterialTheme.colorScheme.error);TextButton(onClick={failure=null}) {Text("Закрыть сообщение")} }
         if(draft.mediaIds.isNotEmpty() && !added) {
             Text("Выбрано: ${draft.mediaIds.size}")
-            Row { FilterChip(mode=="MOVE",{mode="MOVE"},{Text("Переместить")});Spacer(Modifier.width(8.dp));FilterChip(mode=="COPY",{mode="COPY"},{Text("Копировать")}) }
+            if(draft.copyOnly) Text("Для передачи создаётся проверенная копия в выбранной папке. Исходник не удаляется.")
+            if(!draft.copyOnly) Row { FilterChip(mode=="MOVE",{mode="MOVE"},{Text("Переместить")});Spacer(Modifier.width(8.dp));FilterChip(mode=="COPY",{mode="COPY"},{Text("Копировать")}) }
             if(mode=="MOVE") Text("Перенос наружу пока сохраняет внутренний оригинал. Удаление и утрата каталожных связей не включены до отдельной проверки.",style=MaterialTheme.typography.bodySmall)
             Row { FilterChip(naming=="ORIGINAL",{naming="ORIGINAL"},{Text("Исходное имя")});Spacer(Modifier.width(8.dp));FilterChip(naming=="CATALOG",{naming="CATALOG"},{Text("Название каталога")}) }
             Row { listOf("FLAT" to "В одну папку","KIND" to "По типу","CATEGORY" to "По категории").forEach { (id,label) ->
@@ -72,7 +73,7 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
                     val base=if(naming=="ORIGINAL") media.originalName else media.title.ifBlank { media.originalName }
                     exportFileName(if(suffix!=null && !base.endsWith(".$suffix",ignoreCase=true)) "$base.$suffix" else base)
                 }
-                dao.enqueue(draft.id,tree.toString(),mode,naming,layout,draft.mediaIds,names,System.currentTimeMillis(),authorized)
+                dao.enqueue(draft.id,tree.toString(),if(draft.copyOnly) "COPY" else mode,naming,layout,draft.mediaIds,names,System.currentTimeMillis(),authorized)
                 selected=draft.id;added=true
             } }) { Text("Добавить в очередь") }
         }

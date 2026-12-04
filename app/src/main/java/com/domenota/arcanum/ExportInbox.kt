@@ -9,13 +9,13 @@ import androidx.lifecycle.ViewModel
 import java.util.UUID
 
 /** Memory-only opaque picker result. No provider or Room access before entry gate. */
-internal data class ExportDraft(val id: String,val mediaIds: List<String>,val folder: Uri?=null,val flags: Int=0)
+internal data class ExportDraft(val id: String,val mediaIds: List<String>,val folder: Uri?=null,val flags: Int=0,val copyOnly: Boolean=false)
 internal class ExportInbox: ViewModel() {
     var draft by mutableStateOf<ExportDraft?>(null)
         private set
-    fun offer(ids: List<String>): Boolean {
+    fun offer(ids: List<String>,copyOnly: Boolean=false): Boolean {
         if(draft!=null || ids.size>500) return false
-        draft=ExportDraft(UUID.randomUUID().toString(),ids.distinct());return true
+        draft=ExportDraft(UUID.randomUUID().toString(),ids.distinct(),copyOnly=copyOnly);return true
     }
     fun receive(intent: Intent?) {
         val current=draft ?: return

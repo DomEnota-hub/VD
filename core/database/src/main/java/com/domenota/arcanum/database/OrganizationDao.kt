@@ -87,6 +87,19 @@ abstract class OrganizationDao {
         knownTagIds?.minus(resolvedTags)?.forEach { removeTag(id,it) }
         gate()
     }
+    @Transaction
+    open suspend fun resolveTags(names: List<String>,authorized: () -> Boolean): Set<String> {
+        require(names.size<=100)
+        val result=mutableSetOf<String>()
+        for(raw in names) {
+            requireCatalogAccess(authorized);val name=catalogName(raw);require(name.length in 1..120)
+            val exact=exactTags(name);val matches=if(exact.isNotEmpty())exact else matchingTags(catalogKey(name))
+            check(matches.size<=1) { "TAG_NAME_AMBIGUOUS" }
+            val id=matches.singleOrNull() ?: UUID.randomUUID().toString().also {insertTag(TagEntity(it,name,catalogKey(name)))}
+            result+=id
+        }
+        requireCatalogAccess(authorized);return result
+    }
     @Query("SELECT originalName FROM media WHERE id=:id AND trashedAt IS NULL")
     protected abstract suspend fun originalName(id: String): String?
     @Query("DELETE FROM media_tags WHERE mediaId=:media AND tagId=:tag")

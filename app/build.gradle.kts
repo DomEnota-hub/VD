@@ -31,6 +31,7 @@ dependencies {
     implementation(project(":core:designsystem"))
     implementation(project(":core:security"))
     implementation(project(":core:storage"))
+    implementation(project(":core:pdf"))
     implementation("androidx.biometric:biometric:1.1.0")
     implementation("androidx.exifinterface:exifinterface:1.4.2")
     implementation("androidx.fragment:fragment-ktx:1.8.5")

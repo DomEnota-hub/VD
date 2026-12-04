@@ -41,7 +41,8 @@ abstract class CatalogRelationsDao {
         ORDER BY c.sortOrder,c.name COLLATE NOCASE,c.id LIMIT :limit OFFSET :offset""")
     abstract fun collections(term: String, limit: Int = 200, offset: Int = 0): Flow<List<DirectoryRow>>
     @Query("""SELECT p.id,p.name,COUNT(DISTINCT m.id) AS count,'' AS kind,p.description FROM people p
-        LEFT JOIN media_people l ON l.personId=p.id LEFT JOIN media m ON m.id=l.mediaId AND m.trashedAt IS NULL
+        LEFT JOIN (SELECT personId,mediaId FROM media_people UNION SELECT l.personId,v.mediaId FROM marker_people l JOIN video_markers v ON v.id=l.markerId) l ON l.personId=p.id
+        LEFT JOIN media m ON m.id=l.mediaId AND m.trashedAt IS NULL
         WHERE :term='' OR instr(p.normalizedName,:term)>0 OR EXISTS(SELECT 1 FROM person_aliases a WHERE a.personId=p.id AND instr(a.normalizedName,:term)>0)
         GROUP BY p.id ORDER BY p.normalizedName,p.id LIMIT :limit OFFSET :offset""")
     abstract fun people(term: String, limit: Int = 200, offset: Int = 0): Flow<List<DirectoryRow>>
@@ -77,8 +78,8 @@ abstract class CatalogRelationsDao {
         WHERE :term='' OR instr(c.normalizedName,:term)>0 GROUP BY c.id
         ORDER BY c.sortOrder,c.normalizedName,c.id LIMIT :limit OFFSET :offset""")
     abstract fun categoryDirectory(term: String,limit: Int=200,offset: Int=0): Flow<List<DirectoryRow>>
-    @Query("""SELECT t.id,t.name,COUNT(m.id) AS count,'' AS kind,'' AS description FROM tags t
-        LEFT JOIN media_tags l ON l.tagId=t.id LEFT JOIN media m ON m.id=l.mediaId AND m.trashedAt IS NULL
+    @Query("""SELECT t.id,t.name,COUNT(DISTINCT m.id) AS count,'' AS kind,'' AS description FROM tags t
+        LEFT JOIN (SELECT tagId,mediaId FROM media_tags UNION SELECT l.tagId,v.mediaId FROM marker_tags l JOIN video_markers v ON v.id=l.markerId UNION SELECT l.tagId,b.mediaId FROM bookmark_tags l JOIN pdf_bookmarks b ON b.id=l.bookmarkId) l ON l.tagId=t.id LEFT JOIN media m ON m.id=l.mediaId AND m.trashedAt IS NULL
         WHERE :term='' OR instr(replace(t.normalizedName,'ё','е'),:term)>0 OR EXISTS(SELECT 1 FROM tag_aliases a WHERE a.tagId=t.id AND instr(a.normalizedName,:term)>0)
         GROUP BY t.id ORDER BY t.normalizedName,t.id LIMIT :limit OFFSET :offset""")
     abstract fun tagDirectory(term: String,limit: Int=200,offset: Int=0): Flow<List<DirectoryRow>>
@@ -94,6 +95,10 @@ abstract class CatalogRelationsDao {
         }
         requireCatalogAccess(authorized)
     }
+    @Query("SELECT (SELECT COUNT(*) FROM media_tags WHERE tagId=:id)+(SELECT COUNT(*) FROM marker_tags WHERE tagId=:id)+(SELECT COUNT(*) FROM bookmark_tags WHERE tagId=:id)")
+    abstract suspend fun tagUsage(id: String): Int
+    @Query("SELECT (SELECT COUNT(*) FROM media_people WHERE personId=:id)+(SELECT COUNT(*) FROM marker_people WHERE personId=:id)")
+    abstract suspend fun personUsage(id: String): Int
     @Transaction
     open suspend fun saveCollection(row: CollectionEntity, authorized: () -> Boolean) {
         requireCatalogAccess(authorized)

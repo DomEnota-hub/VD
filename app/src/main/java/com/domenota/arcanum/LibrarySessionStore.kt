@@ -19,5 +19,7 @@ internal class LibrarySession(initialSort: LibrarySort,initialAscending: Boolean
     val typed=mutableStateOf("");val applied=mutableStateOf("")
     val kind=mutableStateOf(LibraryKind.ALL);val sort=mutableStateOf(initialSort)
     val ascending=mutableStateOf(initialAscending);val filters=mutableStateOf(LibraryQuery())
+    val viewing=mutableStateOf<MediaEntity?>(null)
+    val navigation=kotlinx.coroutines.sync.Mutex()
     var firstIndex=0;var firstOffset=0
 }

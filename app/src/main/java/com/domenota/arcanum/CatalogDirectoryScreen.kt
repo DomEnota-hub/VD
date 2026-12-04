@@ -25,7 +25,7 @@ import java.util.UUID
 
 @Composable
 internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,authorized: () -> Boolean,
-    modifier: Modifier=Modifier,onExport: ((List<String>)->Unit)?=null) {
+    modifier: Modifier=Modifier,onExport: ((List<String>)->Unit)?=null,onShare: ((List<String>)->Unit)?=null) {
     val dao=catalog.relationsDao()
     var term by rememberSaveable(kind) { mutableStateOf("") }
     var offset by rememberSaveable(kind) { mutableIntStateOf(0) }
@@ -35,6 +35,7 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
     var deletion by remember(kind) { mutableStateOf<DirectoryRow?>(null) }
     var failure by remember { mutableStateOf(false) }
     var revision by remember { mutableIntStateOf(0) }
+    var unusedIds by remember {mutableStateOf(emptySet<String>())}
     var unused by rememberSaveable(kind) { mutableStateOf(false) }
     var peopleGrid by rememberSaveable { mutableStateOf(true) }
     val scope=rememberCoroutineScope()
@@ -57,6 +58,12 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
             flow.collect { requireCatalogAccess(authorized);rows=it }
         } catch(c: CancellationException) {throw c} catch(_: Exception) {failure=true}
     }
+    LaunchedEffect(rows,unused,kind) {
+        if(unused)unusedIds=rows.filter {it.count==0}.filter {row->
+            requireCatalogAccess(authorized)
+            if(kind=="TAG")dao.tagUsage(row.id)==0 else if(kind=="PERSON")dao.personUsage(row.id)==0 else false
+        }.map {it.id}.toSet()
+    }
     val group=selected
     if(group!=null) {
         BackHandler {selected=null}
@@ -72,7 +79,7 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
                 tagId=if(kind=="TAG") group.id else null,
                 collectionId=if(kind=="COLLECTION") group.id else null,
                 personId=if(kind=="PERSON") group.id else null,
-                withoutCategory=group.id=="__uncategorized",onExport=onExport)
+                withoutCategory=group.id=="__uncategorized",onExport=onExport,onShare=onShare)
         }
     } else Column(modifier,verticalArrangement=Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment=Alignment.CenterVertically) {
@@ -83,7 +90,7 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
         if(kind in setOf("TAG","PERSON")) FilterChip(unused,{unused=!unused},{Text("Без материалов")})
         if(kind=="CATEGORY") OutlinedButton(onClick={selected=DirectoryRow("__uncategorized","Без категории",0)}) {Text("Без категории")}
         if(failure) TextButton(onClick={revision++}) {Text("Не удалось загрузить. Повторить")}
-        val visible=if(unused) rows.filter {it.count==0} else rows
+        val visible=if(unused) rows.filter {it.id in unusedIds} else rows
         if(visible.isEmpty() && !failure) Text(if(term.isNotBlank() || unused) "Ничего не найдено" else "Пока нет записей. Создайте первую кнопкой «+».")
         if(kind=="PERSON" && peopleGrid) LazyVerticalGrid(GridCells.Fixed(3),Modifier.weight(1f),
             horizontalArrangement=Arrangement.spacedBy(6.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
