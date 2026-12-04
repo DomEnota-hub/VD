@@ -1,6 +1,7 @@
 package com.domenota.arcanum
 
 import android.Manifest
+import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -23,6 +24,8 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import com.domenota.arcanum.designsystem.ArcanumTheme
 import com.domenota.arcanum.security.EntryScreen
 import com.domenota.arcanum.security.entryScreen
@@ -34,16 +37,21 @@ class MainActivity : FragmentActivity() {
     private lateinit var prompt: BiometricPrompt
     private var receiverRegistered = false
     private var expectedPermissionDeparture = false
+    // Only an actual screen-off/locked-display transition opens this recovery path.
+    // Power broadcasts must not turn a background or manually locked Activity into a session.
+    private var wakeReadinessPending = false
+    private var departingForBackground = false
 
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         expectedPermissionDeparture = false
         security.permissionsEnded()
     }
-    private val screenOffReceiver = object : BroadcastReceiver() {
+    private val screenPowerReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == Intent.ACTION_SCREEN_OFF && ::security.isInitialized) {
-                window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                if (security.screenOff()) prompt.cancelAuthentication()
+            if (!::security.isInitialized) return
+            when (intent.action) {
+                Intent.ACTION_SCREEN_OFF -> lockForScreenOff()
+                Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> restoreWakeReadiness()
             }
         }
     }
@@ -77,9 +85,19 @@ class MainActivity : FragmentActivity() {
                 }
                 // A failed sensor scan is not a terminal result and never unlocks the session.
             })
-        ContextCompat.registerReceiver(this, screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF),
-            ContextCompat.RECEIVER_NOT_EXPORTED)
+        ContextCompat.registerReceiver(this, screenPowerReceiver, IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }, ContextCompat.RECEIVER_NOT_EXPORTED)
         receiverRegistered = true
+        // Lifecycle ON_RESUME is dispatched after the Activity callback on modern Android.
+        // Re-evaluate only a pending wake; normal owned-dialog behavior is unchanged.
+        lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onResume(owner: LifecycleOwner) {
+                restoreWakeReadiness()
+            }
+        })
         val actions = SecurityActions(
             acceptWelcome = security::acceptWelcome,
             configure = { mode, pin, confirm -> if (security.configure(mode, pin, confirm)) showPrompt() },
@@ -128,13 +146,39 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun isInteractive() = getSystemService(PowerManager::class.java).isInteractive
+    private fun isDeviceLocked() = getSystemService(KeyguardManager::class.java).isKeyguardLocked
+
+    private fun lockForScreenOff() {
+        wakeReadinessPending = true
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        if (security.screenOff() && ::prompt.isInitialized) prompt.cancelAuthentication()
+    }
+
+    /**
+     * Restore input readiness only. For protected modes, enterForeground never
+     * authenticates a PIN or biometric challenge; screenOff already revoked them.
+     * The OS broadcast is a hint, not proof: inspect the actual window and device.
+     */
+    private fun restoreWakeReadiness() {
+        if (!::security.isInitialized || !wakeReadinessPending || departingForBackground ||
+            !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
+            !hasWindowFocus() || !isInteractive() || isDeviceLocked()) return
+        security.enterForeground(true)
+        wakeReadinessPending = false
+    }
 
     private fun refreshForeground() {
-        if (isInteractive()) security.enterForeground(true)
-        else {
-            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            if (security.screenOff()) prompt.cancelAuthentication()
+        if (!isInteractive() || isDeviceLocked()) {
+            if (!wakeReadinessPending) lockForScreenOff()
+            return
         }
+        if (wakeReadinessPending) restoreWakeReadiness()
+        else security.enterForeground(true)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) restoreWakeReadiness()
     }
 
     override fun onStart() {
@@ -144,6 +188,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onResume() {
         super.onResume()
+        departingForBackground = false
         expectedPermissionDeparture = false
         refreshForeground()
         if (security.requestBiometric(automatic = true)) showPrompt()
@@ -158,6 +203,7 @@ class MainActivity : FragmentActivity() {
             return
         }
         // HOME can resume before Android delivers onStop.
+        departingForBackground = true
         leaveForeground()
     }
 
@@ -172,6 +218,7 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onStop() {
+        departingForBackground = true
         expectedPermissionDeparture = false
         // Rotation retains the VM. A prior user-leave hint keeps the original
         // deadline: leaveForeground is idempotent until the next resume.
@@ -180,7 +227,7 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onDestroy() {
-        if (receiverRegistered) unregisterReceiver(screenOffReceiver)
+        if (receiverRegistered) unregisterReceiver(screenPowerReceiver)
         super.onDestroy()
     }
 
