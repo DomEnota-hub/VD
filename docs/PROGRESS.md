@@ -1,3 +1,9 @@
+# CI78 — исправление потока получения состояния защиты
+
+Integration78 (47352566995/job145108565779, f7f2699) завершился на app:testDebugUnitTest, 188/189. Artifact15850748978: MainActivityWakeGateTest pendingWakeCannotPromoteStoppedActivity (API35), CalledFromWrongThreadException. XML trace: ViewRootImpl.requestLayout -> Compose test Recomposer/FrameClock -> Snapshot sendApplyNotifications -> StateFlow setValue -> AccessManager.verifyPin on DefaultDispatcher-worker-1. Confirmed test-time wrong-thread update, not proof of handset crash or security bypass. Explicit Dispatchers.Main.immediate for access/setup collectAsState in MainActivity; crypto dispatcher, AccessManager, wake/lock checks, tests unchanged. Retry Integration, no Full: UI state delivery only, existing gate semantics unchanged. Compile passed in CI78; Lint/release/privacy not reached. No new tests, no APK signed. Actual correction not confirmed until new CI.
+
+---
+
 # Preview.3 — ML visual adaptation and first metadata functionality, 04.12.2026
 
 Preview.2 installed and real phone screenshots confirm previously imported photo opens and video plays without reimport, video thumbnail displays, labels hidden and grid selector visible, drawer icons. Photo thumbnail still placeholder; other PDF, OEM auth, launcher, theme paths not confirmed. Owner explicitly approves ML viewer styling including original black/white/red colors, no recoloring; editors excluded. ML drawer screenshot also approved as visual reference. Start partial planned functionality, not a new design round.
