@@ -1,3 +1,9 @@
+# Минимум: видео и PDF, подготовленная группа
+
+Full55 run47317920711 на7bce36f проверяет исправление нейтрального busy ожидания и фото, не этот код. ML pinned7f72377 LocalVideoPlayer reviewed; Media3 1.9.0 (same as donor) progressive file-only, no extra copy, secure dialog, pause/release, 10s seek, 3s controls, periodic active-only resume. PDF platform PdfRenderer read-only seekable FD, bounded lazy vertical pages, original colors, secure dialog. Library cards now open image/video/PDF viewers, metadata via separate ⋮. 2 new pure tests not run. No schema change, no gate/source-delete/ML changes. No CI marker while Full55 active. Remaining viewer functionality and actual QA described docs/MINIMUM_VIEWERS.md. Next: actual transfer path without permanent duplicates, source removal must not be enabled without verified provider QA. 
+
+---
+
 # Возобновление обычного чата — минимальная рабочая версия
 
 База cd19abfc69730456e0aa0614794fbe8b04a6c3fa. Пользователь возобновил работу после лимита Codex, приоритет перенос без постоянного дубликата + фото/видео/PDF, organization позже. Сверены актуальные три Drive docs. Full52 failed на прежнем84f8680, исправление busy из2648c94 изолированно green, совместный host зависал. В нейтральном catalog_waiting вместо бесконечной анимации оставлен статический локализованный текст; controlled-busy regression также требует наличие именно waiting surface, не только отсутствие каталога. Гипотеза Compose idling, не доказанное исправление; никакие тесты/проверки безопасности не выключены. Обычный чат не имеет Android SDK, один Full для текущего исправления и прежней photo-вертикали, затем независимые обратимые viewer изменения без вмешательства в gate. Native перенос ещё не принят.

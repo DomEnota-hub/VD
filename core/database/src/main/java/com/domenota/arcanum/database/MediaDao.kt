@@ -24,6 +24,12 @@ interface MediaDao {
     @RawQuery
     suspend fun libraryCount(query: SupportSQLiteQuery): Int
 
+    /** Local viewer resume only; never modify a trashed item or its original bytes. */
+    @Query("""UPDATE media SET positionMs = :position, durationMs = :duration
+        WHERE id = :id AND kind = 'VIDEO' AND trashedAt IS NULL
+        AND :position >= 0 AND :duration > 0 AND :position <= :duration""")
+    suspend fun saveVideoPosition(id: String, position: Long, duration: Long): Int
+
     @Query("UPDATE media SET favorite = :favorite WHERE id = :id AND trashedAt IS NULL")
     suspend fun setActiveFavorite(id: String, favorite: Boolean): Int
 }

@@ -143,7 +143,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 if (item != null) {
                     Card(onClick = { if (isAuthorized()) {
                         keyboard?.hide()
-                        if (item.kind == "IMAGE") viewing = item else selected = item
+                        if (item.kind in setOf("IMAGE", "VIDEO", "PDF")) viewing = item else selected = item
                     } }) {
                         Column(Modifier.fillMaxWidth()) {
                             Box(Modifier.fillMaxWidth().aspectRatio(1f),
@@ -169,14 +169,25 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
             }
         }
     }
-    viewing?.let { photo ->
-        PhotoViewer(photo, photos, onClose = { viewing = null }, onInfo = { selected = photo },
-            onFavorite = {
-                action {
-                    if (catalog.mediaDao().setActiveFavorite(photo.id, !photo.favorite) == 1)
-                        viewing = viewing?.takeIf { it.id == photo.id }?.copy(favorite = !photo.favorite)
-                }
-            })
+    viewing?.takeIf { isAuthorized() }?.let { item ->
+        when (item.kind) {
+            "IMAGE" -> PhotoViewer(item, photos, onClose = { viewing = null }, onInfo = { selected = item },
+                onFavorite = {
+                    action {
+                        if (catalog.mediaDao().setActiveFavorite(item.id, !item.favorite) == 1)
+                            viewing = viewing?.takeIf { it.id == item.id }?.copy(favorite = !item.favorite)
+                    }
+                })
+            "VIDEO" -> PrivateVideoViewer(item, isAuthorized, onClose = { viewing = null },
+                onInfo = { selected = item }, onPosition = { position, duration ->
+                    // Periodic persistence while the foreground session is live.
+                    if (section != LibraryScope.TRASH && isAuthorized()) scope.launch {
+                        if (isAuthorized()) catalog.mediaDao().saveVideoPosition(item.id, position, duration)
+                    }
+                })
+            "PDF" -> PrivatePdfViewer(item, isAuthorized, onClose = { viewing = null },
+                onInfo = { selected = item })
+        }
     }
     val item = selected
     if (item != null) AlertDialog(onDismissRequest = { selected = null },
@@ -186,7 +197,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 Text(item.originalName)
                 Text(Formatter.formatFileSize(context, item.sizeBytes))
                 if (item.description.isNotBlank()) Text(item.description)
-                if (item.kind != "IMAGE") Text(stringResource(R.string.library_viewer_pending), style = MaterialTheme.typography.bodySmall)
+                if (item.kind !in setOf("IMAGE", "VIDEO", "PDF")) Text(stringResource(R.string.library_viewer_pending), style = MaterialTheme.typography.bodySmall)
                 if (section != LibraryScope.TRASH) {
                     TextButton(enabled = !busy, onClick = {
                         action {
