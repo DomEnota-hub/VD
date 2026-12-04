@@ -184,8 +184,12 @@ fun ArcanumRoot(
                         val gate=libraryAuthorized
                         if(gate!=null && gate())AnnotationHub(catalog,gate,Modifier.weight(1f),onShare=onShare)
                     }
-                    Destination.SETTINGS -> if (securitySettings != null) securitySettings()
+                    Destination.SETTINGS -> {
+                        val gate=libraryAuthorized
+                        if(gate!=null && gate())CatalogSettings(catalog,gate,securitySettings)
+                        else if(securitySettings!=null)securitySettings()
                         else EmptyState(stringResource(R.string.empty_section))
+                    }
                     Destination.ABOUT -> {
                         Text(stringResource(R.string.version, BuildConfig.VERSION_NAME))
                         Text(stringResource(R.string.offline_description))

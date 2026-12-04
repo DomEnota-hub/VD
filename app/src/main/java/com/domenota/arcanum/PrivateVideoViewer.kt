@@ -76,6 +76,8 @@ internal fun PrivateVideoViewer(item: MediaEntity, isAuthorized: () -> Boolean,
                                 playOnOpen: Boolean = false,onAutoNext: (() -> Unit)? = null) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
+    val seekIncrement=remember(context) {context.getSharedPreferences("viewer_options",android.content.Context.MODE_PRIVATE)
+        .getInt("seek_seconds",10).let {if(it in listOf(5,10,15,30))it else 10}.toLong()*1000L}
     val save by rememberUpdatedState(onPosition)
     var revision by remember(item.id) { mutableIntStateOf(0) }
     var file by remember(item.id, revision) { mutableStateOf<File?>(null) }
@@ -115,7 +117,7 @@ internal fun PrivateVideoViewer(item: MediaEntity, isAuthorized: () -> Boolean,
                                 .setAudioAttributes(AudioAttributes.Builder().setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
                                     .setUsage(C.USAGE_MEDIA).build(), true)
                                 .setHandleAudioBecomingNoisy(true)
-                                .setSeekBackIncrementMs(10_000L).setSeekForwardIncrementMs(10_000L)
+                                .setSeekBackIncrementMs(seekIncrement).setSeekForwardIncrementMs(seekIncrement)
                                 .build()
                             created = p
                             // Progressive and file-only: no HLS/DASH/HTTP fallback from untrusted bytes.
@@ -188,6 +190,8 @@ private fun MLVideoControls(item: MediaEntity, player: ExoPlayer,
                             catalog: CatalogDatabase?,initialMarker: VideoMarkerEntity?,playOnOpen: Boolean,onAutoNext: (() -> Unit)?) {
     val context=LocalContext.current
     val viewerPreferences=remember(context) {context.getSharedPreferences("viewer_options",android.content.Context.MODE_PRIVATE)}
+    val seekIncrement=remember(viewerPreferences) {viewerPreferences.getInt("seek_seconds",10).let {if(it in listOf(5,10,15,30))it else 10}.toLong()*1000L}
+    val hideMillis=remember(viewerPreferences) {viewerPreferences.getInt("hide_seconds",3).let {if(it in listOf(3,5,10))it else 3}.toLong()*1000L}
     val scope=rememberCoroutineScope()
     var watched by remember(item.id) {mutableStateOf(false)}
     var viewerError by remember {mutableStateOf(false)}
@@ -255,7 +259,7 @@ private fun MLVideoControls(item: MediaEntity, player: ExoPlayer,
     }
     LaunchedEffect(playing, chrome, touch, settings, scrub, locked, menuOpen,annotations?.blocking,resumePrompt) {
         if (playing && chrome && settings == null && scrub == null && !locked && !menuOpen && annotations?.blocking!=true && !resumePrompt) {
-            delay(3000)
+            delay(hideMillis)
             chrome = false
         }
     }
@@ -322,8 +326,8 @@ private fun MLVideoControls(item: MediaEntity, player: ExoPlayer,
             detectTapGestures(onTap = { chrome = !chrome; touch++ },
                 onDoubleTap = {
                     if (!locked) when {
-                        it.x < size.width * .42f -> seek(-10000L)
-                        it.x > size.width * .58f -> seek(10000L)
+                        it.x < size.width * .42f -> seek(-seekIncrement)
+                        it.x > size.width * .58f -> seek(seekIncrement)
                         else -> togglePlayback()
                     }
                 })

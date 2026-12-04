@@ -4,6 +4,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,20 +55,28 @@ internal fun LibraryFiltersSheet(catalog: CatalogDatabase,current: LibraryQuery,
             Text("Фильтры · ${draft.filterCount()}",style=MaterialTheme.typography.titleLarge)
             if(fixedCategory==null) FilterDirectoryChoice(catalog,"CATEGORY",draft.categoryId,authorized) {draft=draft.copy(categoryId=it,withoutCategory=false)}
             if(fixedCollection==null) FilterDirectoryChoice(catalog,"COLLECTION",draft.collectionId,authorized) {draft=draft.copy(collectionId=it)}
-            Text("Теги",style=MaterialTheme.typography.titleMedium)
-            FilterGroup(catalog,"TAG",draft.includeTags,draft.excludeTags,draft.tagMatch,authorized) {include,exclude,match->draft=draft.copy(includeTags=include,excludeTags=exclude,tagMatch=match)}
-            Text("Люди",style=MaterialTheme.typography.titleMedium)
-            FilterGroup(catalog,"PERSON",draft.includePeople,draft.excludePeople,draft.peopleMatch,authorized) {include,exclude,match->draft=draft.copy(includePeople=include,excludePeople=exclude,peopleMatch=match)}
-            OutlinedTextField(after,{after=it.take(10)},label={Text("Добавлено с · ГГГГ-ММ-ДД")},singleLine=true)
-            OutlinedTextField(before,{before=it.take(10)},label={Text("Добавлено по · ГГГГ-ММ-ДД")},singleLine=true)
-            NumericFilter("Размер от, МБ",minSize) {minSize=it};NumericFilter("Размер до, МБ",maxSize) {maxSize=it}
-            NumericFilter("Длительность от, секунд",minDuration) {minDuration=it};NumericFilter("Длительность до, секунд",maxDuration) {maxDuration=it}
-            if(minDuration.isNotEmpty() || maxDuration.isNotEmpty()) Text("Условие длительности выбирает только видео с известной длительностью.",style=MaterialTheme.typography.bodySmall)
+            FilterSection("Теги",draft.includeTags.size+draft.excludeTags.size) {
+                FilterGroup(catalog,"TAG",draft.includeTags,draft.excludeTags,draft.tagMatch,authorized) {include,exclude,match->draft=draft.copy(includeTags=include,excludeTags=exclude,tagMatch=match,withoutTags=if(include.isNotEmpty())false else draft.withoutTags)}
+            }
+            FilterSection("Люди",draft.includePeople.size+draft.excludePeople.size) {
+                FilterGroup(catalog,"PERSON",draft.includePeople,draft.excludePeople,draft.peopleMatch,authorized) {include,exclude,match->draft=draft.copy(includePeople=include,excludePeople=exclude,peopleMatch=match)}
+            }
+            FilterSection("Дата добавления",listOf(after,before).count {it.isNotBlank()}) {
+                OutlinedTextField(after,{after=it.take(10)},label={Text("С · ГГГГ-ММ-ДД")},singleLine=true)
+                OutlinedTextField(before,{before=it.take(10)},label={Text("По · ГГГГ-ММ-ДД")},singleLine=true)
+            }
+            FilterSection("Размер файла",listOf(minSize,maxSize).count {it.isNotBlank()}) {
+                NumericFilter("От, МБ",minSize) {minSize=it};NumericFilter("До, МБ",maxSize) {maxSize=it}
+            }
+            FilterSection("Длительность",listOf(minDuration,maxDuration).count {it.isNotBlank()}) {
+                NumericFilter("От, секунд",minDuration) {minDuration=it};NumericFilter("До, секунд",maxDuration) {maxDuration=it}
+                Text("Только видео с известной длительностью.",style=MaterialTheme.typography.bodySmall)
+            }
             FilterSwitch("Только избранное",draft.onlyFavorite) {draft=draft.copy(onlyFavorite=it)}
             FilterSwitch("Есть метки или закладки",draft.hasAnnotations) {draft=draft.copy(hasAnnotations=it)}
             FilterSwitch("Не просмотрено · видео и PDF",draft.unwatched) {draft=draft.copy(unwatched=it)}
             if(fixedCategory==null) FilterSwitch("Без категории",draft.withoutCategory) {draft=draft.copy(withoutCategory=it,categoryId=if(it)null else draft.categoryId)}
-            FilterSwitch("Без тегов",draft.withoutTags) {draft=draft.copy(withoutTags=it)}
+            FilterSwitch("Без тегов",draft.withoutTags) {draft=draft.copy(withoutTags=it,includeTags=if(it)emptySet() else draft.includeTags)}
             error?.let {Text(it,color=MaterialTheme.colorScheme.error)}
             Row {
                 TextButton(onClick={
@@ -76,6 +87,20 @@ internal fun LibraryFiltersSheet(catalog: CatalogDatabase,current: LibraryQuery,
                 Button(enabled=error==null && count!=null,onClick={if(authorized())onApply(parsed())}) {Text("Показать материалы (${count ?: "…"})")}
             }
             Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+@Composable
+private fun FilterSection(title: String,count: Int,content: @Composable ColumnScope.()->Unit) {
+    var expanded by remember {mutableStateOf(false)}
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+            TextButton(onClick={expanded=!expanded},modifier=Modifier.fillMaxWidth()) {
+                Text(title,Modifier.weight(1f))
+                if(count>0)Text("$count",color=MaterialTheme.colorScheme.primary)
+                Icon(if(expanded)Icons.Default.ExpandLess else Icons.Default.ExpandMore,null)
+            }
+            if(expanded)content()
         }
     }
 }
@@ -95,7 +120,10 @@ internal fun FilterDirectoryChoice(catalog: CatalogDatabase,kind: String,selecte
         val flow=if(kind=="CATEGORY")catalog.relationsDao().categoryDirectory(catalogKey(term),200,0) else catalog.relationsDao().collections(catalogKey(term),200,0)
         flow.collect {requireCatalogAccess(authorized);rows=it}
     }
-    OutlinedButton(onClick={expanded=!expanded}) {Text((if(kind=="CATEGORY")"Категория" else "Коллекция")+": "+(label ?: "любая"))}
+    OutlinedButton(onClick={expanded=!expanded},modifier=Modifier.fillMaxWidth()) {
+        Text((if(kind=="CATEGORY")"Категории" else "Коллекции")+": "+(label ?: "любые"),Modifier.weight(1f))
+        Icon(if(expanded)Icons.Default.ExpandLess else Icons.Default.ExpandMore,null)
+    }
     if(expanded) {
         OutlinedTextField(term,{term=it.take(120)},singleLine=true,label={Text("Поиск")})
         Column(Modifier.heightIn(max=180.dp).verticalScroll(rememberScrollState())) {
