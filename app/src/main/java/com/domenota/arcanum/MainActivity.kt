@@ -276,7 +276,7 @@ class MainActivity : FragmentActivity() {
                                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
                                             Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)
                                     })
-                                }, onClose = { exportInbox.clear() })
+                                }, onClose = { exportInbox.clear() },onStartBatch=::startExport)
                         } else if (canUseImportUi() && queueOpen) {
                             Box(Modifier.fillMaxSize().safeDrawingPadding()) {
                                 ImportQueueScreen(arcanum.catalog.importDao(), arcanum.importRuntime,
@@ -568,6 +568,22 @@ class MainActivity : FragmentActivity() {
         regrantInbox.clear()
         queueBatch = pending.item.batchId
         queueOpen = true
+    }
+
+    private fun startExport(batch: String) {
+        val app=arcanum
+        if(!canUseImportUi() || app.exportRuntime.runs.value.isNotEmpty())return
+        val permit=security.authorizeImport(batch,app.exportPermits)
+        if(permit==null){app.exportRuntime.report(batch,"EXPORT_AUTH_REQUIRED");return}
+        try {
+            ContextCompat.startForegroundService(this,Intent(this,ExportService::class.java)
+                .setAction(ExportService.ACTION_RUN)
+                .putExtra(ExportService.EXTRA_BATCH,batch)
+                .putExtra(ExportService.EXTRA_PERMIT,permit))
+        }catch(_: Exception){
+            app.exportPermits.revokeBatch(batch)
+            app.exportRuntime.report(batch,"FOREGROUND_START_DENIED")
+        }
     }
 
     private fun startImport(batch: String, temporaryReadUris: Set<String> = emptySet()) {

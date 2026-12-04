@@ -19,7 +19,7 @@ import kotlinx.coroutines.*
 
 @Composable
 internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized: () -> Boolean,
-    onChooseFolder: () -> Unit,onClose: () -> Unit) {
+    onChooseFolder: () -> Unit,onClose: () -> Unit,onStartBatch: (String)->Unit) {
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
     val defaults=remember(context){transferPrefs(context)}
@@ -33,8 +33,9 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
     var rows by remember(selected) { mutableStateOf(emptyList<ExportItemEntity>()) }
     var page by remember(selected) { mutableIntStateOf(0) }
     var failure by remember { mutableStateOf<String?>(null) }
-    var running by remember { mutableStateOf<Job?>(null) }
-    var pendingClose by remember { mutableStateOf(false) }
+    val app=context.applicationContext as ArcanumApplication
+    val runs by app.exportRuntime.runs.collectAsState()
+    val serviceError by app.exportRuntime.error.collectAsState()
     var confirmMoveBatch by remember { mutableStateOf<String?>(null) }
     var draftTotals by remember(draft.id) {mutableStateOf(SelectionTotals(0,0))}
     val dao=catalog.exportDao()
@@ -52,9 +53,7 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
     LaunchedEffect(dao,selected,page) {
         selected?.let { id -> dao.items(id,50,page*50).collect { if(authorized()) rows=it } }
     }
-    fun close() { if(running?.isActive==true) pendingClose=true else onClose() }
-    BackHandler(onBack=::close)
-    DisposableEffect(Unit) { onDispose { running?.cancel() } }
+    BackHandler(onBack=onClose)
     fun action(block: suspend () -> Unit) {
         if(!authorized()) return
         scope.launch { try { if(!authorized()) throw ImportAccessDenied();block() }
@@ -62,20 +61,16 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
             catch(_: Exception) { failure="Операция остановлена. Проверьте права, файлы и журнал." } }
     }
     fun startBatch(id: String) {
-        if(!authorized() || running?.isActive==true)return
-        running=scope.launch {
-            try {
-                check(dao.setState(id,"RUNNING")==1)
-                val coordinator=ExportCoordinator(context,catalog,authorized)
-                while(authorized() && dao.batch(id)?.state=="RUNNING") coordinator.drain(id)
-            } catch(c: CancellationException) { throw c }
-            catch(_: Exception) { failure="Экспорт приостановлен. Проверьте назначение, исходник и журнал." }
-            finally { running=null }
-        }
+        if(!authorized() || runs.isNotEmpty())return
+        onStartBatch(id)
     }
     Column(Modifier.fillMaxSize().padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-        Row { TextButton(onClick=::close) { Text("Назад") };Text("Экспорт",style=MaterialTheme.typography.titleLarge) }
+        Row { TextButton(onClick=onClose) { Text("Назад") };Text("Экспорт",style=MaterialTheme.typography.titleLarge) }
         failure?.let { Text(it,color=MaterialTheme.colorScheme.error);TextButton(onClick={failure=null}) {Text("Закрыть сообщение")} }
+        if(serviceError?.batchId==selected)serviceError?.let {
+            Text("Экспорт приостановлен: "+it.code,color=MaterialTheme.colorScheme.error)
+        }
+        if(runs.isNotEmpty())Text("Экспорт выполняется, в том числе при свёрнутом приложении.",style=MaterialTheme.typography.bodySmall)
         if((draft.mediaIds.isNotEmpty() || draft.selectionId!=null) && !added) {
             Text("Выбрано: ${draftTotals.count} · ${Formatter.formatFileSize(context,draftTotals.bytes)}")
             if(draft.copyOnly) Text("Для передачи создаётся проверенная копия в выбранной папке. Исходник не удаляется.")
@@ -98,7 +93,7 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
             if(TransferAcceptance.PRIVATE_SOURCE_REMOVAL)FilterChip(conflictPolicy=="REPLACE_BACKUP",
                 {conflictPolicy="REPLACE_BACKUP"},{Text("Заменить с резервной копией")})
             if(conflictPolicy=="REPLACE_BACKUP")Text("Существующий файл будет переименован в резервный. Новый файл займёт исходное имя. Резерв остаётся в выбранной папке.",style=MaterialTheme.typography.bodySmall)
-            Text("Правило действует для всей очереди. Выполнение пока приложение открыто; после блокировки продолжите явно.",style=MaterialTheme.typography.bodySmall)
+            Text("Правило действует для всей очереди. Запущенная очередь продолжается в фоне. После остановки процесса продолжите явно.",style=MaterialTheme.typography.bodySmall)
             OutlinedButton(onClick=onChooseFolder) { Text(if(draft.folder==null) "Выбрать папку" else "Выбрать другую папку") }
             Button(enabled=draft.folder!=null,onClick={ action {
                 val tree=requireNotNull(draft.folder)
@@ -131,18 +126,23 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
         } else {
             val id=requireNotNull(selected)
             val state=batchRows.firstOrNull { it.id==id }?.state
-            Text(exportBatchLabel(state ?: "PAUSED"))
+            Text(exportBatchLabel(if(state=="RUNNING" && runs.none {it.batchId==id}) "PAUSED" else state ?: "PAUSED"))
             Row {
                 val move=batchRows.firstOrNull {it.id==id}?.mode=="MOVE"
-                Button(enabled=running?.isActive!=true && state !in setOf("FINISHED","CANCELLED","REVIEW_REQUIRED") &&
+                Button(enabled=runs.isEmpty() && state in setOf("PAUSED","RUNNING") &&
                     (!move || TransferAcceptance.PRIVATE_SOURCE_REMOVAL),onClick={
                     if(!authorized()) return@Button
                     if(move)confirmMoveBatch=id else startBatch(id)
                 }) { Text("Продолжить") }
-                TextButton(onClick={ action { dao.setState(id,"PAUSED");running?.cancel() } }) { Text("Пауза") }
+                TextButton(enabled=state=="RUNNING" || runs.any {it.batchId==id},onClick={ action {
+                    app.exportPermits.revokeBatch(id)
+                    app.exportRuntime.requestStop(id)
+                    dao.pauseRunning(id)
+                } }) { Text("Пауза") }
                 TextButton(onClick={ action {
-                    if(dao.setState(id,"CANCELLED")==1)running?.cancel()
-                    else failure="Сначала завершите начатое удаление внутреннего оригинала или приостановите операцию."
+                    app.exportPermits.revokeBatch(id)
+                    app.exportRuntime.requestStop(id)
+                    if(dao.setState(id,"CANCELLED")!=1)failure="Сначала завершите начатое удаление внутреннего оригинала или приостановите операцию."
                 } }) { Text("Отменить остаток") }
             }
             Text("Отмена не удаляет уже записанные или частичные файлы.",style=MaterialTheme.typography.bodySmall)
@@ -176,10 +176,6 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
             confirmButton={TextButton(onClick={confirmMoveBatch=null;startBatch(id)}) {Text("Переместить")}},
             dismissButton={TextButton(onClick={confirmMoveBatch=null}) {Text("Отмена")}})
     }
-    if(pendingClose) AlertDialog(onDismissRequest={pendingClose=false},title={Text("Приостановить экспорт?")},
-        text={Text("Частичный файл останется для безопасного продолжения.")},
-        confirmButton={TextButton(onClick={running?.cancel();pendingClose=false;onClose()}) {Text("Приостановить и выйти")}},
-        dismissButton={TextButton(onClick={pendingClose=false}) {Text("Остаться")}})
 }
 private fun exportBatchLabel(state: String)=when(state) {"RUNNING"->"Выполняется";"FINISHED"->"Завершено";"CANCELLED"->"Остаток отменён";"REVIEW_REQUIRED"->"Требуется проверка";else->"Приостановлено"}
 private fun exportItemLabel(state: String)=when(state) {

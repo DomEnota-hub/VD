@@ -15,5 +15,11 @@ class ArcanumApplication : Application() {
         ImportRunPermits({ com.domenota.arcanum.security.entryScreen(accessManager.state.value, setupStore.step.value) ==
             com.domenota.arcanum.security.EntryScreen.CATALOG })
     }
+    internal val exportRuntime = ImportRuntime()
+    // Separate nonce namespace: an import permit never authorizes an export.
+    internal val exportPermits by lazy {
+        ImportRunPermits({ com.domenota.arcanum.security.entryScreen(accessManager.state.value, setupStore.step.value) ==
+            com.domenota.arcanum.security.EntryScreen.CATALOG })
+    }
     val catalog: CatalogDatabase by lazy { CatalogDatabase.open(this) }
 }

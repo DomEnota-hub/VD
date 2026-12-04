@@ -1,3 +1,9 @@
+# 04.12.2026 — фоновый экспорт
+
+Добавлена внутренняя non-exported dataSync ExportService: отдельный одноразовый batch nonce через фактический foreground security gate, generic SECRET notification без имён, ограниченный wake lease, START_NOT_STICKY, один активный экспорт. Принятая явно COPY/MOVE очередь продолжается при сворачивании и блокировке, без разблокировки UI. После смерти процесса восстановление только явным продолжением. UI наблюдает runtime, выход из экрана не отменяет работу; пауза/отмена инвалидируют разрешение до выхода worker, повтор не стартует поверх завершающегося run. start/pause transitions не переписывают FINISHED/CANCELLED. Добавлены runtime regression и проверка merged manifest для нового service. Без новых permissions. Код не компилирован, Full не запущен. Нативная QA фонового MOVE и системных уведомлений требуется.
+
+---
+
 # Full 47422376002 — диагноз фактических XML
 
 Build APK/Lint/privacy PASS. App 205/208, emulator skipped. Reauthorization API26/35 timeout fixture line245: ожидается «Изменить способ доступа» непосредственно на Settings, но согласованный новый раздел содержит кнопку «Безопасность». Fixture теперь открывает её, далее сохраняет все прежние assertions reauth/Inbox, использует уже принятый semantics click для host вместо ненадёжных legacy pointer bounds. Production gate не изменён. BusyGate API35 падает ещё в Robolectric beforeTest, DefaultNativeRuntimeLoader.maybeCopyFonts → ZipFileSystemProvider.newFileSystem → FileSystemAlreadyExistsException; это не failure assertion. API26 этого класса PASS. Не отключать native SQLite, не исключать тест, не обходить проверку. Требуется отдельный повтор после завершения функционального пакета; пока причина loader documented, без неподтверждённой правки зависимости. Full не повторять до закрытия функций.

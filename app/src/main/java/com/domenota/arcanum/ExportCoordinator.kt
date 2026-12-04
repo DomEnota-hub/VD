@@ -126,7 +126,7 @@ internal class ExportCoordinator(context: Context,private val db: CatalogDatabas
                 dao.batch(batchId)?.state=="RUNNING")
                 dao.setState(batchId,if(dao.reviewCount(batchId)>0)"REVIEW_REQUIRED" else "FINISHED")
         } catch(cancelled: CancellationException) {
-            withContext(NonCancellable) { dao.setState(batchId,"PAUSED") }
+            withContext(NonCancellable) { dao.pauseRunning(batchId) }
             throw cancelled
         } catch(failure: Exception) {
             val row=dao.next(batchId)
@@ -135,7 +135,7 @@ internal class ExportCoordinator(context: Context,private val db: CatalogDatabas
                 else if(row.state in setOf("RESERVED","COPYING")) dao.pausedItem(row.id,"EXPORT_WRITE_OR_PERMISSION")
             }
             dao.reconcileCreating(batchId)
-            dao.setState(batchId,"PAUSED")
+            dao.pauseRunning(batchId)
             throw IOException("EXPORT_PAUSED",failure)
         }
         handled

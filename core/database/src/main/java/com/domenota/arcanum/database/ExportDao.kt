@@ -25,6 +25,10 @@ abstract class ExportDao {
         AND (:state!='CANCELLED' OR NOT EXISTS (SELECT 1 FROM private_removals r
         JOIN export_items i ON i.id=r.exportItemId WHERE i.batchId=:id AND r.state='PENDING'))""")
     abstract suspend fun setState(id: String,state: String): Int
+    @Query("UPDATE export_batches SET state='RUNNING' WHERE id=:id AND state IN ('PAUSED','RUNNING')")
+    abstract suspend fun startRunning(id: String): Int
+    @Query("UPDATE export_batches SET state='PAUSED' WHERE id=:id AND state='RUNNING'")
+    abstract suspend fun pauseRunning(id: String): Int
     @Query("UPDATE export_items SET state='CREATING',errorCode=NULL WHERE id=:id AND state='QUEUED'")
     abstract suspend fun beginCreate(id: String): Int
     @Query("UPDATE export_items SET destinationUri=:uri,state='RESERVED' WHERE id=:id AND state='CREATING' AND destinationUri IS NULL")

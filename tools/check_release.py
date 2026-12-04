@@ -21,6 +21,12 @@ assert service, "internal import service missing"
 assert re.search(r"android:exported.*=\(type 0x12\)0x0", service), "import service must not be exported"
 assert re.search(r"android:stopWithTask.*=\(type 0x12\)0x0", service), "confirmed import must survive closing the UI task"
 assert re.search(r"android:foregroundServiceType.*=\(type 0x11\)0x1\b", service), "dataSync service type required"
+export_service = next((block for block in re.split(r"(?m)^\s+E: (?:service|activity|provider|receiver)\b", result)
+                       if '"com.domenota.arcanum.ExportService"' in block), "")
+assert export_service, "internal export service missing"
+assert re.search(r"android:exported.*=\(type 0x12\)0x0", export_service)
+assert re.search(r"android:stopWithTask.*=\(type 0x12\)0x0", export_service)
+assert re.search(r"android:foregroundServiceType.*=\(type 0x11\)0x1\b", export_service)
 for permission in ("FOREGROUND_SERVICE", "FOREGROUND_SERVICE_DATA_SYNC", "WAKE_LOCK"):
     assert 'android.permission.' + permission + '"' in result, "missing import service permission: " + permission
 verification = subprocess.run([str(build_tools / "apksigner"), "verify", str(apk)],
