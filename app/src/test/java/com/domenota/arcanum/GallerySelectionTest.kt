@@ -61,6 +61,32 @@ class GallerySelectionTest {
         assertTrue(runCatching { collectGalleryScope(data(pages), scope, { true }) }.isFailure)
     }
 
+    @Test fun pagingSkipsEmptyFilteredPagesAndRetainsPreviousCursor() = runBlocking<Unit> {
+        val pages = mapOf(null to GalleryPage(listOf(source("a")), 10L), 10L to GalleryPage(emptyList(), 5L),
+            5L to GalleryPage(listOf(source("b")), null))
+        val provider = object : GalleryPickerData {
+            override fun permissions() = GalleryPermissions(GalleryAccess.FULL, GalleryAccess.FULL)
+            override suspend fun scopes() = listOf(scope)
+            override suspend fun albums(scope: GalleryScope) = emptyList<GalleryAlbum>()
+            override suspend fun page(scope: GalleryScope, beforeId: Long?, limit: Int): GalleryPage {
+                assertEquals(100, limit)
+                return requireNotNull(pages[beforeId])
+            }
+        }
+        val pager = GalleryPagingSource(provider, scope) { true }
+        val first = pager.load(androidx.paging.PagingSource.LoadParams.Refresh(null,100,false))
+            as androidx.paging.PagingSource.LoadResult.Page<Long, ImportSource>
+        val second = pager.load(androidx.paging.PagingSource.LoadParams.Append(requireNotNull(first.nextKey),100,false))
+            as androidx.paging.PagingSource.LoadResult.Page<Long, ImportSource>
+        assertEquals(listOf(source("a")), first.data)
+        assertEquals(listOf(source("b")), second.data)
+        assertEquals(-1L, second.prevKey)
+        assertNull(second.nextKey)
+        val blocked = GalleryPagingSource(provider, scope) { false }
+            .load(androidx.paging.PagingSource.LoadParams.Refresh(null,100,false))
+        assertTrue(blocked is androidx.paging.PagingSource.LoadResult.Error)
+    }
+
     @Test fun authorizationLossDoesNotReturnPartialAlbum() = runBlocking<Unit> {
         var allowed = true
         val pages = mapOf(null to GalleryPage(listOf(source("a")), 10L),

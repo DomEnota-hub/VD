@@ -35,6 +35,13 @@ import com.domenota.arcanum.database.ImportMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import androidx.paging.Pager
+import androidx.paging.PagingConfig
+import androidx.paging.PagingData
+import androidx.paging.LoadState
+import androidx.paging.compose.collectAsLazyPagingItems
+import androidx.paging.compose.itemKey
+import kotlinx.coroutines.flow.flowOf
 
 /**
  * Functional picker surface. Mount only inside the authorized catalog route.
@@ -58,9 +65,6 @@ internal fun GalleryPickerScreen(
     var grants by remember(data) { mutableStateOf(GalleryPermissions(GalleryAccess.NONE, GalleryAccess.NONE)) }
     var albums by remember(data) { mutableStateOf(emptyList<GalleryAlbum>()) }
     var showAlbums by remember { mutableStateOf(false) }
-    var page by remember { mutableStateOf(GalleryPage(emptyList(), null)) }
-    var before by remember { mutableStateOf<Long?>(null) }
-    var history by remember { mutableStateOf<List<Long?>>(emptyList()) }
     var reload by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(true) }
     var bulkJob by remember { mutableStateOf<Job?>(null) }
@@ -74,9 +78,6 @@ internal fun GalleryPickerScreen(
     }
     fun chooseScope(scope: GalleryScope) {
         active = scope
-        before = null
-        history = emptyList()
-        page = GalleryPage(emptyList(), null)
         showAlbums = false
         reload++
     }
@@ -89,9 +90,6 @@ internal fun GalleryPickerScreen(
         confirming = false
         selection.clear()
         thumbnailLoader?.clear()
-        page = GalleryPage(emptyList(), null)
-        history = emptyList()
-        before = null
         showAlbums = false
         active = null
         scopes = emptyList()
@@ -108,23 +106,31 @@ internal fun GalleryPickerScreen(
         finally { loading = false }
     }
 
-    LaunchedEffect(data, active, before, reload, permissionRevision, showAlbums) {
+    LaunchedEffect(data, active, reload, permissionRevision, showAlbums) {
         val scope = active ?: return@LaunchedEffect
+        if (!showAlbums) return@LaunchedEffect
         loading = true
         error = false
-        page = GalleryPage(emptyList(), null)
         albums = emptyList()
         try {
             if (!isAuthorized()) throw ImportAccessDenied()
-            if (showAlbums) albums = data.albums(scope.copy(bucket = null))
-            else page = data.page(scope, before)
+            albums = data.albums(scope.copy(bucket = null))
             if (!isAuthorized()) throw ImportAccessDenied()
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { error = true }
         finally { loading = false }
     }
-
-    val busy = loading || bulkJob != null || submitting
+    val mediaFlow = remember(data, active, reload, permissionRevision, showAlbums) {
+        val chosen = active
+        if (chosen == null || showAlbums) flowOf(PagingData.empty<ImportSource>())
+        else Pager(PagingConfig(pageSize = 100, initialLoadSize = 100,
+            prefetchDistance = 18, maxSize = 400, enablePlaceholders = false)) {
+            GalleryPagingSource(data, chosen, isAuthorized)
+        }.flow
+    }
+    val media = mediaFlow.collectAsLazyPagingItems()
+    val refreshing = !showAlbums && media.loadState.refresh is LoadState.Loading
+    val busy = loading || refreshing || bulkJob != null || submitting
     fun cancelOrBack() {
         when {
             submitting -> Unit
@@ -185,7 +191,7 @@ internal fun GalleryPickerScreen(
 
         Box(Modifier.fillMaxWidth().weight(1f)) {
             when {
-                loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                loading || refreshing -> CircularProgressIndicator(Modifier.align(Alignment.Center))
                 scopes.isEmpty() -> Text(stringResource(R.string.import_no_gallery),
                     Modifier.align(Alignment.Center))
                 showAlbums -> LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -199,11 +205,16 @@ internal fun GalleryPickerScreen(
                         }
                     }
                 }
-                page.items.isEmpty() -> Text(stringResource(R.string.import_no_items), Modifier.align(Alignment.Center))
+                media.loadState.refresh is LoadState.Error -> TextButton(
+                    onClick = { media.retry() }, modifier = Modifier.align(Alignment.Center)) {
+                    Text(stringResource(R.string.import_retry))
+                }
+                media.itemCount == 0 -> Text(stringResource(R.string.import_no_items), Modifier.align(Alignment.Center))
                 else -> LazyVerticalGrid(columns = GridCells.Fixed(3), modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(page.items, key = { it.uri }) { source ->
-                        GalleryTile(source, selection.contains(source), !busy, thumbnailLoader) {
+                    horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    items(media.itemCount, key = media.itemKey { it.uri }) { index ->
+                        val source = media[index]
+                        if (source != null) GalleryTile(source, selection.contains(source), !busy, thumbnailLoader) {
                             selection.toggle(source)
                         }
                     }
@@ -211,22 +222,12 @@ internal fun GalleryPickerScreen(
             }
         }
         if (!showAlbums && active != null) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = {
-                    before = history.last()
-                    history = history.dropLast(1)
-                }, enabled = !busy && history.isNotEmpty()) { Text(stringResource(R.string.import_previous)) }
-                Text(stringResource(R.string.import_page, history.size + 1))
-                TextButton(onClick = {
-                    val next = page.nextBeforeId
-                    if (next != null) { history = history + listOf(before); before = next }
-                }, enabled = !busy && page.nextBeforeId != null) { Text(stringResource(R.string.import_next)) }
-            }
+            if (media.loadState.append is LoadState.Error || media.loadState.prepend is LoadState.Error)
+                TextButton(onClick = { media.retry() }) { Text(stringResource(R.string.import_retry)) }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { selection.togglePage(page.items) },
-                    enabled = !busy && page.items.isNotEmpty(), modifier = Modifier.weight(1f)) {
-                    Text(stringResource(R.string.import_select_page))
+                OutlinedButton(onClick = { selection.togglePage(media.itemSnapshotList.items) },
+                    enabled = !busy && media.itemCount > 0, modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.import_select_loaded))
                 }
                 OutlinedButton(onClick = {
                     val scope = active ?: return@OutlinedButton
