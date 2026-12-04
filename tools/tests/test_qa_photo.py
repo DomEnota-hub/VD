@@ -6,10 +6,20 @@ import unittest
 import xml.etree.ElementTree as ET
 import zlib
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from qa_photo import fixture_png, document_control, secure_focused_dialog
+from qa_photo import fixture_png, document_control, secure_focused_dialog, pending_photo_uri
 
 
 class PhotoQaTest(unittest.TestCase):
+    def test_pending_photo_lookup_requires_one_unambiguous_exact_name(self):
+        name = "arcanum-qa-photo.png"
+        pending = f"Row: 1 _id=42, _display_name={name}, is_pending=1"
+        decoy = "Row: 0 _id=7, _display_name=arcanum-qa-photoXpng, is_pending=1"
+        self.assertEqual(pending_photo_uri(decoy + "\n" + pending, name),
+                         "content://media/external_primary/downloads/42")
+        self.assertIsNone(pending_photo_uri("", name))
+        self.assertIsNone(pending_photo_uri(pending.replace("is_pending=1", "is_pending=0"), name))
+        self.assertIsNone(pending_photo_uri(pending + "\n" + pending.replace("_id=42", "_id=43"), name))
+
     def test_fixture_is_valid_bounded_real_png(self):
         png = fixture_png()
         self.assertEqual(png[:8], b'\x89PNG\r\n\x1a\n')

@@ -45,3 +45,14 @@ def secure_focused_dialog(report, package):
     return bool(re.search(r'\bpackage=' + re.escape(package) + r'(?=\s)', body) and
                 re.search(r'\bty=APPLICATION(?=\s|\})', body) and flags and
                 re.search(r'\bSECURE\b', flags.group(1)))
+
+
+def pending_photo_uri(rows, filename):
+    """Select exactly one pending row with the generated display name."""
+    pattern = (r"Row: \d+ _id=([1-9]\d*), _display_name=" + re.escape(filename)
+               + r", is_pending=([01])")
+    matches = [match.groups() for row in rows.splitlines()
+               if (match := re.fullmatch(pattern, row.strip()))]
+    if len(matches) != 1 or matches[0][1] != "1":
+        return None
+    return "content://media/external_primary/downloads/" + matches[0][0]

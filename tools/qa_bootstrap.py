@@ -10,7 +10,7 @@ import sys
 import time
 import xml.etree.ElementTree as ET
 from qa_ui import find_label, password_field, permission_deny_button
-from qa_photo import fixture_png, document_control, secure_focused_dialog, DOCUMENT_PACKAGES
+from qa_photo import fixture_png, document_control, secure_focused_dialog, pending_photo_uri, DOCUMENT_PACKAGES
 
 repo = Path(__file__).resolve().parents[1]
 sdk = Path(sys.argv[1]).resolve()
@@ -370,18 +370,25 @@ def native_photo_flow(package):
     filename = "arcanum-qa-photo.png"
     png = fixture_png()
     (out / "photo-fixture-source.png").write_bytes(png)
-    created = run("-s", "emulator-5554", "shell", "content", "insert", "--uri",
-        "content://media/external_primary/downloads", "--bind", "_display_name:s:" + filename,
-        "--bind", "mime_type:s:image/png", "--bind", "relative_path:s:Download/", "--bind", "is_pending:i:1")
-    (out / "photo-source-create.txt").write_text(created)
-    match = re.search(r"Inserted (content://media/external_primary/downloads/\d+)", created)
-    if not match:
-        raise AssertionError("Synthetic MediaStore Downloads row was not created")
-    source_uri = match.group(1)
-    written = subprocess.run([adb, "-s", "emulator-5554", "shell", "content", "write", "--uri", source_uri],
-        input=png, env=env, check=True, capture_output=True, timeout=30)
-    (out / "photo-source-write.txt").write_bytes(written.stdout + written.stderr)
-    run("-s", "emulator-5554", "shell", "content", "update", "--uri", source_uri, "--bind", "is_pending:i:0")
+    collection = "content://media/external_primary/downloads"
+    def content_command(report, *args, data=None):
+        proc = subprocess.run([adb, "-s", "emulator-5554", "shell", "content", *args],
+            input=data, env=env, capture_output=True, timeout=30)
+        (out / report).write_bytes(proc.stdout + proc.stderr)
+        if proc.returncode != 0 or proc.stderr.strip():
+            raise AssertionError(f"MediaStore fixture command failed; see {report}")
+        return proc.stdout.decode("utf-8")
+
+    content_command("photo-source-create.txt", "insert", "--uri", collection,
+        "--bind", "_display_name:s:" + filename, "--bind", "mime_type:s:image/png",
+        "--bind", "relative_path:s:Download/", "--bind", "is_pending:i:1")
+    rows = content_command("photo-source-query.txt", "query", "--uri",
+        collection + "?includePending=1", "--projection", "_id:_display_name:is_pending")
+    source_uri = pending_photo_uri(rows, filename)
+    if source_uri is None:
+        raise AssertionError("Expected exactly one pending synthetic Downloads row; see photo-source-query.txt")
+    content_command("photo-source-write.txt", "write", "--uri", source_uri, data=png)
+    content_command("photo-source-publish.txt", "update", "--uri", source_uri, "--bind", "is_pending:i:0")
     def source_bytes():
         return subprocess.run([adb, "-s", "emulator-5554", "exec-out", "content", "read", "--uri", source_uri],
             env=env, check=True, capture_output=True, timeout=30).stdout
