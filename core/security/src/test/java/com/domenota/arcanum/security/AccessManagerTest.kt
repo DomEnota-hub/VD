@@ -2,10 +2,12 @@ package com.domenota.arcanum.security
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
@@ -225,6 +227,31 @@ class AccessManagerTest {
         assertFalse(pending.await())
         assertFalse(access.state.value.unlocked)
     }
+    @Test fun verifiedPinPublishesOnCallerAndCannotUndoLockDuringHandoff() = runBlocking<Unit> {
+        configurePin()
+        val caller = TestCoroutineScheduler()
+        val worker = TestCoroutineScheduler()
+        val manager = AccessManager(context, { now }, { bioAvailable }, StandardTestDispatcher(worker))
+        val scope = CoroutineScope(StandardTestDispatcher(caller))
+
+        val stale = scope.async { manager.unlockWithPin("246810") }
+        caller.runCurrent()
+        worker.runCurrent()
+        assertFalse("Worker must not publish the unlock", manager.state.value.unlocked)
+        manager.lock()
+        caller.runCurrent()
+        assertFalse(stale.await())
+        assertFalse(manager.state.value.unlocked)
+
+        val fresh = scope.async { manager.unlockWithPin("246810") }
+        caller.runCurrent()
+        worker.runCurrent()
+        assertFalse(manager.state.value.unlocked)
+        caller.runCurrent()
+        assertTrue(fresh.await())
+        assertTrue(manager.state.value.unlocked)
+    }
+
     @Test fun lockingDuringConfigurationCannotDisableProtection() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         access = AccessManager(context, { now }, { bioAvailable }, dispatcher)

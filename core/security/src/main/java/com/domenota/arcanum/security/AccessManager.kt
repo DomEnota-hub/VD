@@ -170,7 +170,20 @@ class AccessManager(
         }
     }
 
-    suspend fun unlockWithPin(pin: String): Boolean = verifyPin(pin, forConfiguration = false) != null
+    suspend fun unlockWithPin(pin: String): Boolean {
+        val proofRevision = verifyPin(pin, forConfiguration = false) ?: return false
+        // Crypto and attempt persistence run off-thread. Publish on the caller's context
+        // (main for the Activity), after rechecking any lock that happened during dispatch.
+        currentCoroutineContext().ensureActive()
+        return synchronized(monitor) {
+            if (persistenceFailed || revision != proofRevision || !state.value.mode.hasPin) {
+                false
+            } else {
+                mutableState.value = state.value.copy(unlocked = true)
+                true
+            }
+        }
+    }
 
     suspend fun authorizeConfigurationWithPin(pin: String): ConfigurationPermit? {
         val proofRevision = verifyPin(pin, forConfiguration = true) ?: return null
@@ -215,7 +228,6 @@ class AccessManager(
                 return@synchronized null
             }
             persist(preferences.edit().remove("attempts").remove("blocked_until"))
-            if (!forConfiguration) mutableState.value = state.value.copy(unlocked = true)
             revision
         }
     }

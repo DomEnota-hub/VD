@@ -1,0 +1,5 @@
+# CI №78/79: publication of verified PIN result
+
+Integration №78 (47352566995) had one failing app test: pendingWakeCannotPromoteStoppedActivity on API 35. The XML identified CalledFromWrongThreadException during Compose snapshot notification on the crypto worker. Integration №79 (47354643568) switched Compose collectors to Main.immediate; the wake test did not fail, but all four cold/warm Share checks on APIs 26/35 timed out in the Compose idle loop after PIN entry, before privacy/package verification. See artifacts 15850748978 and 15851508963.
+
+This change keeps the default Compose context and returns successful PIN verification to the caller (the Activity's Main context) before publishing unlocked. Derivation and persistence stay on the worker; current revision and mode are rechecked under the same lock before publication. Added a dual-scheduler regression for lock between worker verification and publication, and a fresh successful PIN. Existing UI tests remain unchanged. No file removal, signature or release changes. Local Gradle bootstrap could not resolve the Android Gradle plugin; compile and all test results are pending a fresh CI run.

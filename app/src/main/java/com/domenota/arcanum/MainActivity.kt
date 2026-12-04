@@ -44,7 +44,6 @@ import androidx.lifecycle.LifecycleOwner
 import com.domenota.arcanum.designsystem.ArcanumTheme
 import com.domenota.arcanum.security.EntryScreen
 import com.domenota.arcanum.security.entryScreen
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import java.util.Locale
 
@@ -154,10 +153,8 @@ class MainActivity : FragmentActivity() {
         )
         setContent {
             ArcanumTheme {
-                // The manager emits from a crypto worker. Keep the Compose snapshot
-                // writes on Android's main dispatcher, including in host UI tests.
-                val access by security.access.collectAsState(context = Dispatchers.Main.immediate)
-                val setup by security.setup.collectAsState(context = Dispatchers.Main.immediate)
+                val access by security.access.collectAsState()
+                val setup by security.setup.collectAsState()
                 val rootState = rememberSaveableStateHolder()
                 val route = entryScreen(access, setup)
                 val options = security.options
