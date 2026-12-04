@@ -18,6 +18,10 @@ import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.ViewStream
 import androidx.compose.material.icons.filled.Sort
+import androidx.compose.material.icons.filled.FilterAlt
+import androidx.compose.material.icons.filled.SwapVert
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material3.*
@@ -47,13 +51,24 @@ import kotlinx.coroutines.launch
 internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                             isAuthorized: () -> Boolean, modifier: Modifier = Modifier,
                             categoryId: String? = null, tagId: String? = null,
-                            onExport: ((List<String>) -> Unit)? = null) {
-    var typed by remember(section) { mutableStateOf("") }
-    var applied by remember(section) { mutableStateOf("") }
-    var kind by remember(section) { mutableStateOf(LibraryKind.ALL) }
-    var sort by remember(section) { mutableStateOf(LibrarySort.NEWEST) }
+                            onExport: ((List<String>) -> Unit)? = null,
+                            collectionId: String? = null, personId: String? = null,
+                            withoutCategory: Boolean = false) {
     val context = LocalContext.current
     val preferences = remember(context) { context.getSharedPreferences("library_display", android.content.Context.MODE_PRIVATE) }
+    val sessionStore: LibrarySessionStore = viewModel()
+    val session=remember(section,categoryId,tagId,collectionId,personId,withoutCategory) {
+        val initial=runCatching {LibrarySort.valueOf(preferences.getString("sort",LibrarySort.NEWEST.name)!!)}.getOrDefault(LibrarySort.NEWEST)
+        sessionStore.obtain(listOf(section.name,categoryId,tagId,collectionId,personId,withoutCategory).joinToString(":"),
+            initial,if(preferences.contains("ascending")) preferences.getBoolean("ascending",false) else null)
+    }
+    var typed by session.typed;var applied by session.applied;var kind by session.kind;var sort by session.sort
+    var ascending by session.ascending;var advanced by session.filters
+    var showFilters by remember {mutableStateOf(false)}
+    val gridState=rememberLazyGridState(session.firstIndex,session.firstOffset)
+    LaunchedEffect(gridState) {snapshotFlow {gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset}.collect {
+        session.firstIndex=it.first;session.firstOffset=it.second
+    }}
     var columns by remember(preferences) { mutableIntStateOf(preferences.getInt("grid", 3).coerceIn(2, 4)) }
     var feed by remember(preferences) { mutableStateOf(preferences.getBoolean("feed", false)) }
     var labels by remember(preferences) { mutableStateOf(preferences.getBoolean("labels", false)) }
@@ -70,8 +85,10 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     val photos = remember(catalog) { PrivatePhotos(context, isAuthorized) }
     DisposableEffect(photos) { onDispose { photos.clearMemory() } }
     LaunchedEffect(typed) { delay(250); applied = typed }
-    val query = remember(section, kind, applied, sort, categoryId, tagId) {
-        LibraryQuery(section, kind, applied, sort, categoryId, tagId)
+    val query = remember(section, kind, applied, sort, categoryId, tagId, collectionId, personId, withoutCategory, advanced, ascending) {
+        advanced.copy(scope=section,kind=kind,text=applied,sort=sort,categoryId=categoryId ?: advanced.categoryId,
+            tagId=tagId ?: advanced.tagId,collectionId=collectionId ?: advanced.collectionId,personId=personId ?: advanced.personId,
+            withoutCategory=if(categoryId!=null) false else withoutCategory || advanced.withoutCategory,ascending=ascending)
     }
     val flow = remember(catalog, query) {
         Pager(PagingConfig(pageSize = 60, prefetchDistance = 12, enablePlaceholders = false,
@@ -101,6 +118,11 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
             trailingIcon = { if (typed.isNotEmpty()) TextButton(onClick = { typed = ""; applied = "" }) {
                 Text(stringResource(R.string.import_clear))
             } })
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+            Text("Фильтры: ${query.filterCount()}",modifier=Modifier.weight(1f),style=MaterialTheme.typography.bodySmall)
+            IconButton(onClick={showFilters=true}) {Icon(Icons.Default.FilterAlt,"Расширенные фильтры")}
+            if(advanced.filterCount()>0) TextButton(onClick={advanced=LibraryQuery()}) {Text("Сбросить фильтры")}
+        }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             LibraryKind.entries.forEach { value ->
@@ -123,12 +145,19 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                     Text(stringResource(sortLabel(sort)))
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    LibrarySort.entries.forEach { value ->
+                    LibrarySort.entries.filter {it!=LibrarySort.OLDEST && (collectionId!=null || it !in setOf(LibrarySort.SEASON,LibrarySort.EPISODE))}.forEach { value ->
                         DropdownMenuItem(text = { Text(stringResource(sortLabel(value))) },
-                            onClick = { sort = value; menu = false })
+                            onClick = {
+                                sort=value;ascending=value in setOf(LibrarySort.TITLE,LibrarySort.SEASON,LibrarySort.EPISODE)
+                                preferences.edit().putString("sort",value.name).putBoolean("ascending",ascending!!).apply();menu=false
+                            })
                     }
                 }
             }
+            IconButton(onClick={
+                ascending=!(ascending ?: (sort in setOf(LibrarySort.OLDEST,LibrarySort.TITLE,LibrarySort.SEASON,LibrarySort.EPISODE)))
+                preferences.edit().putBoolean("ascending",ascending!!).apply()
+            }) {Icon(Icons.Default.SwapVert,if(ascending==true)"По возрастанию" else "По убыванию")}
             Spacer(Modifier.weight(1f))
             var displayMenu by remember { mutableStateOf(false) }
             Box {
@@ -179,7 +208,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                     R.string.empty_library else R.string.empty_section),
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        LazyVerticalGrid(columns = GridCells.Fixed(if (feed) 1 else columns), modifier = Modifier.fillMaxWidth().weight(1f),
+        LazyVerticalGrid(columns = GridCells.Fixed(if (feed) 1 else columns), state=gridState, modifier = Modifier.fillMaxWidth().weight(1f),
             verticalArrangement = Arrangement.spacedBy(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(media.itemCount, key = media.itemKey { it.id }) { index ->
                 val item = media[index]
@@ -222,6 +251,8 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
             }
         }
     }
+    if(showFilters && isAuthorized()) LibraryFiltersSheet(catalog,query,isAuthorized,categoryId,collectionId,personId,tagId,
+        onClose={showFilters=false},onApply={advanced=it;showFilters=false})
     viewing?.takeIf { isAuthorized() }?.let { item ->
         val active = section != LibraryScope.TRASH && item.trashedAt == null
         val onFavorite: (() -> Unit)? = if (!active) null else ({

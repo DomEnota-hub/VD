@@ -76,7 +76,8 @@ internal fun ImportQueueScreen(
     onResume: suspend (String) -> Unit, onPause: suspend (String) -> Unit,
     onRetry: suspend (String, String) -> Unit,
     onKeepBoth: suspend (ImportItemEntity) -> Unit,
-    onRegrant: (ImportItemEntity) -> Unit
+    onRegrant: (ImportItemEntity) -> Unit,
+    onFinishMove: ((ImportItemEntity) -> Unit)? = null
 ) {
     var selected by remember(initialBatch) { mutableStateOf(initialBatch) }
     var batches by remember(dao) { mutableStateOf(emptyList<ImportBatchEntity>()) }
@@ -209,6 +210,12 @@ internal fun ImportQueueScreen(
                         if (item.state == "FAILED" && item.errorCode in setOf("SOURCE_PERMISSION", "SOURCE_UNAVAILABLE")) {
                             TextButton(onClick = { if (isAuthorized()) onRegrant(item) }, enabled = !busy && active == null) {
                                 Text(stringResource(R.string.import_regrant))
+                            }
+                        }
+                        if (item.state == "SOURCE_RETAINED" && value?.mode == "MOVE" && onFinishMove != null) {
+                            TextButton(onClick = { if (isAuthorized()) onFinishMove(item) },
+                                enabled = !busy && active == null && value.runState == "READY") {
+                                Text("Завершить перенос")
                             }
                         }
                         if (item.state == "DUPLICATE_PENDING") {

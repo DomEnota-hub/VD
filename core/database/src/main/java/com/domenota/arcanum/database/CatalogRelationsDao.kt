@@ -37,7 +37,7 @@ abstract class CatalogRelationsDao {
     @Query("SELECT COUNT(*) FROM media WHERE id=:id AND trashedAt IS NULL") protected abstract suspend fun active(id: String): Int
     @Query("""SELECT c.id,c.name,COUNT(m.id) AS count,c.kind,c.description FROM collections c
         LEFT JOIN media_collections l ON l.collectionId=c.id LEFT JOIN media m ON m.id=l.mediaId AND m.trashedAt IS NULL
-        WHERE :term='' OR instr(lower(c.name),lower(:term))>0 GROUP BY c.id
+        WHERE :term='' OR instr(c.normalizedName,:term)>0 GROUP BY c.id
         ORDER BY c.sortOrder,c.name COLLATE NOCASE,c.id LIMIT :limit OFFSET :offset""")
     abstract fun collections(term: String, limit: Int = 200, offset: Int = 0): Flow<List<DirectoryRow>>
     @Query("""SELECT p.id,p.name,COUNT(DISTINCT m.id) AS count,'' AS kind,p.description FROM people p
@@ -58,11 +58,48 @@ abstract class CatalogRelationsDao {
     @Update protected abstract suspend fun updateTag(row: TagEntity): Int
     @Insert protected abstract suspend fun insertTag(row: TagEntity)
 
+    @Query("SELECT * FROM categories WHERE id=:id") abstract suspend fun category(id: String): CategoryEntity?
+    @Query("SELECT * FROM categories ORDER BY sortOrder,name,id LIMIT :limit OFFSET :offset")
+    abstract suspend fun categoryPage(limit: Int=200,offset: Int=0): List<CategoryEntity>
+    @Insert protected abstract suspend fun insertCategory(row: CategoryEntity)
+    @Update protected abstract suspend fun updateCategory(row: CategoryEntity): Int
+    @Query("DELETE FROM categories WHERE id=:id") protected abstract suspend fun deleteCategoryRow(id: String): Int
+    @Transaction
+    open suspend fun saveCategory(row: CategoryEntity,authorized: () -> Boolean) {
+        requireCatalogAccess(authorized);require(catalogName(row.name).length in 1..120)
+        val clean=row.copy(name=catalogName(row.name),normalizedName=catalogKey(row.name))
+        if(category(row.id)==null) insertCategory(clean) else check(updateCategory(clean)==1)
+        requireCatalogAccess(authorized)
+    }
+    @Query("SELECT COUNT(*) FROM collections WHERE parentId=:id") protected abstract suspend fun childCount(id: String): Int
+    @Query("""SELECT c.id,c.name,COUNT(m.id) AS count,c.icon AS kind,'' AS description FROM categories c
+        LEFT JOIN media m ON m.categoryId=c.id AND m.trashedAt IS NULL
+        WHERE :term='' OR instr(c.normalizedName,:term)>0 GROUP BY c.id
+        ORDER BY c.sortOrder,c.normalizedName,c.id LIMIT :limit OFFSET :offset""")
+    abstract fun categoryDirectory(term: String,limit: Int=200,offset: Int=0): Flow<List<DirectoryRow>>
+    @Query("""SELECT t.id,t.name,COUNT(m.id) AS count,'' AS kind,'' AS description FROM tags t
+        LEFT JOIN media_tags l ON l.tagId=t.id LEFT JOIN media m ON m.id=l.mediaId AND m.trashedAt IS NULL
+        WHERE :term='' OR instr(replace(t.normalizedName,'ё','е'),:term)>0 OR EXISTS(SELECT 1 FROM tag_aliases a WHERE a.tagId=t.id AND instr(a.normalizedName,:term)>0)
+        GROUP BY t.id ORDER BY t.normalizedName,t.id LIMIT :limit OFFSET :offset""")
+    abstract fun tagDirectory(term: String,limit: Int=200,offset: Int=0): Flow<List<DirectoryRow>>
+    @Query("SELECT MIN(sortOrder) FROM categories") protected abstract suspend fun categoryFirst(): Long?
+    @Query("SELECT MIN(sortOrder) FROM collections") protected abstract suspend fun collectionFirst(): Long?
+    @Transaction
+    open suspend fun moveToFirst(kind: String,id: String,authorized: () -> Boolean) {
+        requireCatalogAccess(authorized)
+        when(kind) {
+            "CATEGORY" -> updateCategory(requireNotNull(category(id)).copy(sortOrder=Math.subtractExact(categoryFirst() ?: 0,1)))
+            "COLLECTION" -> updateCollection(requireNotNull(collection(id)).copy(sortOrder=Math.subtractExact(collectionFirst() ?: 0,1)))
+            else -> error("Ordering unsupported")
+        }
+        requireCatalogAccess(authorized)
+    }
     @Transaction
     open suspend fun saveCollection(row: CollectionEntity, authorized: () -> Boolean) {
         requireCatalogAccess(authorized)
         require(catalogName(row.name).length in 1..120 && row.description.length <= 8000 && row.kind in setOf("PLAIN","SERIES"))
         require(row.parentId != row.id)
+        if(row.kind=="SERIES") require(childCount(row.id)==0) { "SERIES_CANNOT_CONTAIN_COLLECTIONS" }
         var parent = row.parentId
         val seen = mutableSetOf(row.id)
         while (parent != null) {
@@ -71,7 +108,7 @@ abstract class CatalogRelationsDao {
             require(value.kind == "PLAIN" && row.kind == "PLAIN") { "SERIES_NESTING_UNSUPPORTED" }
             parent = value.parentId
         }
-        val clean = row.copy(name = catalogName(row.name))
+        val clean = row.copy(name = catalogName(row.name),normalizedName=catalogKey(row.name))
         if (collection(row.id) == null) insertCollection(clean) else check(updateCollection(clean) == 1)
         requireCatalogAccess(authorized)
     }
@@ -114,7 +151,7 @@ abstract class CatalogRelationsDao {
     @Transaction
     open suspend fun deleteDirectory(kind: String, id: String, authorized: () -> Boolean) {
         requireCatalogAccess(authorized)
-        when(kind) { "COLLECTION" -> deleteCollectionRow(id); "PERSON" -> deletePersonRow(id); "TAG" -> deleteTagRow(id); else -> error("Unknown directory") }
+        when(kind) { "CATEGORY" -> deleteCategoryRow(id); "COLLECTION" -> deleteCollectionRow(id); "PERSON" -> deletePersonRow(id); "TAG" -> deleteTagRow(id); else -> error("Unknown directory") }
         // Only relations/metadata are removed. No private or external file API here.
         requireCatalogAccess(authorized)
     }

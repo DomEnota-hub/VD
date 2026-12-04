@@ -1,0 +1,202 @@
+package com.domenota.arcanum
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.unit.dp
+import com.domenota.arcanum.database.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import java.util.UUID
+
+@Composable
+internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,authorized: () -> Boolean,
+    modifier: Modifier=Modifier,onExport: ((List<String>)->Unit)?=null) {
+    val dao=catalog.relationsDao()
+    var term by rememberSaveable(kind) { mutableStateOf("") }
+    var offset by rememberSaveable(kind) { mutableIntStateOf(0) }
+    var rows by remember(kind) { mutableStateOf(emptyList<DirectoryRow>()) }
+    var selected by remember(kind) { mutableStateOf<DirectoryRow?>(null) }
+    var editor by remember(kind) { mutableStateOf<String?>(null) }
+    var deletion by remember(kind) { mutableStateOf<DirectoryRow?>(null) }
+    var failure by remember { mutableStateOf(false) }
+    var revision by remember { mutableIntStateOf(0) }
+    var unused by rememberSaveable(kind) { mutableStateOf(false) }
+    var peopleGrid by rememberSaveable { mutableStateOf(true) }
+    val scope=rememberCoroutineScope()
+    fun action(block: suspend ()->Unit) {
+        if(!authorized()) return
+        scope.launch { try { requireCatalogAccess(authorized);block() }
+            catch(c: CancellationException) { throw c }
+            catch(_: Exception) { failure=true } }
+    }
+    LaunchedEffect(kind,term,offset,revision) {
+        failure=false
+        try {
+            requireCatalogAccess(authorized)
+            val flow=when(kind) {
+                "CATEGORY"->dao.categoryDirectory(catalogKey(term),200,offset)
+                "TAG"->dao.tagDirectory(catalogKey(term),200,offset)
+                "PERSON"->dao.people(catalogKey(term),200,offset)
+                else->dao.collections(catalogKey(term),200,offset)
+            }
+            flow.collect { requireCatalogAccess(authorized);rows=it }
+        } catch(c: CancellationException) {throw c} catch(_: Exception) {failure=true}
+    }
+    val group=selected
+    if(group!=null) {
+        BackHandler {selected=null}
+        Column(modifier) {
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                TextButton(onClick={selected=null}) {Text("Назад")}
+                Text(group.name,style=MaterialTheme.typography.titleMedium,modifier=Modifier.weight(1f))
+                if(group.id!="__uncategorized") TextButton(onClick={editor=group.id}) {Text("Изменить")}
+            }
+            if(group.description.isNotBlank()) Text(group.description,modifier=Modifier.padding(8.dp))
+            LibraryBrowser(catalog,LibraryScope.ALL,authorized,Modifier.weight(1f),
+                categoryId=if(kind=="CATEGORY" && group.id!="__uncategorized") group.id else null,
+                tagId=if(kind=="TAG") group.id else null,
+                collectionId=if(kind=="COLLECTION") group.id else null,
+                personId=if(kind=="PERSON") group.id else null,
+                withoutCategory=group.id=="__uncategorized",onExport=onExport)
+        }
+    } else Column(modifier,verticalArrangement=Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment=Alignment.CenterVertically) {
+            OutlinedTextField(term,{term=it.take(120);offset=0},singleLine=true,label={Text("Поиск")},modifier=Modifier.weight(1f))
+            IconButton(onClick={editor=""}) {Icon(Icons.Default.Add,"Создать")}
+            if(kind=="PERSON") IconButton(onClick={peopleGrid=!peopleGrid}) {Icon(if(peopleGrid) Icons.Default.ViewList else Icons.Default.GridView,"Вид")}
+        }
+        if(kind in setOf("TAG","PERSON")) FilterChip(unused,{unused=!unused},{Text("Без материалов")})
+        if(kind=="CATEGORY") OutlinedButton(onClick={selected=DirectoryRow("__uncategorized","Без категории",0)}) {Text("Без категории")}
+        if(failure) TextButton(onClick={revision++}) {Text("Не удалось загрузить. Повторить")}
+        val visible=if(unused) rows.filter {it.count==0} else rows
+        if(visible.isEmpty() && !failure) Text(if(term.isNotBlank() || unused) "Ничего не найдено" else "Пока нет записей. Создайте первую кнопкой «+».")
+        if(kind=="PERSON" && peopleGrid) LazyVerticalGrid(GridCells.Fixed(3),Modifier.weight(1f),
+            horizontalArrangement=Arrangement.spacedBy(6.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+            items(visible,key={it.id}) {row ->
+                Card(onClick={if(authorized()) selected=row}) {
+                    Column(Modifier.fillMaxWidth().padding(8.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+                        Icon(Icons.Default.Person,null,Modifier.fillMaxWidth().aspectRatio(1f))
+                        Text(row.name)
+                        Text(pluralStringResource(R.plurals.material_count,row.count,row.count),style=MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        } else LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+            items(visible,key={it.id}) {row ->
+                OutlinedCard(onClick={if(authorized()) selected=row}) {
+                    Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically) {
+                        Icon(when(kind) {"PERSON"->Icons.Default.Person;"TAG"->Icons.Default.Label;else->Icons.Default.Folder},null)
+                        Column(Modifier.weight(1f).padding(start=8.dp)) {
+                            Text(row.name);Text(pluralStringResource(R.plurals.material_count,row.count,row.count),style=MaterialTheme.typography.bodySmall)
+                        }
+                        var menu by remember(row.id) {mutableStateOf(false)}
+                        Box {
+                            IconButton(onClick={menu=true}) {Icon(Icons.Default.MoreVert,"Действия")}
+                            DropdownMenu(menu,{menu=false}) {
+                                DropdownMenuItem({Text("Изменить")},{menu=false;editor=row.id})
+                                if(kind in setOf("CATEGORY","COLLECTION")) DropdownMenuItem({Text("Переместить в начало")},{menu=false;action {dao.moveToFirst(kind,row.id,authorized)}})
+                                DropdownMenuItem({Text("Удалить запись")},{menu=false;deletion=row})
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Row {
+            TextButton(enabled=offset>0,onClick={offset=(offset-200).coerceAtLeast(0)}) {Text("Предыдущие")}
+            TextButton(enabled=rows.size==200,onClick={offset+=200}) {Text("Следующие")}
+        }
+    }
+    editor?.let { id -> DirectoryEditor(catalog,kind,id,authorized,onClose={editor=null},onSaved={editor=null;selected=null;revision++}) }
+    deletion?.let {row -> AlertDialog(onDismissRequest={deletion=null},title={Text("Удалить «${row.name}»?")},
+        text={Text("Файлы не удаляются. Убираются запись и её связи; дочерние подборки сохранятся отдельно.")},
+        confirmButton={TextButton(onClick={action {dao.deleteDirectory(kind,row.id,authorized);deletion=null}}) {Text("Удалить запись")}},
+        dismissButton={TextButton(onClick={deletion=null}) {Text("Отмена")}}) }
+}
+
+@Composable
+private fun DirectoryEditor(catalog: CatalogDatabase,kind: String,id: String,authorized: ()->Boolean,
+    onClose: ()->Unit,onSaved: ()->Unit) {
+    val dao=catalog.relationsDao();val scope=rememberCoroutineScope()
+    val actualId=remember(id) {id.ifEmpty {UUID.randomUUID().toString()}}
+    var name by remember {mutableStateOf("")};var description by remember {mutableStateOf("")}
+    var aliases by remember {mutableStateOf("")};var originalAliases by remember {mutableStateOf(emptySet<String>())}
+    var series by remember {mutableStateOf(false)};var parent by remember {mutableStateOf<String?>(null)}
+    var parents by remember {mutableStateOf(emptyList<DirectoryRow>())}
+    var parentTerm by remember {mutableStateOf("")};var parentLabel by remember {mutableStateOf("")}
+    var icon by remember {mutableStateOf("Folder")}
+    var ready by remember {mutableStateOf(id.isEmpty())};var saving by remember {mutableStateOf(false)}
+    var error by remember {mutableStateOf<String?>(null)};var dirty by remember {mutableStateOf(false)}
+    var discard by remember {mutableStateOf(false)}
+    fun close() {if(!saving) {if(dirty) discard=true else onClose()}}
+    LaunchedEffect(id,kind) {
+        try {
+            requireCatalogAccess(authorized)
+            if(id.isNotEmpty()) when(kind) {
+                "CATEGORY"->requireNotNull(dao.category(id)).let {name=it.name;icon=it.icon}
+                "TAG"->{name=requireNotNull(dao.tag(id)).name;originalAliases=dao.tagAliases(id).map {it.name}.toSet();aliases=originalAliases.joinToString("\n")}
+                "PERSON"->requireNotNull(dao.person(id)).let {name=it.name;description=it.description;originalAliases=dao.personAliases(id).map {a->a.name}.toSet();aliases=originalAliases.joinToString("\n")}
+                else->requireNotNull(dao.collection(id)).let {name=it.name;description=it.description;series=it.kind=="SERIES";parent=it.parentId;parentLabel=it.parentId?.let {key->dao.collection(key)?.name}.orEmpty()}
+            }
+            ready=true
+        } catch(c: CancellationException) {throw c} catch(_: Exception) {error="Не удалось прочитать запись"}
+    }
+    if(kind=="COLLECTION") LaunchedEffect(dao,parentTerm) {dao.collections(catalogKey(parentTerm),200,0).collect {if(authorized()) parents=it.filter {r->r.id!=actualId && r.kind=="PLAIN"}}}
+    AlertDialog(onDismissRequest=::close,title={Text(if(id.isEmpty()) "Создать запись" else "Изменить запись")},
+        text={Column(Modifier.heightIn(max=480.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(name,{name=it.take(120);dirty=true},label={Text("Название / имя")},enabled=ready && !saving,singleLine=true)
+            if(kind in setOf("PERSON","COLLECTION")) OutlinedTextField(description,{description=it.take(8000);dirty=true},label={Text("Описание")},minLines=2,maxLines=5,enabled=!saving)
+            if(kind in setOf("TAG","PERSON")) OutlinedTextField(aliases,{aliases=it.take(12000);dirty=true},label={Text("Псевдонимы, каждый с новой строки")},minLines=2,maxLines=5,enabled=!saving)
+            if(kind=="PERSON") Text("Совпадающие имена допускаются; записи имеют разные идентификаторы. Автоматического объединения нет.",style=MaterialTheme.typography.bodySmall)
+            if(kind=="CATEGORY") Row {listOf("Folder","Movie","Image","Book").forEach {value ->
+                FilterChip(icon==value,{icon=value;dirty=true},{Icon(when(value) {"Movie"->Icons.Default.Movie;"Image"->Icons.Default.Image;"Book"->Icons.Default.MenuBook;else->Icons.Default.Folder},null)})
+            }}
+            if(kind=="COLLECTION") {
+                Row(verticalAlignment=Alignment.CenterVertically) {Switch(series,{series=it;if(it)parent=null;dirty=true});Text("Сериал")}
+                if(!series) {
+                    var menu by remember {mutableStateOf(false)}
+                    Box {OutlinedButton(onClick={menu=true}) {Text(parentLabel.ifBlank {"Без родительской подборки"})}
+                        DropdownMenu(menu,{menu=false}) {
+                            DropdownMenuItem({Text("Без родителя")},{parent=null;parentLabel="";menu=false;dirty=true})
+                            parents.forEach {row ->DropdownMenuItem({Text(row.name)},{parent=row.id;parentLabel=row.name;menu=false;dirty=true})}
+                        }
+                    }
+                    OutlinedTextField(parentTerm,{parentTerm=it.take(120)},label={Text("Поиск родительской подборки")},singleLine=true)
+                    Text("Вложение не создаёт копий файлов. Циклы запрещены.",style=MaterialTheme.typography.bodySmall)
+                }
+            }
+            error?.let {Text(it,color=MaterialTheme.colorScheme.error)}
+        }},
+        confirmButton={TextButton(enabled=ready && !saving && name.isNotBlank(),onClick={
+            saving=true
+            scope.launch {try {
+                requireCatalogAccess(authorized)
+                val names=aliases.lineSequence().map(::catalogName).filter {it.isNotEmpty()}.distinct().toList()
+                val removed=originalAliases.filter {old->names.none {catalogKey(it)==catalogKey(old)}}
+                when(kind) {
+                    "CATEGORY"->dao.saveCategory((dao.category(actualId) ?: CategoryEntity(actualId,name)).copy(name=name,icon=icon),authorized)
+                    "TAG"->dao.saveTag(actualId,name,names,removed,authorized)
+                    "PERSON"->dao.savePerson((dao.person(actualId) ?: PersonEntity(actualId,name,catalogKey(name))).copy(name=name,description=description),names,removed,authorized)
+                    else->dao.saveCollection((dao.collection(actualId) ?: CollectionEntity(actualId,name)).copy(name=name,description=description,kind=if(series) "SERIES" else "PLAIN",parentId=parent),authorized)
+                }
+                requireCatalogAccess(authorized);onSaved()
+            } catch(c: CancellationException) {throw c} catch(_: Exception) {error="Не удалось сохранить: проверьте имя, совпадения и вложенность."} finally {saving=false}}
+        }) {Text("Сохранить")}},dismissButton={TextButton(enabled=!saving,onClick=::close) {Text("Отмена")}})
+    if(discard) AlertDialog(onDismissRequest={discard=false},title={Text("Не сохранять изменения?")},
+        confirmButton={TextButton(onClick=onClose) {Text("Не сохранять")}},dismissButton={TextButton(onClick={discard=false}) {Text("Продолжить редактирование")}})
+}

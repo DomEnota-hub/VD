@@ -5,7 +5,8 @@ import androidx.room.*
 @Entity(tableName = "collections", foreignKeys = [ForeignKey(entity = CollectionEntity::class,
     parentColumns = ["id"], childColumns = ["parentId"], onDelete = ForeignKey.SET_NULL)], indices = [Index("parentId")])
 data class CollectionEntity(@PrimaryKey val id: String, val name: String, val kind: String = "PLAIN",
-    val description: String = "", val parentId: String? = null, val coverMediaId: String? = null, val sortOrder: Long = 0)
+    val description: String = "", val parentId: String? = null, val coverMediaId: String? = null, val sortOrder: Long = 0,
+    val normalizedName: String = "")
 
 @Entity(tableName = "media_collections", primaryKeys = ["mediaId", "collectionId"], foreignKeys = [
     ForeignKey(entity = MediaEntity::class, parentColumns = ["id"], childColumns = ["mediaId"], onDelete = ForeignKey.CASCADE),

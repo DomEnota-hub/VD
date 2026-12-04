@@ -1,0 +1,36 @@
+package com.domenota.arcanum
+
+import android.content.Intent
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.lifecycle.ViewModel
+import com.domenota.arcanum.database.ImportItemEntity
+
+/** One foreground owner. No proofs, source URIs or pending intents in saved state.
+ * A dead process leaves a durable UNKNOWN attempt; it never replays deletion. */
+internal class MoveOwner: ViewModel() {
+    var target by mutableStateOf<ImportItemEntity?>(null)
+    var prepared: PreparedMove? by mutableStateOf(null)
+    var resultCode: Int? by mutableStateOf(null)
+    var writeResult: Intent? by mutableStateOf(null)
+    var busy by mutableStateOf(false)
+    var reconciled by mutableStateOf(false)
+    var message: String? by mutableStateOf(null)
+    fun deliver(code: Int) { if(prepared!=null && resultCode==null) resultCode=code }
+    fun cancelTarget() { if(!busy) {target=null;writeResult=null} }
+}
+
+@Composable
+internal fun MoveConfirmation(owner: MoveOwner,onConfirm: () -> Unit,onGrantWrite: () -> Unit) {
+    val row=owner.target
+    if(row!=null) AlertDialog(onDismissRequest=owner::cancelTarget,
+        title={Text("Завершить перенос?")},
+        text={Text(if(owner.busy) "Проверяем сохранённый файл и исходник…" else
+            "${row.originalName}\n\nПриложение заново проверит размер и SHA-256 обеих копий. После подтверждения исходник будет удалён, если провайдер и права позволяют это безопасно. При отказе или неопределённости он останется. Может потребоваться системное подтверждение.")},
+        confirmButton={TextButton(enabled=!owner.busy,onClick=onConfirm) {Text("Проверить и переместить")}},
+        dismissButton={TextButton(enabled=!owner.busy,onClick=owner::cancelTarget) {Text("Оставить оригинал")}})
+    owner.message?.let { message -> AlertDialog(onDismissRequest={owner.message=null},
+        title={Text("Перенос")},text={Text(message)},
+        confirmButton={TextButton(onClick={owner.message=null}) {Text("Понятно")}},
+        dismissButton={if(row!=null && !owner.busy) TextButton(onClick={owner.message=null;onGrantWrite()}) {Text("Выбрать тот же файл с правом записи")}}) }
+}

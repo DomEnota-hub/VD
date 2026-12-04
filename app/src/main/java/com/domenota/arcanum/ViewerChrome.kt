@@ -29,7 +29,7 @@ import java.util.Locale
 // White controls, black image surface, red favorite/trash. No editor or external intents.
 internal val viewerFavoriteColor = Color(0xFFFF435E)
 internal val viewerTrashColor = Color(0xFFE55775)
-internal enum class ViewerMetadataField { ALL, CATEGORY, NOTES, TAGS }
+internal enum class ViewerMetadataField { ALL, CATEGORY, TAGS, COLLECTIONS, PEOPLE }
 
 @Composable
 internal fun ViewerHeader(item: MediaEntity, onClose: () -> Unit,
@@ -92,17 +92,16 @@ internal fun ViewerFooter(item: MediaEntity, onInfo: () -> Unit, onFavorite: (()
                     if (onMetadata != null) ViewerMenuItem("В категорию", Icons.Rounded.FolderOpen) {
                         dismiss(); onMetadata(ViewerMetadataField.CATEGORY)
                     }
-                    ViewerMenuItem("Установить как обои", Icons.Rounded.Wallpaper, enabled = false) {}
-                    ViewerMenuItem("Сведения", Icons.Rounded.Info) { dismiss(); onInfo() }
+                    ViewerMenuItem("Карточка материала", Icons.Rounded.Info) { dismiss(); onInfo() }
                     if (onMetadata != null) {
-                        ViewerMenuItem("Заметки", Icons.Rounded.Notes) { dismiss(); onMetadata(ViewerMetadataField.NOTES) }
                         ViewerMenuItem("Теги", Icons.Rounded.Label) { dismiss(); onMetadata(ViewerMetadataField.TAGS) }
-                        ViewerMenuItem("Изменить название и сведения", Icons.Rounded.DriveFileRenameOutline) {
+                        ViewerMenuItem("Коллекции", Icons.Rounded.CollectionsBookmark) { dismiss(); onMetadata(ViewerMetadataField.COLLECTIONS) }
+                        ViewerMenuItem("Люди", Icons.Rounded.People) { dismiss(); onMetadata(ViewerMetadataField.PEOPLE) }
+                        ViewerMenuItem("Организация материала", Icons.Rounded.DriveFileRenameOutline) {
                             dismiss(); onMetadata(ViewerMetadataField.ALL)
                         }
                     }
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), color = Color(0xFF555555))
-                    ViewerMenuItem("Транслировать", Icons.Rounded.Cast, enabled = false) {}
                     additional(::dismiss)
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), color = Color(0xFF555555))
                     ViewerMenuItem("Копировать", Icons.Rounded.ContentCopy, enabled = false) {}

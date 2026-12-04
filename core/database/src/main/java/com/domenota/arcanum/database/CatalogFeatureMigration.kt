@@ -6,6 +6,13 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 /** Additive upgrade. No replacement of originals, existing rows or schema identity. */
 val MIGRATION_3_4 = object : Migration(3, 4) {
     override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE categories ADD COLUMN normalizedName TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE categories ADD COLUMN icon TEXT NOT NULL DEFAULT 'Folder'")
+        db.execSQL("ALTER TABLE categories ADD COLUMN sortOrder INTEGER NOT NULL DEFAULT 0")
+        db.query("SELECT id,name FROM categories").use { c ->
+            while (c.moveToNext()) db.execSQL("UPDATE categories SET normalizedName=? WHERE id=?",
+                arrayOf(catalogKey(c.getString(1)),c.getString(0)))
+        }
         createFeatureTables(db)
         installCatalogSearch(db, rebuild = true)
     }
@@ -13,7 +20,7 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
 
 private fun createFeatureTables(db: SupportSQLiteDatabase) {
     val definitions = listOf(
-        "collections" to "`id` TEXT NOT NULL, `name` TEXT NOT NULL, `kind` TEXT NOT NULL, `description` TEXT NOT NULL, `parentId` TEXT, `coverMediaId` TEXT, `sortOrder` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`parentId`) REFERENCES `collections`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL",
+        "collections" to "`id` TEXT NOT NULL, `name` TEXT NOT NULL, `kind` TEXT NOT NULL, `description` TEXT NOT NULL, `parentId` TEXT, `coverMediaId` TEXT, `sortOrder` INTEGER NOT NULL, `normalizedName` TEXT NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`parentId`) REFERENCES `collections`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL",
         "media_collections" to "`mediaId` TEXT NOT NULL, `collectionId` TEXT NOT NULL, `ordinal` INTEGER NOT NULL, `season` INTEGER, `episode` INTEGER, PRIMARY KEY(`mediaId`,`collectionId`), FOREIGN KEY(`mediaId`) REFERENCES `media`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE, FOREIGN KEY(`collectionId`) REFERENCES `collections`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE",
         "people" to "`id` TEXT NOT NULL, `name` TEXT NOT NULL, `normalizedName` TEXT NOT NULL, `description` TEXT NOT NULL, `portraitStorageName` TEXT, PRIMARY KEY(`id`)",
         "media_people" to "`mediaId` TEXT NOT NULL, `personId` TEXT NOT NULL, PRIMARY KEY(`mediaId`,`personId`), FOREIGN KEY(`mediaId`) REFERENCES `media`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE, FOREIGN KEY(`personId`) REFERENCES `people`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE",

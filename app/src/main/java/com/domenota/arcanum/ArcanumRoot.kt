@@ -171,16 +171,12 @@ fun ArcanumRoot(
                             LibraryBrowser(catalog, section, gate, Modifier.weight(1f), onExport = onExport)
                         } else EmptyState(stringResource(R.string.empty_section))
                     }
-                    Destination.CATEGORIES, Destination.TAGS -> {
-                        val gate = libraryAuthorized
-                        if (gate != null && gate()) OrganizationScreen(catalog, destination == Destination.TAGS,
-                            gate, Modifier.weight(1f))
-                        else EmptyState(stringResource(R.string.empty_section))
-                    }
-                    Destination.ABOUT -> {
-                        Text(stringResource(R.string.version, BuildConfig.VERSION_NAME))
-                        Text(stringResource(R.string.offline_description))
-                        Text(stringResource(R.string.development_status), style = MaterialTheme.typography.bodySmall)
+                    Destination.CATEGORIES, Destination.TAGS, Destination.COLLECTIONS, Destination.PEOPLE -> {
+                        val gate=libraryAuthorized
+                        if(gate!=null && gate()) CatalogDirectoryScreen(catalog,when(destination) {
+                            Destination.CATEGORIES -> "CATEGORY";Destination.TAGS -> "TAG"
+                            Destination.PEOPLE -> "PERSON";else -> "COLLECTION"
+                        },gate,Modifier.weight(1f),onExport)
                     }
                     Destination.SETTINGS -> if (securitySettings != null) securitySettings()
                         else EmptyState(stringResource(R.string.empty_section))

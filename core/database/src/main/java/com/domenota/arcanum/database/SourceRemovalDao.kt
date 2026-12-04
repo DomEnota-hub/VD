@@ -64,8 +64,11 @@ abstract class SourceRemovalDao {
             proof.route.name, catalog.storageName, proof.privateSize, proof.privateSha256, now))
     }
 
+    @Query("UPDATE source_removal_attempts SET state='EXECUTING' WHERE id=:id AND state='REQUESTED'")
+    abstract suspend fun markExecuting(id: String): Int
+
     @Query("""UPDATE source_removal_attempts SET state = :state, outcome = :outcome, finishedAt = :now
-        WHERE id = :id AND state = 'REQUESTED' AND createdAt <= :now""")
+        WHERE id = :id AND state IN ('REQUESTED','EXECUTING') AND createdAt <= :now""")
     protected abstract suspend fun saveOutcome(id: String, state: String, outcome: String, now: Long): Int
 
     /**
@@ -98,7 +101,7 @@ abstract class SourceRemovalDao {
     open suspend fun finishMoveAttempt(id: String, outcome: SourceRemovalOutcome, now: Long): Boolean {
         require(now >= 0L)
         val a = attempt(id) ?: return false
-        if (a.state != "REQUESTED") return false
+        if (a.state !in setOf("REQUESTED", "EXECUTING")) return false
         if (outcome == SourceRemovalOutcome.REMOVED_VERIFIED) {
             val row = requireNotNull(importItem(a.itemId))
             val current = requireNotNull(media(a.itemId))
@@ -120,7 +123,7 @@ abstract class SourceRemovalDao {
      * not eligible for replay. A late outcome cannot overwrite this state.
      */
     @Query("""UPDATE source_removal_attempts SET state = 'UNKNOWN', outcome = 'INDETERMINATE',
-        finishedAt = CASE WHEN createdAt > :now THEN createdAt ELSE :now END WHERE state = 'REQUESTED'""")
+        finishedAt = CASE WHEN createdAt > :now THEN createdAt ELSE :now END WHERE state IN ('REQUESTED','EXECUTING')""")
     protected abstract suspend fun markInterruptedUnknown(now: Long): Int
 
     suspend fun recoverInterrupted(now: Long): Int {

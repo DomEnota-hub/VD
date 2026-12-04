@@ -20,6 +20,13 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.result.IntentSenderRequest
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.withLock
+import com.domenota.arcanum.database.SourceRemovalRoute
+import com.domenota.arcanum.storage.PrivateFileStore
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.compose.runtime.*
@@ -52,6 +59,7 @@ class MainActivity : FragmentActivity() {
     private lateinit var importInbox: ImportInbox
     private lateinit var regrantInbox: ImportRegrantInbox
     private lateinit var exportInbox: ExportInbox
+    private lateinit var moveOwner: MoveOwner
     private var importNotice by mutableStateOf<Int?>(null)
     private var gallerySession by mutableStateOf<String?>(null)
     private var galleryPermissionRevision by mutableIntStateOf(0)
@@ -77,6 +85,12 @@ class MainActivity : FragmentActivity() {
     }
     private val regrantLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         regrantInbox.receive(if (result.resultCode == Activity.RESULT_OK) result.data else null)
+    }
+    private val moveSystemLauncher = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        moveOwner.deliver(result.resultCode) // Opaque until PIN/foreground reauthorization.
+    }
+    private val moveWriteLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) moveOwner.writeResult = result.data
     }
     private val exportFolderLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) exportInbox.receive(result.data)
@@ -118,6 +132,7 @@ class MainActivity : FragmentActivity() {
         importInbox = ViewModelProvider(this)[ImportInbox::class.java]
         regrantInbox = ViewModelProvider(this)[ImportRegrantInbox::class.java]
         exportInbox = ViewModelProvider(this)[ExportInbox::class.java]
+        moveOwner = ViewModelProvider(this)[MoveOwner::class.java]
         if (savedInstanceState == null) receiveShare(intent)
         // Recreate prompt callback after rotation, preserving the FragmentActivity prompt session.
         prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this),
@@ -171,6 +186,31 @@ class MainActivity : FragmentActivity() {
                     }
                 }
                 SideEffect { applyPrivacy(options, foreground, route == EntryScreen.CATALOG) }
+                LaunchedEffect(route, foreground, security.busy, security.changeStage, moveOwner.resultCode) {
+                    if (canUseImportUi()) {
+                        if (!moveOwner.reconciled && !moveOwner.busy && moveOwner.prepared == null) {
+                            TransferCoordinator.consumer.withLock {
+                                arcanum.catalog.sourceRemovalDao().recoverInterrupted(System.currentTimeMillis())
+                            }
+                            moveOwner.reconciled = true
+                        }
+                        val prepared = moveOwner.prepared
+                        val result = moveOwner.resultCode
+                        if (prepared != null && result != null && Build.VERSION.SDK_INT >= 30 && !moveOwner.busy) {
+                            moveOwner.busy = true
+                            try {
+                                val success = moveCompletion().finishMediaStoreWriteResult(prepared, result,
+                                    AndroidMoveSources(this@MainActivity, SourceRemovalRoute.MEDIASTORE))
+                                moveOwner.prepared = null; moveOwner.resultCode = null; moveOwner.target = null
+                                moveOwner.message = if (success) "Перенос завершён. Исходник удалён после повторной проверки."
+                                    else "Перенос не завершён или результат требует проверки. Сохранённый материал не удалён."
+                                if (success && canUseImportUi()) resumeImport(prepared.item.batchId)
+                            } catch (cancelled: CancellationException) { throw cancelled }
+                            catch (_: Exception) { moveOwner.message = "Не удалось зафиксировать перенос. Не повторяйте удаление вслепую." }
+                            finally { moveOwner.busy = false }
+                        }
+                    }
+                }
                 var remaining by remember { mutableLongStateOf(0L) }
                 LaunchedEffect(route, access.mode, security.resetToken, security.busy) {
                     if (route == EntryScreen.UNLOCK && access.mode.hasPin) {
@@ -200,6 +240,7 @@ class MainActivity : FragmentActivity() {
                             Text(stringResource(R.string.loading))
                         }
                     } else rootState.SaveableStateProvider("catalog") {
+                        if (canUseImportUi()) MoveConfirmation(moveOwner, ::confirmMove, ::grantMoveWrite)
                         val request = importInbox.authorizedRequest(::canUseImportUi)
                         if (request != null) {
                             val documents = remember(request.id) { DocumentSources(this@MainActivity, ::canUseImportUi) }
@@ -240,7 +281,11 @@ class MainActivity : FragmentActivity() {
                                     onClose = { queueOpen = false; queueBatch = null },
                                     onResume = ::resumeImport, onPause = ::pauseImport,
                                     onRetry = ::retryImport,
-                                    onKeepBoth = ::keepBoth, onRegrant = ::openRegrant)
+                                    onKeepBoth = ::keepBoth, onRegrant = ::openRegrant,
+                                    onFinishMove = { row ->
+                                        if (canUseImportUi() && moveOwner.reconciled && !moveOwner.busy && moveOwner.prepared == null)
+                                            moveOwner.target = row
+                                    })
                             }
                         } else {
                             ArcanumRoot(arcanum.catalog,
@@ -279,6 +324,69 @@ class MainActivity : FragmentActivity() {
                     }
                 }
             }
+        }
+    }
+
+    private fun moveCompletion() = MoveCompletion(arcanum.catalog, PrivateFileStore(this), ::canUseImportUi,
+        { TransferAcceptance.EXTERNAL_SOURCE_REMOVAL })
+
+    private fun grantMoveWrite() {
+        if (!canUseImportUi() || moveOwner.busy) return
+        val row = moveOwner.target ?: return
+        val uri = Uri.parse(row.sourceUri)
+        if (uri.authority != "com.android.externalstorage.documents") {
+            moveOwner.message = "Этот источник не предоставляет поддерживаемый точный доступ для переноса. Оригинал сохранён."
+            return
+        }
+        moveWriteLauncher.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE); type = row.mimeType
+            putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        })
+    }
+
+    private fun confirmMove() {
+        if (!canUseImportUi() || moveOwner.busy || moveOwner.prepared != null) return
+        val row = moveOwner.target ?: return
+        if (!TransferAcceptance.EXTERNAL_SOURCE_REMOVAL) {
+            moveOwner.message = "Реальный перенос разрешён только в приватной preview.4 (версия 5). Оригинал сохранён."
+            return
+        }
+        moveOwner.busy = true
+        lifecycleScope.launch {
+            try {
+                if (!canUseImportUi()) throw ImportAccessDenied()
+                val uri = Uri.parse(row.sourceUri)
+                when {
+                    uri.authority == "media" && Build.VERSION.SDK_INT >= 30 -> {
+                        val source = AndroidMoveSources(this@MainActivity, SourceRemovalRoute.MEDIASTORE)
+                        val pending = moveCompletion().prepareMediaStoreWrite(row.id, source)
+                        if (!canUseImportUi()) throw ImportAccessDenied()
+                        moveOwner.prepared = pending.prepared
+                        moveSystemLauncher.launch(IntentSenderRequest.Builder(pending.request.intentSender).build())
+                    }
+                    uri.authority == "com.android.externalstorage.documents" -> {
+                        moveOwner.writeResult?.let { payload ->
+                            require(payload.data == uri) { "SOURCE_URI_MISMATCH" }
+                            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                            require(payload.flags and flags == flags)
+                            contentResolver.takePersistableUriPermission(uri, flags)
+                            moveOwner.writeResult = null
+                        }
+                        val source = AndroidMoveSources(this@MainActivity, SourceRemovalRoute.DOCUMENT)
+                        val success = moveCompletion().completeDocument(row.id, source)
+                        moveOwner.target = null
+                        moveOwner.message = if (success) "Перенос завершён. Исходник удалён после проверки."
+                            else "Перенос не подтверждён. Материал сохранён; исходник не удаляйте вручную без проверки."
+                        if (success && canUseImportUi()) resumeImport(row.batchId)
+                    }
+                    else -> moveOwner.message = "Провайдер или версия Android не поддерживают безопасный маршрут. Оригинал сохранён."
+                }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) {
+                moveOwner.message = "Не удалось доказать неизменность и права на исходник. Удаление не подтверждено; проверьте журнал и наличие исходника. Для SAF выберите тот же файл с правом записи. Оригинальные байты MediaStore могут требовать отдельного доступа к метаданным."
+            } finally { moveOwner.busy = false }
         }
     }
 

@@ -38,6 +38,9 @@ internal class SafExportFolder(context: Context, val tree: Uri) {
     val root: Uri get()=DocumentsContract.buildDocumentUriUsingTree(tree,treeId)
     fun owned(uri: Uri) {
         requireWrite()
+        contained(uri)
+    }
+    private fun contained(uri: Uri) {
         require(uri.scheme=="content" && uri.authority==tree.authority && uri.query==null && uri.fragment==null)
         val id=DocumentsContract.getDocumentId(uri)
         val prefix=if(treeId.endsWith(':')) treeId else "$treeId/"
@@ -62,7 +65,7 @@ internal class SafExportFolder(context: Context, val tree: Uri) {
             while(c.moveToNext()) {
                 check(++count<=100_000) { "EXPORT_DIRECTORY_TOO_LARGE" }
                 check(!c.isNull(0) && !c.isNull(1) && !c.isNull(2))
-                val uri=DocumentsContract.buildDocumentUriUsingTree(tree,c.getString(0));owned(uri)
+                val uri=DocumentsContract.buildDocumentUriUsingTree(tree,c.getString(0));contained(uri)
                 visit(Document(uri,c.getString(1),c.getString(2),if(c.isNull(3)) -1 else c.getLong(3),if(c.isNull(4)) 0 else c.getInt(4)))
             }
         } ?: throw IOException("EXPORT_DIRECTORY_UNAVAILABLE")
@@ -95,8 +98,9 @@ internal class SafExportFolder(context: Context, val tree: Uri) {
             if(key==catalogKey(clean)) used[0]=true
             else if(key.endsWith(catalogKey(ext))) {
                 val base=doc.name.dropLast(ext.length)
-                if(base.startsWith("$stem (") && base.endsWith(')')) {
-                    base.substring(stem.length+2,base.length-1).toIntOrNull()?.takeIf { it in 1..1000 }?.let { used[it]=true }
+                val normalized=catalogKey(base);val prefix=catalogKey(stem)+" ("
+                if(normalized.startsWith(prefix) && normalized.endsWith(')')) {
+                    normalized.substring(prefix.length,normalized.length-1).toIntOrNull()?.takeIf { it in 1..1000 }?.let { used[it]=true }
                 }
             }
         }

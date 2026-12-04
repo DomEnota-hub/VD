@@ -1,0 +1,23 @@
+package com.domenota.arcanum
+
+import androidx.compose.runtime.mutableStateOf
+import androidx.lifecycle.ViewModel
+import com.domenota.arcanum.database.*
+
+/** Queries/IDs stay only in this process-local VM, hidden by the entry gate.
+ * No search history or personal metadata in saved-instance state/preferences. */
+internal class LibrarySessionStore: ViewModel() {
+    private val sessions=java.util.LinkedHashMap<String,LibrarySession>(24,.75f,true)
+    fun obtain(key: String,sort: LibrarySort,ascending: Boolean?): LibrarySession {
+        sessions[key]?.let {return it}
+        val value=LibrarySession(sort,ascending);sessions[key]=value
+        if(sessions.size>24) sessions.remove(sessions.keys.first())
+        return value
+    }
+}
+internal class LibrarySession(initialSort: LibrarySort,initialAscending: Boolean?) {
+    val typed=mutableStateOf("");val applied=mutableStateOf("")
+    val kind=mutableStateOf(LibraryKind.ALL);val sort=mutableStateOf(initialSort)
+    val ascending=mutableStateOf(initialAscending);val filters=mutableStateOf(LibraryQuery())
+    var firstIndex=0;var firstOffset=0
+}

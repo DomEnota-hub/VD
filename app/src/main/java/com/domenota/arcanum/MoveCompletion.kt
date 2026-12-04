@@ -27,7 +27,8 @@ import java.security.MessageDigest
 import java.util.UUID
 
 /** An exact provider item and fresh revision, never guessed from a file name. */
-internal data class MoveSourceRevision(val identity: String, val size: Long, val mime: String)
+internal data class MoveSourceRevision(val identity: String, val size: Long, val mime: String,
+    val generationModified: Long? = null, val generationAdded: Long? = null)
 
 internal interface MoveSourceReader {
     val route: SourceRemovalRoute
@@ -78,7 +79,7 @@ internal class AndroidMoveSources(context: Context, override val route: SourceRe
             check(c.moveToFirst() && (0..6).none { c.isNull(it) } && c.getLong(0) == id)
             check(c.getInt(5) == 0 && c.getInt(6) == 0)
             val value = MoveSourceRevision("media:$volume:$version:$id:${c.getLong(3)}:${c.getLong(4)}",
-                c.getLong(1), c.getString(2))
+                c.getLong(1), c.getString(2), c.getLong(3), c.getLong(4))
             check(value.size >= 0L && !c.moveToNext())
             check(MediaStore.getVersion(app, volume) == version)
             value
@@ -121,7 +122,10 @@ internal class AndroidMoveSources(context: Context, override val route: SourceRe
             checkAccess()
             val digest = MessageDigest.getInstance("SHA-256")
             var size = 0L
-            val stream = resolver.openInputStream(Uri.parse(uri)) ?: throw IOException("SOURCE_UNAVAILABLE")
+            // Redacted MediaStore bytes cannot prove that the original is safe to remove.
+            val raw = if (route == SourceRemovalRoute.MEDIASTORE && Build.VERSION.SDK_INT >= 29)
+                MediaStore.setRequireOriginal(Uri.parse(uri)) else Uri.parse(uri)
+            val stream = resolver.openInputStream(raw) ?: throw IOException("SOURCE_UNAVAILABLE")
             stream.use {
                 val buffer = ByteArray(64 * 1024)
                 while (true) {
@@ -149,6 +153,30 @@ internal class AndroidMoveSources(context: Context, override val route: SourceRe
         return MediaStore.createDeleteRequest(resolver, listOf(exact))
     }
 
+    @RequiresApi(30)
+    internal fun systemWriteRequest(uri: String): PendingIntent {
+        require(route == SourceRemovalRoute.MEDIASTORE)
+        val exact = Uri.parse(uri); media(exact)
+        return MediaStore.createWriteRequest(resolver, listOf(exact))
+    }
+
+    @RequiresApi(30)
+    internal suspend fun deleteFreshMedia(uri: String, expected: MoveSourceRevision,
+        checkAccess: () -> Unit): Boolean = withContext(Dispatchers.IO) {
+        require(route == SourceRemovalRoute.MEDIASTORE)
+        val exact = Uri.parse(uri); media(exact)
+        check(app.checkUriPermission(exact, android.os.Process.myPid(), android.os.Process.myUid(),
+            Intent.FLAG_GRANT_WRITE_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED)
+        check(revision(uri) == expected)
+        val modified = requireNotNull(expected.generationModified)
+        val added = requireNotNull(expected.generationAdded)
+        currentCoroutineContext().ensureActive(); checkAccess()
+        // Conditional selection prevents deleting a row with a changed generation.
+        // This is not an atomic filesystem rename or a general provider guarantee.
+        resolver.delete(exact, "generation_modified=? AND generation_added=? AND _size=? AND mime_type=? AND is_pending=0 AND is_trashed=0",
+            arrayOf(modified.toString(),added.toString(),expected.size.toString(),expected.mime)) == 1
+    }
+
     internal suspend fun deleteWritableDocument(uri: String, expected: MoveSourceRevision,
                                                  checkAccess: () -> Unit): Boolean =
         withContext(Dispatchers.IO) {
@@ -166,6 +194,7 @@ internal class AndroidMoveSources(context: Context, override val route: SourceRe
 internal data class PreparedMove(val attemptId: String, val item: ImportItemEntity,
                                  val proof: SourceRemovalProof, val revision: MoveSourceRevision)
 internal data class PreparedMediaStoreMove(val prepared: PreparedMove, val request: PendingIntent)
+internal data class PreparedMediaStoreWrite(val prepared: PreparedMove, val request: PendingIntent)
 
 /**
  * Explicit foreground completion boundary, not the background copy permit.
@@ -174,7 +203,8 @@ internal data class PreparedMediaStoreMove(val prepared: PreparedMove, val reque
  * attached to a memory-only Activity owner before activation.
  */
 internal class MoveCompletion(private val db: CatalogDatabase, private val files: PrivateFileStore,
-                              private val authorized: () -> Boolean) {
+                              private val authorized: () -> Boolean,
+                              private val removalEnabled: () -> Boolean = { false }) {
     private fun access() { if (!authorized()) throw ImportAccessDenied() }
 
     private suspend fun prepareLocked(itemId: String, source: MoveSourceReader): PreparedMove {
@@ -204,6 +234,17 @@ internal class MoveCompletion(private val db: CatalogDatabase, private val files
         return PreparedMove(id, row, proof, before)
     }
 
+    private suspend fun recheckPrepared(prepared: PreparedMove) {
+        access()
+        check(db.importDao().item(prepared.item.id) == prepared.item) { "MOVE_ITEM_CHANGED" }
+        val batch=requireNotNull(db.importDao().batch(prepared.item.batchId))
+        check(batch.mode=="MOVE" && batch.runState=="READY")
+        val media=requireNotNull(db.mediaDao().find(prepared.item.id))
+        check(media.trashedAt==null && media.storageName==prepared.proof.privateStorageName &&
+            media.sizeBytes==prepared.proof.privateSize && media.sha256==prepared.proof.privateSha256)
+        access()
+    }
+
     /** Testable preparation against an actual private file and a source reader. No deletion. */
     internal suspend fun prepare(itemId: String, source: MoveSourceReader): PreparedMove =
         TransferCoordinator.consumer.withLock { prepareLocked(itemId, source) }
@@ -211,6 +252,7 @@ internal class MoveCompletion(private val db: CatalogDatabase, private val files
     @RequiresApi(30)
     suspend fun prepareMediaStore(itemId: String, source: AndroidMoveSources): PreparedMediaStoreMove =
         TransferCoordinator.consumer.withLock {
+            access(); check(removalEnabled()) { "MOVE_NOT_ENABLED" }
             require(source.route == SourceRemovalRoute.MEDIASTORE)
             val prepared = prepareLocked(itemId, source)
             try {
@@ -225,6 +267,43 @@ internal class MoveCompletion(private val db: CatalogDatabase, private val files
             }
         }
 
+    /** Foreground UI route: obtain write consent first, then recheck bytes before deleting. */
+    @RequiresApi(30)
+    suspend fun prepareMediaStoreWrite(itemId: String, source: AndroidMoveSources): PreparedMediaStoreWrite =
+        TransferCoordinator.consumer.withLock {
+            access(); check(removalEnabled()) { "MOVE_NOT_ENABLED" }
+            require(source.route == SourceRemovalRoute.MEDIASTORE)
+            val prepared=prepareLocked(itemId,source)
+            try { access(); PreparedMediaStoreWrite(prepared,source.systemWriteRequest(prepared.item.sourceUri)) }
+            catch(c: CancellationException) { throw c }
+            catch(e: Exception) { finishLocked(prepared,SourceRemovalOutcome.INDETERMINATE);throw e }
+        }
+
+    @RequiresApi(30)
+    suspend fun finishMediaStoreWriteResult(prepared: PreparedMove,result: Int,source: AndroidMoveSources): Boolean =
+        TransferCoordinator.consumer.withLock {
+            access();check(removalEnabled()) { "MOVE_NOT_ENABLED" }
+            require(prepared.proof.route==SourceRemovalRoute.MEDIASTORE && source.route==SourceRemovalRoute.MEDIASTORE)
+            val attempt=db.sourceRemovalDao().attempt(prepared.attemptId) ?: return@withLock false
+            if(attempt.state!="REQUESTED") return@withLock false // Never repeat an EXECUTING/unknown side effect.
+            if(result!=Activity.RESULT_OK) return@withLock finishLocked(prepared,
+                if(result==Activity.RESULT_CANCELED) SourceRemovalOutcome.USER_DENIED else SourceRemovalOutcome.INDETERMINATE)
+            try {
+                check(files.verifyStorageName(attempt.storageName,attempt.verifiedSize,attempt.verifiedSha256))
+                check(source.revision(prepared.item.sourceUri)==prepared.revision)
+                check(source.hash(prepared.item.sourceUri,attempt.verifiedSize,::access)==attempt.verifiedSha256)
+                check(source.revision(prepared.item.sourceUri)==prepared.revision);access()
+                recheckPrepared(prepared)
+                check(db.sourceRemovalDao().markExecuting(attempt.id)==1)
+                val removed=source.deleteFreshMedia(prepared.item.sourceUri,prepared.revision,::access)
+                finishLocked(prepared,if(removed) SourceRemovalOutcome.REMOVED_VERIFIED else SourceRemovalOutcome.INDETERMINATE)
+            } catch(c: CancellationException) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    db.sourceRemovalDao().recordOutcome(attempt.id,SourceRemovalOutcome.INDETERMINATE,System.currentTimeMillis())
+                };throw c
+            } catch(_: Exception) { finishLocked(prepared,SourceRemovalOutcome.INDETERMINATE) }
+        }
+
     /**
      * Caller must present explicit confirmation and obtain exact persisted WRITE
      * grant before invoking. No UI/worker call site yet. On failure retain all
@@ -232,8 +311,11 @@ internal class MoveCompletion(private val db: CatalogDatabase, private val files
      */
     suspend fun completeDocument(itemId: String, source: AndroidMoveSources): Boolean =
         TransferCoordinator.consumer.withLock {
+            access(); check(removalEnabled()) { "MOVE_NOT_ENABLED" }
             require(source.route == SourceRemovalRoute.DOCUMENT)
             val prepared = prepareLocked(itemId, source)
+            recheckPrepared(prepared)
+            check(db.sourceRemovalDao().markExecuting(prepared.attemptId) == 1)
             val observed = try {
                 if (source.deleteWritableDocument(prepared.item.sourceUri, prepared.revision, ::access))
                     SourceRemovalOutcome.REMOVED_VERIFIED else SourceRemovalOutcome.INDETERMINATE
@@ -263,7 +345,7 @@ internal class MoveCompletion(private val db: CatalogDatabase, private val files
     private suspend fun finishLocked(prepared: PreparedMove, observed: SourceRemovalOutcome): Boolean {
         access()
         val attempt = db.sourceRemovalDao().attempt(prepared.attemptId) ?: return false
-        if (attempt.state != "REQUESTED" || attempt.itemId != prepared.item.id ||
+        if (attempt.state !in setOf("REQUESTED", "EXECUTING") || attempt.itemId != prepared.item.id ||
             attempt.sourceUri != prepared.proof.sourceUri ||
             attempt.sourceIdentity != prepared.proof.sourceIdentity ||
             attempt.route != prepared.proof.route.name ||

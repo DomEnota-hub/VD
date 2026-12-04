@@ -32,8 +32,10 @@ abstract class OrganizationDao {
     protected abstract suspend fun tagNames(id: String): List<String>
     @Query("SELECT id FROM categories WHERE name = :name COLLATE NOCASE ORDER BY id LIMIT 1")
     protected abstract suspend fun categoryId(name: String): String?
-    @Query("SELECT id FROM tags WHERE normalizedName = :normalized LIMIT 1")
-    protected abstract suspend fun tagId(normalized: String): String?
+    @Query("SELECT id FROM tags WHERE name=:name ORDER BY id LIMIT 2")
+    protected abstract suspend fun exactTags(name: String): List<String>
+    @Query("SELECT id FROM tags WHERE replace(normalizedName,'ё','е')=:normalized UNION SELECT tagId FROM tag_aliases WHERE normalizedName=:normalized LIMIT 2")
+    protected abstract suspend fun matchingTags(normalized: String): List<String>
     @Query("UPDATE media SET title=:title, description=:description, categoryId=:category WHERE id=:id AND trashedAt IS NULL")
     protected abstract suspend fun updateMetadata(id: String, title: String, description: String, category: String?): Int
     @Query("DELETE FROM media_tags WHERE mediaId=:id")
@@ -45,37 +47,48 @@ abstract class OrganizationDao {
 
     @Query("""SELECT c.id, c.name, COUNT(m.id) AS count FROM categories c
         LEFT JOIN media m ON m.categoryId=c.id AND m.trashedAt IS NULL
-        WHERE instr(lower(c.name), lower(:term)) > 0 OR :term = ''
-        GROUP BY c.id, c.name ORDER BY c.name COLLATE NOCASE, c.id LIMIT 200""")
+        WHERE instr(c.normalizedName, :term) > 0 OR instr(lower(c.name),:term)>0 OR :term = ''
+        GROUP BY c.id, c.name ORDER BY c.sortOrder,c.normalizedName,c.id LIMIT 200""")
     abstract fun categories(term: String): Flow<List<OrganizationGroup>>
     @Query("""SELECT t.id, t.name, COUNT(m.id) AS count FROM tags t
         LEFT JOIN media_tags mt ON mt.tagId=t.id
         LEFT JOIN media m ON m.id=mt.mediaId AND m.trashedAt IS NULL
-        WHERE instr(t.normalizedName, :term) > 0 OR :term = ''
+        WHERE instr(replace(t.normalizedName,'ё','е'), :term) > 0 OR EXISTS(SELECT 1 FROM tag_aliases a WHERE a.tagId=t.id AND instr(a.normalizedName,:term)>0) OR :term = ''
         GROUP BY t.id,t.name ORDER BY t.normalizedName,t.id LIMIT 200""")
     abstract fun tags(term: String): Flow<List<OrganizationGroup>>
 
     @Transaction
     open suspend fun saveMetadata(id: String, title: String, description: String,
-        category: String, tags: List<String>, authorized: () -> Boolean) {
+        category: String, tags: List<String>, authorized: () -> Boolean, knownTagIds: Set<String>? = null) {
         fun gate() { if (!authorized()) throw CancellationException("Metadata access revoked") }
         gate()
-        require(title.trim().length in 1..250 && description.length <= 8000)
+        require(title.trim().length <= 250 && description.length <= 8000)
+        val cleanTitle=title.trim().ifBlank { requireNotNull(originalName(id)) }
         require(category.trim().length <= 120 && tags.size <= 100 && tags.all { it.trim().length in 1..120 })
         val resolvedCategory = category.trim().takeIf { it.isNotEmpty() }?.let { name ->
-            categoryId(name) ?: UUID.randomUUID().toString().also { insertCategory(CategoryEntity(it, name)) }
+            categoryId(name) ?: UUID.randomUUID().toString().also { insertCategory(CategoryEntity(it, name, catalogKey(name))) }
         }
         gate()
-        check(updateMetadata(id, title.trim(), description, resolvedCategory) == 1) { "Material unavailable" }
-        clearTags(id)
-        for (name in tags.map { it.trim() }.distinctBy(::normalizeName)) {
+        check(updateMetadata(id, cleanTitle, description, resolvedCategory) == 1) { "Material unavailable" }
+        if(knownTagIds==null) clearTags(id)
+        val resolvedTags=mutableSetOf<String>()
+        for (name in tags.map(::catalogName).distinct()) {
             gate()
-            val normalized = normalizeName(name)
-            val tag = tagId(normalized) ?: UUID.randomUUID().toString().also {
+            val normalized = catalogKey(name)
+            val exact=exactTags(name)
+            val matches=if(exact.isNotEmpty()) exact else matchingTags(normalized)
+            check(matches.size<=1) { "TAG_NAME_AMBIGUOUS" }
+            val tag = matches.singleOrNull() ?: UUID.randomUUID().toString().also {
                 insertTag(TagEntity(it, name, normalized))
             }
+            resolvedTags+=tag
             addTag(MediaTagEntity(id, tag))
         }
+        knownTagIds?.minus(resolvedTags)?.forEach { removeTag(id,it) }
         gate()
     }
+    @Query("SELECT originalName FROM media WHERE id=:id AND trashedAt IS NULL")
+    protected abstract suspend fun originalName(id: String): String?
+    @Query("DELETE FROM media_tags WHERE mediaId=:media AND tagId=:tag")
+    abstract suspend fun removeTag(media: String,tag: String): Int
 }
