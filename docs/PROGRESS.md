@@ -1,3 +1,9 @@
+# 04.12.2026 — завершение функционального пакета: лицензии
+
+Добавлен offline экран OSS с локальными полными текстами Apache-2.0 и LICENSE PdfiumAndroid 1.0.32 (upstream johngray1965/PdfiumAndroidKt 3503f076, VERSION_NAME точно 1.0.32). Gradle формирует список реально разрешённых внешних runtime artifacts release и собирает их embedded license/notice/copyright, в том числе из вложенных jars, с происхождением и дедупликацией. Проверка APK требует наличие четырёх assets; контроль всех 64-bit ELF LOAD >=16KiB. Предыдущий unsigned Full артефакт проверен отдельно: arm64-v8a и x86_64, по три .so, все LOAD 16384; 32-bit PDFium LOAD 4096 (не 64-bit 16KiB target). Упаковка/zipalign итоговой сборки ещё предстоит. Отдельный аудит полного набора native third-party notices за пределами предоставленных upstream материалов остаётся не подтверждённым, не заявлять юридически полный список. OriginalMedia исправлен compiler-visible SDK check. Android compile нового пакета ещё не подтверждён.
+
+---
+
 # 04.12.2026 — чтение неизменённых оригиналов MediaStore
 
 Для точного чтения исходного файла Android 29+ требует optional runtime ACCESS_MEDIA_LOCATION; отдельная добровольная кнопка «Доступ к оригиналам» в галерее, не при запуске/не вместе с основными правами. При явном системном согласии чтение использует MediaStore.setRequireOriginal для точного media image/video URI, durable исходный URI в журнале остаётся неизменным. При отказе обычная копия возможна, внешний MOVE всё равно требует совпадающий original hash; исходник не удаляется при сомнении. Нет чтения GPS как данных, передачи или сетевых permissions. SAF независим. Новая permission и native exact source route должны проверяться на телефоне. Добавлены тесты URI allowlist/denial. Компиляция ещё не подтверждена.

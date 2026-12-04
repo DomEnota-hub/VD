@@ -13,7 +13,7 @@ internal fun hasOriginalMediaAccess(context: Context): Boolean =
 
 /** Only canonical shared MediaStore image/video items. Never mutate the saved source URI. */
 internal fun originalReadUri(source: String,sdk: Int,granted: Boolean): String {
-    if(sdk<29 || !granted)return source
+    if(Build.VERSION.SDK_INT<29 || sdk<29 || !granted)return source
     val uri=Uri.parse(source)
     val p=uri.pathSegments
     if(uri.scheme!="content" || uri.authority!="media" || uri.query!=null || uri.fragment!=null ||

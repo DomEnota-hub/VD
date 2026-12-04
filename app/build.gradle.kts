@@ -80,3 +80,69 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
         }
     }
 }
+
+
+// Offline notices generated from the exact selected external runtime artifacts.
+// Never resolve runtime dependencies at app launch or add network permissions.
+val generatedNotices = layout.buildDirectory.dir("generated/thirdPartyNotices")
+fun releaseNoticeArtifacts() = configurations.getByName("releaseRuntimeClasspath")
+    .incoming.artifactView {
+        componentFilter { it is org.gradle.api.artifacts.component.ModuleComponentIdentifier }
+    }.artifacts
+val generateThirdPartyNotices = tasks.register("generateThirdPartyNotices") {
+    inputs.files(provider { releaseNoticeArtifacts().artifactFiles })
+    outputs.dir(generatedNotices)
+    doLast {
+        val out = generatedNotices.get().asFile.resolve("licenses")
+        out.mkdirs()
+        val inventory = sortedSetOf<String>()
+        val notices = linkedMapOf<String, MutableList<String>>()
+        fun isNotice(name: String): Boolean {
+            val base=name.substringAfterLast('/').uppercase(java.util.Locale.ROOT)
+            return listOf("LICENSE","LICENCE","NOTICE","COPYING","COPYRIGHT","THIRD_PARTY_LICENSES","THIRD_PARTY_NOTICES")
+                .any {base==it || base.startsWith("$it.")}
+        }
+        fun collect(name: String, source: String, input: java.io.InputStream) {
+            val bytes=input.readNBytes(2*1024*1024+1)
+            check(bytes.size<=2*1024*1024) {"Oversized notice: $source/$name"}
+            val content=bytes.toString(Charsets.UTF_8).trim()
+            if(content.isNotEmpty())notices.getOrPut(content){mutableListOf()}.add("$source/$name")
+        }
+        releaseNoticeArtifacts().artifacts.sortedBy {it.id.componentIdentifier.displayName}.forEach { artifact ->
+            val coordinate=artifact.id.componentIdentifier.displayName
+            inventory.add(coordinate)
+            val file=artifact.file
+            if(file.isFile && file.extension.lowercase() in setOf("aar","jar","zip")) {
+                java.util.zip.ZipFile(file).use { archive ->
+                    archive.entries().asSequence().filterNot {it.isDirectory}.forEach { entry ->
+                        if(isNotice(entry.name))archive.getInputStream(entry).use {collect(entry.name,coordinate,it)}
+                        else if(entry.name=="classes.jar" || (entry.name.startsWith("libs/") && entry.name.endsWith(".jar"))) {
+                            java.util.zip.ZipInputStream(archive.getInputStream(entry)).use { nested ->
+                                while(true) {
+                                    val child=nested.nextEntry ?: break
+                                    if(!child.isDirectory && isNotice(child.name))collect(child.name,"$coordinate/${entry.name}",nested)
+                                    nested.closeEntry()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        check(inventory.any {it.startsWith("io.legere:pdfiumandroid:1.0.32")}) {"Expected PDF dependency absent"}
+        out.resolve("dependencies.txt").writeText("Resolved release runtime dependencies\n\n"+inventory.joinToString("\n")+"\n")
+        out.resolve("archive-notices.txt").bufferedWriter().use { writer ->
+            writer.appendLine("Embedded LICENSE / NOTICE / COPYING / COPYRIGHT files from resolved runtime archives.")
+            writer.appendLine("Identical text is grouped with its artifact provenance.")
+            for((content,sources) in notices) {
+                writer.appendLine("\n============================================================")
+                writer.appendLine(sources.distinct().sorted().joinToString("\n"))
+                writer.appendLine(content)
+            }
+        }
+    }
+}
+android.sourceSets.getByName("main").assets.srcDir(generatedNotices)
+tasks.matching {it.name=="mergeDebugAssets" || it.name=="mergeReleaseAssets"}.configureEach {
+    dependsOn(generateThirdPartyNotices)
+}

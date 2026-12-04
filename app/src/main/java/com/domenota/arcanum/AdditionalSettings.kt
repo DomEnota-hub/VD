@@ -97,11 +97,42 @@ internal fun photoPrefs(context: Context)=context.getSharedPreferences("photo_op
     }
 }
 @Composable internal fun ComponentVersions() {
+    val context=LocalContext.current
+    val entries=remember(context){runCatching{context.assets.list("licenses")?.sorted().orEmpty()}.getOrDefault(emptyList())}
+    var selected by remember {mutableStateOf<String?>(null)}
     Column(Modifier.verticalScroll(rememberScrollState())) {
         Text("Компоненты",style=MaterialTheme.typography.titleMedium)
-        Text("PDFiumAndroid 1.0.32")
-        Text("Локальная обработка PDF; PDFium и сторонние библиотеки имеют собственные лицензии.")
+        Text("PDFiumAndroid 1.0.32 · PDFium")
         Text("AndroidX Room, Compose, Media3, Kotlin")
-        Text("Лицензии компонентов включаются в финальный комплект приложения. Список сторонних уведомлений ещё не подтверждён.",style=MaterialTheme.typography.bodySmall)
+        HorizontalDivider()
+        Text("Лицензии открытого ПО",style=MaterialTheme.typography.titleMedium)
+        entries.forEach {name->
+            val label=when(name) {
+                "Apache-2.0.txt"->"Apache License 2.0"
+                "PdfiumAndroid-1.0.32.txt"->"PDFiumAndroid и PDFium"
+                "dependencies.txt"->"Версии используемых библиотек"
+                "archive-notices.txt"->"Уведомления сторонних библиотек"
+                else->name
+            }
+            TextButton(onClick={selected=name}){Text(label)}
+        }
+        if(entries.isEmpty())Text("Уведомления не найдены в этой сборке.",color=MaterialTheme.colorScheme.error)
+        Text("Лицензии и уведомления хранятся локально. Подключение к интернету не требуется.",style=MaterialTheme.typography.bodySmall)
+    }
+    selected?.let {name->
+        var lines by remember(name){mutableStateOf<List<String>?>(null)}
+        LaunchedEffect(name) {
+            lines=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {context.assets.open("licenses/$name").bufferedReader().use {it.readLines()}
+                    .chunked(20).map {it.joinToString("\n")}}.getOrElse {listOf("Не удалось открыть уведомление.")}
+            }
+        }
+        AlertDialog(onDismissRequest={selected=null},title={Text(name)},text={
+            val blocks=lines
+            if(blocks==null)CircularProgressIndicator()
+            else androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max=480.dp)){
+                items(blocks.size){index->Text(blocks[index],style=MaterialTheme.typography.bodySmall)}
+            }
+        },confirmButton={TextButton(onClick={selected=null}){Text("Закрыть")}})
     }
 }
