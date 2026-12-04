@@ -67,7 +67,7 @@ class MoveCompletionTest {
         dao.retainMoveSource("i", "SOURCE_DELETE_NOT_ENABLED")
     }
     @After fun close() { db.close() }
-    private fun completion() = MoveCompletion(db, store) { allowed }
+    private fun completion() = MoveCompletion(db, store, authorized = { allowed })
 
     @Test
     @Config(sdk = [26])
