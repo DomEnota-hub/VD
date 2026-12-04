@@ -13,6 +13,7 @@ import java.nio.file.StandardOpenOption
     version = 3, exportSchema = true)
 abstract class CatalogDatabase : RoomDatabase() {
     abstract fun mediaDao(): MediaDao
+    abstract fun trashDao(): TrashDao
     abstract fun organizationDao(): OrganizationDao
     abstract fun importDao(): ImportDao
     abstract fun sourceRemovalDao(): SourceRemovalDao

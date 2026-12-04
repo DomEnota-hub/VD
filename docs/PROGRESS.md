@@ -222,3 +222,7 @@ While Full40 runs on 75d8f7163359a8957f9cb6272e2be984d1ba4a93, no gate/Activity/
 
 ## Independent file core — prepared non-destructive duplicate resolution
 A05 explicitly leaves resolution policy open. Implemented only optional KEEP_BOTH path behind explicit future foreground decision; unchanged snapshot + live authorization + shared drain mutex + actual incoming copy verification + atomic catalog/terminal queue. MOVE retains external source with distinct reason, not eligible for source removal. No UI/worker wiring, no default action, no deletion/merge/cleanup. Six new TransferCoordinatorTest scenarios API26/35, twelve invocations unverified. No new CI marker. Next independent step logical trash/restore core; approval needed for other duplicate actions before activation. 
+
+
+## Independent file core — logical trash
+A17 prepared: metadata-only bounded move/restore via TrashDao, preserves existing row/links, blocks unfinished import or uncertain removal, timestamp CAS, paged kind-filtered trash, Long logical counts/bytes, retention policy 7/14/30/60/90/manual(default30) and read-only expiry preview. No new schema beyond pending v3; no physical purge/auto-cleanup/Activity wiring. 16 DAO invocations +4 model tests not yet run. Limitations incl timestamp undo, actual storage accounting, clock changes and future shared mutation lock documented in docs/TRASH.md. Plain checkpoint; current Full40 tests previous SHA. Next independent step export foundation. 
