@@ -200,6 +200,44 @@ abstract class ImportDao {
         ORDER BY ordinal LIMIT :limit OFFSET :offset""")
     abstract suspend fun pendingDuplicates(batchId: String, limit: Int, offset: Int): List<ImportItemEntity>
 
+    /** Only the explicitly selected, unchanged pending row may be published. */
+    @Query("""UPDATE import_items SET state = :terminalState, errorCode = :reason
+        WHERE id = :id AND state = 'DUPLICATE_PENDING'
+        AND EXISTS (SELECT 1 FROM import_batches b WHERE b.id = import_items.batchId
+            AND b.runState = 'READY' AND b.mode = :mode)""")
+    protected abstract suspend fun finishKeepBoth(id: String, mode: String,
+        terminalState: String, reason: String?): Int
+
+    /**
+     * Persistence only. Caller must hold the shared file-operation lock, verify
+     * the actual owned incoming bytes and have an explicit KEEP_BOTH decision.
+     * A stale conflict snapshot is rejected. Existing material, links, source
+     * and both physical copies are never changed by this transaction.
+     * No additional migration is needed. No automatic decision or deletion.
+     */
+    @Transaction
+    open suspend fun commitKeepBoth(expected: ImportItemEntity, addedAt: Long) {
+        require(expected.state == "DUPLICATE_PENDING" && ID.matches(expected.id) && addedAt >= 0)
+        check(item(expected.id) == expected) { "Conflict changed; review again" }
+        val parent = requireNotNull(batch(expected.batchId))
+        check(parent.runState == "READY")
+        val mode = ImportMode.valueOf(parent.mode)
+        check(expected.errorCode in setOf("DUPLICATE_ACTIVE", "DUPLICATE_IN_TRASH", "DUPLICATE_UNVERIFIED"))
+        val size = requireNotNull(expected.verifiedSize)
+        val sha = requireNotNull(expected.verifiedSha256)
+        require(size >= 0 && SHA.matches(sha) &&
+            (expected.expectedSize == null || expected.expectedSize == size))
+        check(findMedia(expected.id) == null) { "Incoming catalog ID already exists" }
+        insertMedia(MediaEntity(expected.id, expected.kind, "${expected.id}.bin",
+            expected.originalName, expected.originalName, expected.mimeType, size, addedAt,
+            sha256 = sha))
+        val terminal = if (mode == ImportMode.COPY) "COMPLETED" else "SOURCE_RETAINED"
+        // Keep this distinct from ordinary MOVE. A conflict resolution must not
+        // implicitly qualify for the future source-removal journal.
+        val reason = if (mode == ImportMode.MOVE) "DUPLICATE_KEEP_BOTH_SOURCE_RETAINED" else null
+        check(finishKeepBoth(expected.id, parent.mode, terminal, reason) == 1)
+    }
+
     private companion object {
         val ID = Regex("[A-Za-z0-9_-]{1,100}")
         val SHA = Regex("[0-9a-f]{64}")

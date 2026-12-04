@@ -33,6 +33,7 @@ class TransferCoordinatorTest {
     private var candidateValid = true
     private var candidateChecks = 0
     private var duringCopy: suspend (suspend (Long) -> Unit) -> Unit = {}
+    private var duringVerify: suspend () -> Unit = {}
     private val files = object : ImportFileAccess {
         override suspend fun copy(row: ImportItemEntity, progress: suspend (Long) -> Unit): VerifiedFile {
             copies++
@@ -42,6 +43,7 @@ class TransferCoordinatorTest {
         }
         override suspend fun verify(row: ImportItemEntity): Boolean {
             checks++
+            duringVerify()
             return valid
         }
         override suspend fun verifyCandidate(media: MediaEntity): Boolean {
@@ -255,6 +257,98 @@ class TransferCoordinatorTest {
         assertEquals("COMPLETED", dao.item("i0")!!.state)
         assertEquals("DUPLICATE_PENDING", dao.item("i1")!!.state)
         assertEquals(1, db.mediaDao().activeCount())
+    }
+
+    @Test fun explicitKeepBothCopyPublishesExistingVerifiedBytesWithoutCopyingAgain() = runBlocking<Unit> {
+        existing()
+        enqueue()
+        val c = coordinator()
+        c.drain("b")
+        val old = db.mediaDao().find("existing")
+        val pending = dao.item("i0")!!
+        c.keepBothDuplicate(pending)
+        assertEquals(old, db.mediaDao().find("existing"))
+        assertEquals("i0.bin", db.mediaDao().find("i0")!!.storageName)
+        assertEquals(hash, db.mediaDao().find("i0")!!.sha256)
+        assertEquals("COMPLETED", dao.item("i0")!!.state)
+        assertEquals(2, db.mediaDao().activeCount())
+        assertEquals(1, copies)
+        assertEquals(1, checks)
+        assertTrue(runCatching { c.keepBothDuplicate(pending) }.isFailure)
+    }
+
+    @Test fun keepBothMovePreservesTrashAndDoesNotQualifyForSourceRemoval() = runBlocking<Unit> {
+        existing(trashedAt = 42L)
+        enqueue(ImportMode.MOVE)
+        val c = coordinator()
+        c.drain("b")
+        c.keepBothDuplicate(dao.item("i0")!!)
+        assertEquals(42L, db.mediaDao().find("existing")!!.trashedAt)
+        assertEquals(1, db.mediaDao().activeCount())
+        val row = dao.item("i0")!!
+        assertEquals("SOURCE_RETAINED", row.state)
+        assertEquals("DUPLICATE_KEEP_BOTH_SOURCE_RETAINED", row.errorCode)
+        assertEquals(1, copies)
+    }
+
+    @Test fun unverifiedExistingCandidateIsNotOverwrittenByExplicitKeepBoth() = runBlocking<Unit> {
+        existing()
+        candidateValid = false
+        enqueue()
+        val c = coordinator()
+        c.drain("b")
+        val old = db.mediaDao().find("existing")
+        val pending = dao.item("i0")!!
+        assertEquals("DUPLICATE_UNVERIFIED", pending.errorCode)
+        c.keepBothDuplicate(pending)
+        assertEquals(old, db.mediaDao().find("existing"))
+        assertEquals("COMPLETED", dao.item("i0")!!.state)
+    }
+
+    @Test fun corruptIncomingDuplicateDoesNotPublishOrModifyConflict() = runBlocking<Unit> {
+        existing()
+        enqueue()
+        val c = coordinator()
+        c.drain("b")
+        val pending = dao.item("i0")!!
+        valid = false
+        assertTrue(runCatching { c.keepBothDuplicate(pending) }.isFailure)
+        assertEquals(pending, dao.item("i0"))
+        assertNull(db.mediaDao().find("i0"))
+        assertEquals(1, copies)
+    }
+
+    @Test fun lockOrPauseDuringDuplicateVerificationLeavesPending() = runBlocking<Unit> {
+        existing()
+        enqueue()
+        val c = coordinator()
+        c.drain("b")
+        val pending = dao.item("i0")!!
+        duringVerify = { allowed = false }
+        assertTrue(runCatching { c.keepBothDuplicate(pending) }.exceptionOrNull() is CancellationException)
+        assertEquals(pending, dao.item("i0"))
+        assertNull(db.mediaDao().find("i0"))
+        allowed = true
+        duringVerify = { dao.pauseBatch("b") }
+        assertTrue(runCatching { c.keepBothDuplicate(pending) }.isFailure)
+        assertEquals(pending, dao.item("i0"))
+        assertNull(db.mediaDao().find("i0"))
+        assertEquals("PAUSED", dao.batch("b")!!.runState)
+    }
+
+    @Test fun staleConflictOrCatalogIdCollisionCannotPublish() = runBlocking<Unit> {
+        existing()
+        enqueue()
+        val c = coordinator()
+        c.drain("b")
+        val pending = dao.item("i0")!!
+        assertTrue(runCatching { c.keepBothDuplicate(pending.copy(errorCode = "DUPLICATE_IN_TRASH")) }.isFailure)
+        assertEquals(0, checks)
+        existing(id = "i0", size = 9L, sha = "b".repeat(64))
+        val before = db.mediaDao().find("i0")
+        assertTrue(runCatching { c.keepBothDuplicate(pending) }.isFailure)
+        assertEquals(before, db.mediaDao().find("i0"))
+        assertEquals(pending, dao.item("i0"))
     }
 
     @Test fun noAuthorizationCannotClaimOrRecoverRows() = runBlocking<Unit> {
