@@ -8,3 +8,5 @@
 5. [ ] Получить фактический native outcome/артефакты. Gate не ослаблять, source deletion не включать; независимые queue steps допустимы.
 
 Pinned runner source reviewed: https://github.com/ReactiveCircus/android-emulator-runner/blob/4c44018e59b437e86cdfc41da381398f93ed8808/src/emulator-manager.ts
+
+Full32 outcome: helper timeout без установки APK; неверно выбран windows-only report. Исправление полного WindowManager report, регрессия RED→GREEN. Logs/220 XML/artifact подтверждены. Следующий Full — на этом исправлении и проверенной selected-batch/space группе.

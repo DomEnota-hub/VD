@@ -16,6 +16,10 @@ def home_ready(window_dump):
                for line in window_dump.splitlines())
 
 
+def read_home_window(bridge):
+    return bridge('shell', 'dumpsys', 'window')
+
+
 def main():
     if os.environ.get('GITHUB_ACTIONS') != 'true' or os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted':
         raise RuntimeError('Native CI launcher requires a disposable GitHub-hosted runner')
@@ -26,7 +30,7 @@ def main():
     out = repo / 'docs/qa/foundation'
     out.mkdir(parents=True, exist_ok=True)
     image = 'system-images;android-35;default;x86_64'
-    subprocess.run(['sdkmanager', image], check=True)
+    subprocess.run(['sdkmanager', 'emulator', image], check=True)
     with tempfile.TemporaryDirectory(prefix='arcanum-ci-avd-') as avd_home:
         env = dict(os.environ, ANDROID_AVD_HOME=avd_home)
         subprocess.run(['avdmanager', 'create', 'avd', '--force', '--name', 'arcanum-ci35',
@@ -59,7 +63,7 @@ def main():
                         if booted:
                             # WindowManager command, no synthetic key/touch event.
                             bridge('shell', 'wm', 'dismiss-keyguard')
-                            window = bridge('shell', 'dumpsys', 'window', 'windows')
+                            window = read_home_window(bridge)
                             (out / 'boot-window-last.txt').write_text(window)
                             if 'Application Not Responding:' in window:
                                 raise AssertionError('ANR before app launch; preserve diagnostics and fail')

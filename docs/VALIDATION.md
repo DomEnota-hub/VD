@@ -1,3 +1,14 @@
+# Проверенная группа selected batch / LOW_SPACE / HOME report
+
+- Полный локальный testDebugUnitTest + core:model:test + lintDebug + assembleDebug: BUILD SUCCESSFUL4m25s,283 задачи (49 выполнены/234 up-to-date).226/226,0 failures/errors/skipped по XML. Lint0 ошибок/22 предупреждения. Python22/22 и compile warnings-as-errors green. Новый unsigned release локально не собирался, release d830a33/CI32 остаётся отдельным артефактом.
+- TransferCoordinator.drain теперь требует конкретную batchId; claim/recovery/committed ограничены ей. Не восстанавливает/не завершает чужую незавершённую партию. Две регрессии API26/35 сначала compile RED отсутствующего API, затем GREEN вместе с прежними queue/database tests. Глобальный sole-consumer Mutex сохранён; cross-library duplicate verification не удаляет материалы.
+- LOW_SPACE: реальная регрессия API26/35 ожидает обработку1 файла, старый код обрабатывал2 и превращал остаток в ошибки. Теперь ошибка текущего checkpoint и PAUSED партии одной Room-транзакцией, остальные QUEUED. Явные retry/resume проверены. Источник/опубликованные материалы не удаляются, schema2 не менялась. Service/worker/внешние entry points ещё не подключены.
+- Full32 https://github.com/DomEnota-hub/VD/actions/runs/47254901911 на28850b8 failure: build/lint/APK/privacy PASS,220/220 XML изartifact15804406468 (0 failures/errors/skipped). Native helper не установил APK: HOME readiness таймаут300s. boot-system-final подтверждает HOME focus03:05:51.209, ANR/am_anr отсутствует. Причина harness: dumpsys window windows не содержит mCurrentFocus на API35, хотя полный WindowManager report содержит. Это моя ошибка выбора раздела; исправлено чтением полного dumpsys window. Новая регрессия RED false→GREEN, Python22/22. Эмулятор явно включён в sdkmanager packages, без зависимости от предустановки.
+- Artifact32: https://github.com/DomEnota-hub/VD/actions/runs/47254901911/artifacts/15804406468 . Debug test APK19,149,635B SHA25609bc55fdc0e0fb18b622e9941902eca03d5443b2245cd61193d23a59ef5df11e; unsigned release13,476,512B SHA2569b9a0cd6c7d419ce89088ab070dbf6ced33e1124ff475a739db690dc73c40c76. Debug временно подписан стандартным тестовым сертификатом, release без подписи, код28850b8 (не новая queue группа).
+- Начальная гонка input82 не повторилась в32, но исправление приложения HOME/PIN/permissions и остальные native сценарии ещё не проверены этим run. Следующий один Full подтверждает исправленный report source и новую226 группу. Внешнее удаление по-прежнему выключено; scope/фон/UI по docs/superpowers/plans/2026-12-04-background-import.md.
+
+---
+
 # Ночное возобновление2/2: диагностика Full30
 
 Remote1522dd7 и все текущие Drive requirements/approvals сверены, совпадают с сохранёнными текстами; Макеты — только прежняя иконка. ML/секреты не читались для этой группы.

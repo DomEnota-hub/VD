@@ -70,16 +70,18 @@ abstract class ImportDao {
 
     @Query("""SELECT i.* FROM import_items i JOIN import_batches b ON i.batchId = b.id
         WHERE i.state = 'QUEUED' AND b.runState = 'READY'
-        AND NOT EXISTS (SELECT 1 FROM import_items WHERE state IN ('COPYING', 'VERIFIED'))
+        AND (:batchId IS NULL OR b.id = :batchId)
+        AND NOT EXISTS (SELECT 1 FROM import_items busy WHERE busy.state IN ('COPYING', 'VERIFIED')
+            AND (:batchId IS NULL OR busy.batchId = :batchId))
         ORDER BY b.createdAt, b.id, i.ordinal LIMIT 1""")
-    abstract suspend fun nextQueued(): ImportItemEntity?
+    abstract suspend fun nextQueued(batchId: String? = null): ImportItemEntity?
 
     @Query("UPDATE import_items SET state = 'COPYING', errorCode = NULL WHERE id = :id AND state = 'QUEUED'")
     abstract suspend fun claim(id: String): Int
 
     @Transaction
-    open suspend fun claimNext(): ImportItemEntity? {
-        val next = nextQueued() ?: return null
+    open suspend fun claimNext(batchId: String? = null): ImportItemEntity? {
+        val next = nextQueued(batchId) ?: return null
         return if (claim(next.id) == 1) next.copy(state = "COPYING") else null
     }
 
@@ -138,6 +140,16 @@ abstract class ImportDao {
         WHERE id = :id AND state IN ('COPYING', 'VERIFIED')""")
     abstract suspend fun failBeforeCommit(id: String, reason: String): Int
 
+    /** Stop the batch atomically with its low-space failure; leave other items queued. */
+    @Transaction
+    open suspend fun failForLowSpaceAndPause(id: String) {
+        val row = requireNotNull(item(id))
+        val failed = failBeforeCommit(id, "LOW_SPACE") == 1 || flagCommittedError(id, "LOW_SPACE") == 1
+        check(failed) { "Unexpected low-space checkpoint" }
+        pauseBatch(row.batchId)
+        check(batch(row.batchId)?.runState == "PAUSED")
+    }
+
     @Query("UPDATE import_batches SET runState = 'PAUSED' WHERE id = :id AND runState = 'READY'")
     abstract suspend fun pauseBatch(id: String): Int
     @Query("UPDATE import_batches SET runState = 'READY' WHERE id = :id AND runState = 'PAUSED'")
@@ -153,13 +165,14 @@ abstract class ImportDao {
      * Never rewind CATALOG_COMMITTED or terminal rows, never replay a deletion.
      */
     @Query("""UPDATE import_items SET state = 'QUEUED', verifiedSize = NULL, verifiedSha256 = NULL
-        WHERE state IN ('COPYING', 'VERIFIED')""")
-    abstract suspend fun recoverInterruptedCopies(): Int
+        WHERE state IN ('COPYING', 'VERIFIED') AND (:batchId IS NULL OR batchId = :batchId)""")
+    abstract suspend fun recoverInterruptedCopies(batchId: String? = null): Int
 
     @Query("""SELECT i.* FROM import_items i JOIN import_batches b ON i.batchId = b.id
         WHERE i.state = 'CATALOG_COMMITTED' AND i.errorCode IS NULL AND b.runState = 'READY'
+        AND (:batchId IS NULL OR b.id = :batchId)
         ORDER BY b.createdAt, b.id, i.ordinal LIMIT 1""")
-    abstract suspend fun nextCommitted(): ImportItemEntity?
+    abstract suspend fun nextCommitted(batchId: String? = null): ImportItemEntity?
 
     @Query("""UPDATE import_items SET state = 'QUEUED', verifiedSize = NULL, verifiedSha256 = NULL, errorCode = NULL
         WHERE id = :id AND state IN ('COPYING', 'VERIFIED')""")

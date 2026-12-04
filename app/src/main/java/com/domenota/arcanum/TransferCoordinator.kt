@@ -73,21 +73,21 @@ internal class TransferCoordinator(
      * leaves its durable checkpoint for the next authorized drain. No busy loop:
      * callers choose a bounded amount of work and schedule the next drain.
      */
-    suspend fun drain(maxItems: Int = 32): Int = consumer.withLock {
-        require(maxItems in 1..256)
+    suspend fun drain(batchId: String, maxItems: Int = 32): Int = consumer.withLock {
+        require(batchId.isNotBlank() && maxItems in 1..256)
         requireAccess()
-        dao.recoverInterruptedCopies()
+        dao.recoverInterruptedCopies(batchId)
         var handled = 0
         try {
             while (handled < maxItems) {
                 requireAccess()
-                val committed = dao.nextCommitted()
+                val committed = dao.nextCommitted(batchId)
                 if (committed != null) {
                     recoverCommitted(committed)
                     handled++
                     continue
                 }
-                val next = dao.claimNext() ?: break
+                val next = dao.claimNext(batchId) ?: break
                 process(next)
                 handled++
             }
@@ -140,7 +140,9 @@ internal class TransferCoordinator(
                 is IOException -> "COPY_OR_VERIFY_FAILED"
                 else -> "IMPORT_STATE_ERROR"
             }
-            if (dao.failBeforeCommit(row.id, reason) != 1) {
+            if (failure is InsufficientStorageException) {
+                dao.failForLowSpaceAndPause(row.id)
+            } else if (dao.failBeforeCommit(row.id, reason) != 1) {
                 // Commit may already have succeeded. Do not rewind or remove anything.
                 if (dao.flagCommittedError(row.id, reason) != 1) throw failure
             }

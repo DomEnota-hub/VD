@@ -62,60 +62,111 @@ class TransferCoordinatorTest {
                 "$it.mp4", "video/mp4", "VIDEO", 5_000_000_000L) })
     }
 
+    @Test fun selectedBatchDoesNotRunOrRecoverOtherInterruptedBatch() = runBlocking<Unit> {
+        enqueue()
+        dao.claimNext() // old batch remains interrupted; do not silently authorize it.
+        dao.enqueue(ImportBatchEntity("selected", "COPY", 2), listOf(
+            ImportItemEntity("selected-item", "selected", 0, "content://test/selected", "chosen.mp4",
+                "video/mp4", "VIDEO", 5_000_000_000L)))
+        assertEquals(1, coordinator().drain(batchId = "selected"))
+        assertEquals("COPYING", dao.item("i0")!!.state)
+        assertNull(db.mediaDao().find("i0"))
+        assertEquals("COMPLETED", dao.item("selected-item")!!.state)
+        assertEquals(1, copies)
+    }
+
+    @Test fun selectedBatchDoesNotFinishOtherCommittedBatch() = runBlocking<Unit> {
+        enqueue()
+        dao.claimNext()
+        dao.markVerified("i0", 5_000_000_000L, hash)
+        dao.commitVerified("i0", 2)
+        dao.enqueue(ImportBatchEntity("selected", "COPY", 2), listOf(
+            ImportItemEntity("selected-item", "selected", 0, "content://test/selected", "chosen.mp4",
+                "video/mp4", "VIDEO", 5_000_000_000L)))
+        // A stale candidate remains pending; this must not finish the other committed operation.
+        candidateValid = false
+        coordinator().drain(batchId = "selected")
+        assertEquals("CATALOG_COMMITTED", dao.item("i0")!!.state)
+        assertEquals(0, checks)
+        assertEquals(1, copies)
+        assertEquals("DUPLICATE_PENDING", dao.item("selected-item")!!.state)
+    }
+
     @Test fun copyCommitsAndMoveNeverClaimsSourceWasRemoved() = runBlocking<Unit> {
         enqueue(ImportMode.MOVE)
-        assertEquals(1, coordinator().drain())
+        assertEquals(1, coordinator().drain("b"))
         val row = dao.item("i0")!!
         assertEquals("SOURCE_RETAINED", row.state)
         assertEquals("SOURCE_DELETE_NOT_ENABLED", row.errorCode)
         assertEquals(5_000_000_000L, db.mediaDao().find("i0")!!.sizeBytes)
-        assertEquals(0, coordinator().drain())
+        assertEquals(0, coordinator().drain("b"))
         assertEquals(1, copies)
     }
 
     @Test fun completedCopyIsNotRepeatedAndDrainIsBounded() = runBlocking<Unit> {
         enqueue(count = 2)
-        assertEquals(1, coordinator().drain(1))
+        assertEquals(1, coordinator().drain("b", 1))
         assertEquals("COMPLETED", dao.item("i0")!!.state)
         assertEquals("QUEUED", dao.item("i1")!!.state)
-        assertEquals(1, coordinator().drain())
+        assertEquals(1, coordinator().drain("b"))
         assertEquals(2, copies)
-        assertEquals(0, coordinator().drain())
+        assertEquals(0, coordinator().drain("b"))
     }
 
     @Test fun lockDuringCopyDoesNotPublishCatalogAndNextSessionReconciles() = runBlocking<Unit> {
         enqueue()
         duringCopy = { progress -> allowed = false; progress(1) }
-        val failure = runCatching { coordinator().drain() }.exceptionOrNull()
+        val failure = runCatching { coordinator().drain("b") }.exceptionOrNull()
         assertTrue(failure is ImportAccessDenied)
         assertNull(db.mediaDao().find("i0"))
         assertEquals("COPYING", dao.item("i0")!!.state)
         allowed = true
         duringCopy = {}
-        coordinator().drain()
+        coordinator().drain("b")
         assertEquals("COMPLETED", dao.item("i0")!!.state)
     }
 
     @Test fun pausedCurrentCopyRequeuesWithoutPublishing() = runBlocking<Unit> {
         enqueue()
         duringCopy = { dao.pauseBatch("b") }
-        coordinator().drain()
+        coordinator().drain("b")
         assertEquals("QUEUED", dao.item("i0")!!.state)
         assertNull(db.mediaDao().find("i0"))
-        assertEquals(0, coordinator().drain())
+        assertEquals(0, coordinator().drain("b"))
         dao.resumeBatch("b")
         duringCopy = {}
-        coordinator().drain()
+        coordinator().drain("b")
         assertEquals("COMPLETED", dao.item("i0")!!.state)
+    }
+
+    @Test fun lowSpacePausesBatchBeforeAnotherFileIsClaimed() = runBlocking<Unit> {
+        enqueue(count = 2)
+        duringCopy = { throw InsufficientStorageException(1, 5_000_000_000L) }
+        assertEquals(1, coordinator().drain("b"))
+        assertEquals("PAUSED", dao.batch("b")!!.runState)
+        assertEquals("FAILED", dao.item("i0")!!.state)
+        assertEquals("LOW_SPACE", dao.item("i0")!!.errorCode)
+        assertEquals("QUEUED", dao.item("i1")!!.state)
+        assertEquals(1, copies)
+        assertEquals(0, db.mediaDao().activeCount())
+        // Explicit retry/resume after space was made available, never automatic.
+        duringCopy = {}
+        dao.retryFailed("i0")
+        dao.resumeBatch("b")
+        assertEquals(1, coordinator().drain("b", 1))
+        assertEquals("COMPLETED", dao.item("i0")!!.state)
+        assertEquals("QUEUED", dao.item("i1")!!.state)
     }
 
     @Test fun lowSpaceAndPermissionFailuresAreNotSuccess() = runBlocking<Unit> {
         enqueue(count = 2)
         duringCopy = { throw InsufficientStorageException(1, 5_000_000_000L) }
-        coordinator().drain(1)
+        coordinator().drain("b", 1)
         assertEquals("LOW_SPACE", dao.item("i0")!!.errorCode)
+        assertEquals("PAUSED", dao.batch("b")!!.runState)
+        dao.resumeBatch("b") // Explicit continuation, not an automatic restart.
         duringCopy = { throw SecurityException("synthetic") }
-        coordinator().drain()
+        coordinator().drain("b")
         assertEquals("SOURCE_PERMISSION", dao.item("i1")!!.errorCode)
         assertEquals(0, db.mediaDao().activeCount())
     }
@@ -125,7 +176,7 @@ class TransferCoordinatorTest {
         dao.claimNext()
         dao.markVerified("i0", 5_000_000_000L, hash)
         dao.commitVerified("i0", 2)
-        coordinator().drain()
+        coordinator().drain("b")
         assertEquals("COMPLETED", dao.item("i0")!!.state)
         assertEquals(0, copies)
         assertEquals(1, checks)
@@ -137,15 +188,15 @@ class TransferCoordinatorTest {
         dao.markVerified("i0", 5_000_000_000L, hash)
         dao.commitVerified("i0", 2)
         valid = false
-        coordinator().drain()
+        coordinator().drain("b")
         assertEquals("CATALOG_COMMITTED", dao.item("i0")!!.state)
         assertEquals("PRIVATE_FILE_UNVERIFIED", dao.item("i0")!!.errorCode)
-        assertEquals(0, coordinator().drain())
+        assertEquals(0, coordinator().drain("b"))
         assertEquals(1, checks)
         assertEquals(0, copies)
         valid = true
         dao.retryCommittedVerification("i0")
-        coordinator().drain()
+        coordinator().drain("b")
         assertEquals("COMPLETED", dao.item("i0")!!.state)
     }
 
@@ -158,7 +209,7 @@ class TransferCoordinatorTest {
     @Test fun sameContentDifferentNameWaitsForExplicitResolution() = runBlocking<Unit> {
         existing()
         enqueue(ImportMode.MOVE)
-        coordinator().drain()
+        coordinator().drain("b")
         val row = dao.item("i0")!!
         assertEquals("DUPLICATE_PENDING", row.state)
         assertEquals("DUPLICATE_ACTIVE", row.errorCode)
@@ -166,14 +217,14 @@ class TransferCoordinatorTest {
         assertNull(db.mediaDao().find("i0"))
         assertEquals(1, db.mediaDao().activeCount())
         assertEquals(1, candidateChecks)
-        assertEquals(0, coordinator().drain())
+        assertEquals(0, coordinator().drain("b"))
         assertEquals(1, copies)
     }
 
     @Test fun duplicateInTrashIsNotAutomaticallyRestoredOrRemoved() = runBlocking<Unit> {
         existing(trashedAt = 42L)
         enqueue()
-        coordinator().drain()
+        coordinator().drain("b")
         assertEquals("DUPLICATE_IN_TRASH", dao.item("i0")!!.errorCode)
         assertEquals(42L, db.mediaDao().find("existing")!!.trashedAt)
         assertEquals(0, db.mediaDao().activeCount())
@@ -182,7 +233,7 @@ class TransferCoordinatorTest {
     @Test fun sameHashButDifferentSizeIsNotAContentMatch() = runBlocking<Unit> {
         existing(size = 7L)
         enqueue()
-        coordinator().drain()
+        coordinator().drain("b")
         assertEquals("COMPLETED", dao.item("i0")!!.state)
         assertEquals(0, candidateChecks)
     }
@@ -191,7 +242,7 @@ class TransferCoordinatorTest {
         existing()
         candidateValid = false
         enqueue()
-        coordinator().drain()
+        coordinator().drain("b")
         assertEquals("DUPLICATE_PENDING", dao.item("i0")!!.state)
         assertEquals("DUPLICATE_UNVERIFIED", dao.item("i0")!!.errorCode)
         assertNull(db.mediaDao().find("i0"))
@@ -200,7 +251,7 @@ class TransferCoordinatorTest {
 
     @Test fun duplicateWithinBatchDoesNotCreateSecondCatalogEntry() = runBlocking<Unit> {
         enqueue(count = 2)
-        coordinator().drain()
+        coordinator().drain("b")
         assertEquals("COMPLETED", dao.item("i0")!!.state)
         assertEquals("DUPLICATE_PENDING", dao.item("i1")!!.state)
         assertEquals(1, db.mediaDao().activeCount())
@@ -209,7 +260,7 @@ class TransferCoordinatorTest {
     @Test fun noAuthorizationCannotClaimOrRecoverRows() = runBlocking<Unit> {
         enqueue()
         allowed = false
-        assertTrue(runCatching { coordinator().drain() }.exceptionOrNull() is CancellationException)
+        assertTrue(runCatching { coordinator().drain("b") }.exceptionOrNull() is CancellationException)
         assertEquals("QUEUED", dao.item("i0")!!.state)
         assertEquals(0, copies)
     }

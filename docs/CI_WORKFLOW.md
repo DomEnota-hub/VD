@@ -1,3 +1,9 @@
+# Исправление ожидания HOME после Full32
+
+Full32:220/220 XML/build/lint/APK/privacy passed, но helper не устанавливал APK:300s readiness timeout. System log HOME focused03:05:51.209, ANR отсутствует; windows-only dump не содержит mCurrentFocus. Читается полный dumpsys window, новая регрессия RED→GREEN, Python22/22. Нельзя считать отсутствие ANR либо успешный boot приёмкой gate. Следующий Full проверяет actual APK. SDK emulator package устанавливается явно.
+
+---
+
 # Ночное возобновление2/2: диагностика Full30
 
 Remote1522dd7 и все текущие Drive requirements/approvals сверены, совпадают с сохранёнными текстами; Макеты — только прежняя иконка. ML/секреты не читались для этой группы.
