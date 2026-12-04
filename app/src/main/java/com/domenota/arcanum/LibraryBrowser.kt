@@ -63,7 +63,8 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                             categoryId: String? = null, tagId: String? = null,
                             onExport: ((List<String>) -> Unit)? = null, onShare: ((List<String>) -> Unit)? = null,onExportSelection: ((String,Boolean)->Unit)?=null,
                             collectionId: String? = null, personId: String? = null,
-                            withoutCategory: Boolean = false, personLinks: String = "ALL", seriesContext: Boolean = false) {
+                            withoutCategory: Boolean = false, personLinks: String = "ALL", seriesContext: Boolean = false,
+                            compactAnnotationToggle: Boolean = false) {
     val context = LocalContext.current
     val preferences = remember(context) { context.getSharedPreferences("library_display", android.content.Context.MODE_PRIVATE) }
     val retention=remember(context,section) {readTrashRetention(context)}
@@ -109,6 +110,9 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
             tagId=tagId ?: advanced.tagId,collectionId=collectionId ?: advanced.collectionId,personId=personId ?: advanced.personId,
             withoutCategory=if(categoryId!=null) false else withoutCategory || advanced.withoutCategory,ascending=ascending,personLinks=personLinks)
     }
+    val additionalFilters=query.additionalFilterCount(categoryId,collectionId,personId,tagId,withoutCategory)
+    val nestedContext=categoryId!=null || tagId!=null || collectionId!=null || personId!=null || withoutCategory
+    val hasSearchConstraints=typed.isNotBlank() || kind!=LibraryKind.ALL || additionalFilters>0
     val flow = remember(catalog, query) {
         Pager(PagingConfig(pageSize = 60, prefetchDistance = 12, enablePlaceholders = false,
             maxSize = 240)) {
@@ -166,13 +170,13 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                     Icon(Icons.Default.Close,stringResource(R.string.import_clear))
                 }})
             FilledTonalIconButton(onClick={showFilters=true},shape=RoundedCornerShape(13.dp)) {
-                BadgedBox(badge={if(query.filterCount()>0)Badge {Text(query.filterCount().toString())}}) {
+                BadgedBox(badge={if(additionalFilters>0)Badge {Text(additionalFilters.toString())}}) {
                     Icon(Icons.Default.FilterAlt,"Расширенные фильтры")
                 }
             }
         }
-        if(advanced.filterCount()>0) Row(verticalAlignment=Alignment.CenterVertically) {
-            Text("Фильтры: ${query.filterCount()}",modifier=Modifier.weight(1f),style=MaterialTheme.typography.bodySmall)
+        if(additionalFilters>0) Row(verticalAlignment=Alignment.CenterVertically) {
+            Text("Фильтры: $additionalFilters",modifier=Modifier.weight(1f),style=MaterialTheme.typography.bodySmall)
             TextButton(onClick={advanced=LibraryQuery()}) {Text("Сбросить фильтры")}
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -212,7 +216,12 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 if(!seriesContext)preferences.edit().putBoolean("ascending",ascending!!).apply()
             }) {Icon(Icons.Default.SwapVert,if(ascending==true)"По возрастанию" else "По убыванию")}
             Spacer(Modifier.weight(1f))
-            if(!selecting) IconButton(onClick={selecting=true}) {Icon(Icons.Default.Check,"Выбрать материалы")}
+            if(compactAnnotationToggle && section!=LibraryScope.TRASH) IconButton(onClick={annotationResults=!annotationResults}) {
+                Icon(if(annotationResults)Icons.Default.GridView else Icons.Default.BookmarkBorder,
+                    if(annotationResults)"Материалы" else "Метки и закладки материалов",
+                    tint=if(annotationResults)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if(!selecting && !annotationResults) IconButton(onClick={selecting=true}) {Icon(Icons.Default.Check,"Выбрать материалы")}
             var displayMenu by remember { mutableStateOf(false) }
             if(!seriesContext) Box {
                 IconButton(onClick = { displayMenu = true }) {
@@ -270,7 +279,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 }
             }) {Text("Продолжить сериал")}
         }
-        if(section!=LibraryScope.TRASH) TabRow(selectedTabIndex=if(annotationResults)1 else 0,containerColor=MaterialTheme.colorScheme.background) {
+        if(section!=LibraryScope.TRASH && !compactAnnotationToggle) TabRow(selectedTabIndex=if(annotationResults)1 else 0,containerColor=MaterialTheme.colorScheme.background) {
             Tab(selected=!annotationResults,onClick={annotationResults=false},text={Text("Материалы",maxLines=1)})
             Tab(selected=annotationResults,onClick={annotationResults=true},text={Text("Метки и закладки",maxLines=1)})
         }
@@ -283,8 +292,8 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 Text(stringResource(R.string.import_retry))
             }
             is LoadState.NotLoading -> if (media.itemCount == 0) ArcanumEmptyState(
-                title=stringResource(if(typed.isNotBlank() || kind!=LibraryKind.ALL || advanced.filterCount()>0) R.string.library_no_matches else if(section==LibraryScope.ALL) R.string.empty_library else R.string.empty_section),
-                description=if(typed.isNotBlank() || kind!=LibraryKind.ALL || advanced.filterCount()>0) "Измените запрос или фильтры" else "",
+                title=if(!hasSearchConstraints && nestedContext) "Нет связанных материалов" else stringResource(if(hasSearchConstraints) R.string.library_no_matches else if(section==LibraryScope.ALL) R.string.empty_library else R.string.empty_section),
+                description=if(hasSearchConstraints) "Измените запрос или фильтры" else if(nestedContext) "Материалы с этой связью появятся здесь." else "",
                 icon=Icons.Default.GridView)
         }
         LazyVerticalGrid(columns = GridCells.Fixed(if (feed || seriesContext) 1 else columns), state=gridState, modifier = Modifier.fillMaxWidth().weight(1f),
@@ -360,7 +369,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     }
     }
     if(showFilters && isAuthorized()) LibraryFiltersSheet(catalog,query,isAuthorized,categoryId,collectionId,personId,tagId,
-        onClose={showFilters=false},onApply={advanced=it;showFilters=false})
+        onClose={showFilters=false},onApply={advanced=it;showFilters=false},fixedWithoutCategory=withoutCategory)
     viewing?.takeIf { isAuthorized() }?.let { item ->
         val active = section != LibraryScope.TRASH && item.trashedAt == null
         val onFavorite: (() -> Unit)? = if (!active) null else ({

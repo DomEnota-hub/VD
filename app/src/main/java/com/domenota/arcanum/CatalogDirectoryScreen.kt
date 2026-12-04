@@ -11,6 +11,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -69,13 +72,18 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
     val group=selected
     if(group!=null) {
         BackHandler {selected=null}
-        Column(modifier) {
-            Row(verticalAlignment=Alignment.CenterVertically) {
-                TextButton(onClick={selected=null}) {Text("Назад")}
-                Text(group.name,style=MaterialTheme.typography.titleMedium,modifier=Modifier.weight(1f))
-                if(group.id!="__uncategorized") TextButton(onClick={editor=group.id}) {Text("Изменить")}
+        Column(modifier,verticalArrangement=Arrangement.spacedBy(4.dp)) {
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                IconButton(onClick={selected=null}) {Icon(Icons.AutoMirrored.Filled.ArrowBack,"Назад")}
+                Column(Modifier.weight(1f)) {
+                    Text(group.name,style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    if(kind!="PERSON" && group.id!="__uncategorized") Text(pluralStringResource(R.plurals.material_count,group.count,group.count),
+                        style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if(group.id!="__uncategorized") IconButton(onClick={if(authorized())editor=group.id}) {Icon(Icons.Default.Edit,"Изменить")}
             }
-            if(group.description.isNotBlank()) Text(group.description,modifier=Modifier.padding(8.dp))
+            if(group.description.isNotBlank()) Text(group.description,modifier=Modifier.padding(horizontal=8.dp),maxLines=3,overflow=TextOverflow.Ellipsis,
+                style=MaterialTheme.typography.bodySmall)
             if(kind=="PERSON") key(group.id) {
                 PersonDetails(catalog,group,authorized,Modifier.weight(1f),onExport,onShare,onExportSelection)
             } else LibraryBrowser(catalog,LibraryScope.ALL,authorized,Modifier.weight(1f),
@@ -87,7 +95,7 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
         }
     } else Column(modifier,verticalArrangement=Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment=Alignment.CenterVertically) {
-            OutlinedTextField(term,{term=it.take(120);offset=0},singleLine=true,label={Text("Поиск")},modifier=Modifier.weight(1f))
+            OutlinedTextField(term,{term=it.take(120);offset=0},singleLine=true,placeholder={Text("Поиск")},leadingIcon={Icon(Icons.Default.Search,null)},shape=RoundedCornerShape(13.dp),modifier=Modifier.weight(1f))
             IconButton(onClick={editor=""}) {Icon(Icons.Default.Add,"Создать")}
             if(kind=="PERSON") IconButton(onClick={peopleGrid=!peopleGrid}) {Icon(if(peopleGrid) Icons.Default.ViewList else Icons.Default.GridView,"Вид")}
         }

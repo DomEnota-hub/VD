@@ -23,11 +23,20 @@ internal fun LibraryQuery.filterCount(): Int=listOf(
     includePeople.isNotEmpty(),excludePeople.isNotEmpty(),addedAfter!=null,addedBefore!=null,sizeMin!=null,sizeMax!=null,
     durationMin!=null,durationMax!=null,onlyFavorite,hasAnnotations,unwatched,withoutCategory,withoutTags).count {it}
 
+/** Context constraints are mandatory, not user-selected filters. Never change the actual query here. */
+internal fun LibraryQuery.additionalFilterCount(fixedCategory: String?=null,fixedCollection: String?=null,
+    fixedPerson: String?=null,fixedTag: String?=null,fixedWithoutCategory: Boolean=false): Int =
+    copy(categoryId=if(fixedCategory!=null)null else categoryId,
+        collectionId=if(fixedCollection!=null)null else collectionId,
+        personId=if(fixedPerson!=null)null else personId,
+        tagId=if(fixedTag!=null)null else tagId,
+        withoutCategory=withoutCategory && !fixedWithoutCategory).filterCount()
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun LibraryFiltersSheet(catalog: CatalogDatabase,current: LibraryQuery,authorized: ()->Boolean,
     fixedCategory: String?,fixedCollection: String?,fixedPerson: String?,fixedTag: String?,
-    onClose: ()->Unit,onApply: (LibraryQuery)->Unit) {
+    onClose: ()->Unit,onApply: (LibraryQuery)->Unit,fixedWithoutCategory: Boolean=false) {
     var draft by remember {mutableStateOf(current)}
     fun date(value: Long?)=value?.let {java.time.Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate().toString()}.orEmpty()
     var after by remember {mutableStateOf(date(current.addedAfter))};var before by remember {mutableStateOf(date(current.addedBefore))}
@@ -41,8 +50,9 @@ internal fun LibraryFiltersSheet(catalog: CatalogDatabase,current: LibraryQuery,
         val start=after.takeIf {it.isNotBlank()}?.let {LocalDate.parse(it).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()}
         val end=before.takeIf {it.isNotBlank()}?.let {LocalDate.parse(it).plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()-1}
         return draft.copy(addedAfter=start,addedBefore=end,sizeMin=number(minSize,1024L*1024),sizeMax=number(maxSize,1024L*1024),
-            durationMin=number(minDuration,1000),durationMax=number(maxDuration,1000),categoryId=fixedCategory ?: draft.categoryId,
-            collectionId=fixedCollection ?: draft.collectionId,personId=fixedPerson ?: draft.personId,tagId=fixedTag ?: draft.tagId)
+            durationMin=number(minDuration,1000),durationMax=number(maxDuration,1000),categoryId=if(fixedWithoutCategory)null else fixedCategory ?: draft.categoryId,
+            collectionId=fixedCollection ?: draft.collectionId,personId=fixedPerson ?: draft.personId,tagId=fixedTag ?: draft.tagId,
+            withoutCategory=fixedWithoutCategory || draft.withoutCategory)
     }
     LaunchedEffect(draft,after,before,minSize,maxSize,minDuration,maxDuration) {
         count=null;error=null
@@ -52,8 +62,8 @@ internal fun LibraryFiltersSheet(catalog: CatalogDatabase,current: LibraryQuery,
     ModalBottomSheet(onDismissRequest=onClose,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)) {
         Column(Modifier.fillMaxWidth().heightIn(max=680.dp).verticalScroll(rememberScrollState()).padding(horizontal=16.dp),
             verticalArrangement=Arrangement.spacedBy(8.dp)) {
-            Text("Фильтры · ${draft.filterCount()}",style=MaterialTheme.typography.titleLarge)
-            if(fixedCategory==null) FilterDirectoryChoice(catalog,"CATEGORY",draft.categoryId,authorized) {draft=draft.copy(categoryId=it,withoutCategory=false)}
+            Text("Фильтры · ${draft.additionalFilterCount(fixedCategory,fixedCollection,fixedPerson,fixedTag,fixedWithoutCategory)}",style=MaterialTheme.typography.titleLarge)
+            if(fixedCategory==null && !fixedWithoutCategory) FilterDirectoryChoice(catalog,"CATEGORY",draft.categoryId,authorized) {draft=draft.copy(categoryId=it,withoutCategory=false)}
             if(fixedCollection==null) FilterDirectoryChoice(catalog,"COLLECTION",draft.collectionId,authorized) {draft=draft.copy(collectionId=it)}
             FilterSection("Теги",draft.includeTags.size+draft.excludeTags.size) {
                 FilterGroup(catalog,"TAG",draft.includeTags,draft.excludeTags,draft.tagMatch,authorized) {include,exclude,match->draft=draft.copy(includeTags=include,excludeTags=exclude,tagMatch=match,withoutTags=if(include.isNotEmpty())false else draft.withoutTags)}
@@ -75,13 +85,13 @@ internal fun LibraryFiltersSheet(catalog: CatalogDatabase,current: LibraryQuery,
             FilterSwitch("Только избранное",draft.onlyFavorite) {draft=draft.copy(onlyFavorite=it)}
             FilterSwitch("Есть метки или закладки",draft.hasAnnotations) {draft=draft.copy(hasAnnotations=it)}
             FilterSwitch("Не просмотрено · видео и PDF",draft.unwatched) {draft=draft.copy(unwatched=it)}
-            if(fixedCategory==null) FilterSwitch("Без категории",draft.withoutCategory) {draft=draft.copy(withoutCategory=it,categoryId=if(it)null else draft.categoryId)}
+            if(fixedCategory==null && !fixedWithoutCategory) FilterSwitch("Без категории",draft.withoutCategory) {draft=draft.copy(withoutCategory=it,categoryId=if(it)null else draft.categoryId)}
             FilterSwitch("Без тегов",draft.withoutTags) {draft=draft.copy(withoutTags=it,includeTags=if(it)emptySet() else draft.includeTags)}
             error?.let {Text(it,color=MaterialTheme.colorScheme.error)}
             Row {
                 TextButton(onClick={
                     draft=LibraryQuery(scope=current.scope,kind=current.kind,text=current.text,sort=current.sort,
-                        categoryId=fixedCategory,collectionId=fixedCollection,personId=fixedPerson,tagId=fixedTag,ascending=current.ascending,personLinks=current.personLinks)
+                        categoryId=fixedCategory,collectionId=fixedCollection,personId=fixedPerson,tagId=fixedTag,ascending=current.ascending,personLinks=current.personLinks,withoutCategory=fixedWithoutCategory)
                     after="";before="";minSize="";maxSize="";minDuration="";maxDuration=""
                 }) {Text("Сбросить")}
                 Button(enabled=error==null && count!=null,onClick={if(authorized())onApply(parsed())}) {Text("Показать материалы (${count ?: "…"})")}
