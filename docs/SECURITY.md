@@ -1,3 +1,11 @@
+# Service не является разблокировкой UI
+
+ImportService получает только one-use batch run permit, non-exported и non-sticky. После consumption продолжает подтверждённую операцию при закрытом UI по A18; новый start выдаётся через foreground VM gate. Host actual-bytes test с настоящим PIN оставляет UI locked. Closure/timeout отзывает execution registry до позднего provider response; private source не удаляется. Runtime memory-bound, notification SECRET/no names/URI, release merged manifest проверяет закрытую service поверхность. Настоящая OS/permission/lifecycle приёмка service ещё открыта, Activity UI start не подключён.
+
+Full33 attempt2 выявил ложный lock на собственном permission dialog (userLeaving=true), после двух реальных отказов. Исправление ожидается; не считать native gate принятым.
+
+---
+
 # Промежуточная проверка process-local разрешения импорта
 
 ImportRunPermits: nonce одноразовый, связан с batchId, только память процесса, срок доставки60s по elapsedRealtime, не срок самой длительной операции. До32 ожидающих доставок, истёкшие удаляются; cancel выбранной партии, clear, remove-before-scope/time validation. Неправильная batch/истечение/откат clock не оставляют replay. Потеря процесса требует новой авторизации. Уже подтверждённый запуск может доставиться после ухода UI в фон; новый nonce закрытому UI не выдаётся.

@@ -1,3 +1,18 @@
+# Внутренний foreground import service: проверенная промежуточная точка
+
+Полный локальный testDebugUnitTest+core:model:test+lintDebug+assembleDebug+assembleRelease: BUILD SUCCESSFUL4m21s,482 задачи (54 выполнены/428 up-to-date).243/243,0 failures/errors/skipped; lint0 ошибок/22 предупреждения. Фактический release проверен: no INTERNET/backup, release ID, unsigned, ImportService exported=false/dataSync/stopWithTask=false и необходимые FGS/dataSync/wake-lock permissions. Debug — временная стандартная test подпись, release — без подписи. Не публикация/не релизная приёмка.
+
+- App-owned ImportRuntime — bounded registry до32 run с уникальным runId. Поздний progress/finish старого service не воскрешает/не стирает новый run той же batch. ImportPermits lazy проверяет общий App access/setup gate, но потребление уже подтверждённого run не открывает UI.
+- ImportService non-exported/START_NOT_STICKY, разрешение consume до Room/files, foreground до I/O, bounded Channel32 и один последовательный consumer/drain32. Нет автоматического продолжения после потери процесса. Runtime удаляется по собственным runId, callback не может восстановить закрытый run.
+- Уведомление SECRET, без имён/URI. Power lease10min с обновлением пока service жив; освобождение на окончании/закрытии/timeout. Android35 onTimeout закрывает execution и вызывает stopSelf сразу; фактический шестичасовой лимит/FGS start restrictions на устройстве не проверены. Отказ старта/lease после admission откатывает runtime, очередь остаётся.
+- ImportServiceTest5: invalid nonce не открывает Room/private-media; actual PNG/private store/Room через synthetic provider при заблокированном PIN UI, MOVE source retained; API35 timeout с поздним provider response не публикует материал, очищает обычный staging, освобождает wakelock и не раскрывает имя в notification. Runtime2 + ранее permits8/default App session6 =21 targeted прошли до общего243. Это host/native SQLite и синтетический provider, не реальный provider grant/OS FGS QA.
+- Activity start/UI progress/SAF/Gallery/Share/regrant ещё не подключены; компонент не представлен как готовый пользовательский импорт. Процессная смерть с orphan staging, большие файлы/нагрузка/offline/device/update и визуальная приёмка открыты. Внешнее удаление не включено.
+
+Full33 attempt1: Maven429 до tests, выполнен один обоснованный retry. Attempt2 наe5483a1: build11m36s,226 XML/0 ошибок независимо подтверждены, APK/privacy passed, готовность HOME теперь сработала, APK установлен. Native дошёл до PIN6 setup/двух actual permission dialogs; после отказа оба закрылись и появилась ложная блокировка. System log03:36:15.637: MainActivity pause userLeaving=true при собственном GrantPermissionsActivity; onStop отсутствует, возврат03:36:22.442. Это ошибка приложения в onUserLeaveHint, не Quickstep. HOME/cold/screen-off/reauth/throttle после неё не выполнены.
+Artifact attempt2: https://github.com/DomEnota-hub/VD/actions/runs/47257495488/artifacts/15804474730 . Next: регрессия ожидаемого OWN permission departure, одноразовое исключение только для фактического запуска + clear на callback/resume/failure; обычный HOME должен блокировать. До исправления не запускать новый заведомо failing Full; после него одна Full группа service+gate. Никакие gate/FLAG_SECURE политики не отключать.
+
+---
+
 # Проверенная группа selected batch / LOW_SPACE / HOME report
 
 - Полный локальный testDebugUnitTest + core:model:test + lintDebug + assembleDebug: BUILD SUCCESSFUL4m25s,283 задачи (49 выполнены/234 up-to-date).226/226,0 failures/errors/skipped по XML. Lint0 ошибок/22 предупреждения. Python22/22 и compile warnings-as-errors green. Новый unsigned release локально не собирался, release d830a33/CI32 остаётся отдельным артефактом.
