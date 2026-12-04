@@ -1,3 +1,34 @@
+# Аудит передачи и локальная проверка — 04.12.2026
+
+Проверенный функциональный SHA: ed93f88434788c079a54dcd6f19efd2ce15d7c74, ветка arcanum/security-ui-prep. Сверены актуальные три документа Диска, Макеты (прежняя утверждённая иконка), CODEX_HANDOFF.md и CI_WORKFLOW.md. Все147 отслеживаемых файлов локально совпали с Git blob SHA. Проверена группа пяти коммитов после b805de4. Параллельной записи при сверке HEAD не обнаружено.
+
+Локально `testDebugUnitTest :core:model:test lintDebug assembleDebug --build-cache --no-daemon`: BUILD SUCCESSFUL11m36s,283 задачи(85 выполнены/198 up-to-date), включая восстановление Gradle/dependency cache после запуска среды. XML361/361,0 failures/errors/skipped: app150, database83, storage68, security52, model8. Lint0 ошибок/24 предупреждения (app13/database7/storage3/security1). Компилятор также сообщает избыточную nullable-проверку MainActivity и обычные kapt/deprecated-shadow предупреждения. Тесты не исключались.
+
+Room заново сгенерировала3.json, точное совпадение с принятой схемой из CI44: blob b4d96d908fbf166168fada75685acefda622d27a, identityHash3ac05783383587440f0c0cb3683f6de1. Миграции1→2→3 проходят. Подробный машинный отчёт: 2026-12-04-handoff-verification.json.
+
+Debug APK — устанавливаемая тестовая сборка со стандартной временной debug-подписью,19 354 747 байт, SHA2569527a7a99a99701549960d3cc12b0023865ec4ff3b52d4c99e7c8f8657263ff5. Новая release сборка, установка этого APK и native QA здесь не выполнялись. Release ключ/пароли не открывались; подписи релизным ключом и публикации нет.
+
+Проверена история CI: Full40 success75d8f71(275/native security); Integration44 attempt2 successb805de4(341/lint/debug, первая попытка HTTP429). Это прежние SHA, не приёмка новых Share/SAF/FGS/Paging UI. Новых CI для этого документального checkpoint не требуется по CI v2; skipped не успех.
+
+## Результаты аудита / границы
+- Реальные SAF/Gallery/Share entry points подключены в коде, очередь идемпотентна по requestId и стабильным itemId; Room v3, KEEP_BOTH core, логическая корзина/retention и copy-export foundation проходят host tests. Это не полная приёмка FR01–03/15.
+- Входной Intent хранится непрочитанным в memory-only inbox до gate. Нужны дополнительные actual Activity регрессии cold/warm Share, rotation/busy inbox, lock и переход confirmed UI→Room→nonce→FGS. Подготовлены отдельно; не входят в361.
+- Intent запуска ImportService пока содержит только batch/nonce, без ClipData/READ. У временных Share URI отсутствует передача разрешения на срок сервисной команды; проверить регрессией и исправить без write/prefix/persistable грантов, неизвестных URI и имён в payload/notification. Основание: Android Service API Permissions и Intent ClipData/FLAG_GRANT_READ_URI_PERMISSION. OS lifetime ещё не проверен.
+- История партий и элементы выдаются ограниченными страницами30/50, PagingConfig60/max240. Текущие LibraryQuery tests проверяют SQL COUNT; отдельно нужны настоящие PagingSource refresh/append/invalidation и Compose поведение, не только компиляция.
+- UI пока показывает иконки вместо миниатюр, карточку информации вместо просмотрщика, базовый поиск/сортировку. Лента, расширенные фильтры, нормализация е/ё и сохранение настроек не завершены. Отмена остатка, скорость/ETA, grant lifetime/cleanup и native импорт остаются в этапе3/7.
+- Stale undo по timestamp не является уникальной операционной версией; исправлять с регрессией перед расширением корзины. Physical purge и внешнее удаление выключены. Экспортный destination/queue UI ещё отсутствует.
+
+## Следующий порядок
+1. Actual Activity import gate + настоящий Room PagingSource: регрессии, исправление подтверждённых дефектов, локальные проверки.
+2. Проверенная группа и один Full для новых external Share/FGS границ с расширенным реальным синтетическим импортом через Android UI, сохраняя Full40 security flow. Full включает Integration; не дублировать runner без причины.
+3. Завершить отмену остатка/прогресс/ошибки/восстановление разрешений, затем безопасные файловые операции, ML read-only донор просмотрщиков/миниатюр и остальные FR. Не включать необратимое удаление до предусмотренной приёмки.
+
+Телефон/сенсор, >4ГБ,100–500ГБ/50k, power-cut/process-death providers и визуальная приёмка не выполнены. Дальнейшая работа продолжается; этот checkpoint не остановка по лимиту и не объявление готовности продукта.
+
+---
+
+# Архив предыдущих контрольных точек
+
 # Остановка по лимиту — 04.12.2026, ночная сессия 2/2
 
 Рабочая ветка arcanum/security-ui-prep. Последняя проверенная функциональная группа: 184ab693c62e4729fc369c5498b57f69c71fa193 (stable staging resume).

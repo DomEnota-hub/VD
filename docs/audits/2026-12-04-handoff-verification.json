@@ -1,0 +1,55 @@
+{
+  "sourceSha": "ed93f88434788c079a54dcd6f19efd2ce15d7c74",
+  "tests": {
+    "app": {
+      "tests": 150,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "core/database": {
+      "tests": 83,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "core/storage": {
+      "tests": 68,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "core/security": {
+      "tests": 52,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "core/model": {
+      "tests": 8,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    }
+  },
+  "lint": {
+    "app/build/reports/lint-results-debug.xml": {
+      "Warning": 13
+    },
+    "core/designsystem/build/reports/lint-results-debug.xml": {},
+    "core/database/build/reports/lint-results-debug.xml": {
+      "Warning": 7
+    },
+    "core/security/build/reports/lint-results-debug.xml": {
+      "Warning": 1
+    },
+    "core/storage/build/reports/lint-results-debug.xml": {
+      "Warning": 3
+    }
+  },
+  "debugApk": {
+    "bytes": 19354747,
+    "sha256": "9527a7a99a99701549960d3cc12b0023865ec4ff3b52d4c99e7c8f8657263ff5"
+  },
+  "gradle": "BUILD SUCCESSFUL in 11m36s; 283 tasks (85 executed,198 up-to-date)"
+}
