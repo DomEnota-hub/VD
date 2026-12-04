@@ -242,8 +242,12 @@ abstract class ImportGateActivityFixture {
         compose.mainClock.advanceTimeBy(500)
         compose.onNodeWithText("Настройки").performScrollTo()
             .performSemanticsAction(SemanticsActions.OnClick) { it() }
+        waitText("Безопасность")
+        compose.onNodeWithText("Безопасность").performScrollTo()
+            .performSemanticsAction(SemanticsActions.OnClick) { it() }
         waitText("Изменить способ доступа")
-        compose.onNodeWithText("Изменить способ доступа").performScrollTo().performClick()
+        compose.onNodeWithText("Изменить способ доступа").performScrollTo()
+            .performSemanticsAction(SemanticsActions.OnClick) { it() }
         waitText("Подтвердите текущий способ доступа")
         // This control checks composition while reauthorizing. The original cold/warm
         // tests above still exercise actual onNewIntent and Intent scrubbing.
