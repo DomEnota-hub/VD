@@ -69,6 +69,18 @@ class MoveCompletionTest {
     @After fun close() { db.close() }
     private fun completion() = MoveCompletion(db, store) { allowed }
 
+    @Test
+    @Config(sdk = [26])
+    fun mediaStoreRevisionRejectsUnsupportedAndroidBeforeProviderAccess() = runBlocking<Unit> {
+        val source = AndroidMoveSources(ApplicationProvider.getApplicationContext<Context>(),
+            SourceRemovalRoute.MEDIASTORE)
+        val failure = runCatching { source.revision(uri) }.exceptionOrNull()
+        assertTrue(failure is java.io.IOException)
+        assertEquals("SOURCE_REMOVAL_API_UNSUPPORTED", failure?.message)
+        assertNull(db.sourceRemovalDao().forItem("i"))
+        assertTrue(original.exists())
+    }
+
     @Test fun matchingProofBeforeSimulatedOsSuccessUnblocksNextFileWithoutRecopying() = runBlocking<Unit> {
         val c = completion()
         val pending = c.prepare("i", reader)

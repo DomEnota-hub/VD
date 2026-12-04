@@ -67,24 +67,33 @@ internal class AndroidMoveSources(context: Context, override val route: SourceRe
         return p[0] to id
     }
 
+    // Keep platform-specific calls behind a compiler/lint-visible API guard.
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun mediaRevision(target: Uri): MoveSourceRevision {
+        return val (volume, id) = media(target)
+        val version = MediaStore.getVersion(app, volume)
+        val cols = arrayOf("_id", "_size", "mime_type", "generation_modified",
+            "generation_added", "is_pending", "is_trashed")
+        resolver.query(target, cols, null, null, null)?.use { c ->
+            check(c.moveToFirst() && (0..6).none { c.isNull(it) } && c.getLong(0) == id)
+            check(c.getInt(5) == 0 && c.getInt(6) == 0)
+            val value = MoveSourceRevision("media:$volume:$version:$id:${c.getLong(3)}:${c.getLong(4)}",
+                c.getLong(1), c.getString(2))
+            check(value.size >= 0L && !c.moveToNext())
+            check(MediaStore.getVersion(app, volume) == version)
+            value
+        } ?: throw IOException("SOURCE_IDENTITY_UNAVAILABLE")
+    }
+
     override suspend fun revision(uri: String): MoveSourceRevision = withContext(Dispatchers.IO) {
         val target = Uri.parse(uri)
         when (route) {
             SourceRemovalRoute.MEDIASTORE -> {
-                check(Build.VERSION.SDK_INT >= 30)
-                val (volume, id) = media(target)
-                val version = MediaStore.getVersion(app, volume)
-                val cols = arrayOf("_id", "_size", "mime_type", "generation_modified",
-                    "generation_added", "is_pending", "is_trashed")
-                resolver.query(target, cols, null, null, null)?.use { c ->
-                    check(c.moveToFirst() && (0..6).none { c.isNull(it) } && c.getLong(0) == id)
-                    check(c.getInt(5) == 0 && c.getInt(6) == 0)
-                    val value = MoveSourceRevision("media:$volume:$version:$id:${c.getLong(3)}:${c.getLong(4)}",
-                        c.getLong(1), c.getString(2))
-                    check(value.size >= 0L && !c.moveToNext())
-                    check(MediaStore.getVersion(app, volume) == version)
-                    value
-                } ?: throw IOException("SOURCE_IDENTITY_UNAVAILABLE")
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    mediaRevision(target)
+                } else {
+                    throw IOException("SOURCE_REMOVAL_API_UNSUPPORTED")
+                }
             }
             SourceRemovalRoute.DOCUMENT -> {
                 val id = document(target)

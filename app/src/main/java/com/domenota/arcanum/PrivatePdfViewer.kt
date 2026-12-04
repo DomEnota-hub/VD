@@ -92,6 +92,7 @@ internal fun PrivatePdfViewer(item: MediaEntity, authorized: () -> Boolean,
         catch (_: Exception) { failed = true }
     }
     val list = rememberLazyListState()
+    val visiblePage by remember(list) { derivedStateOf { list.firstVisibleItemIndex + 1 } }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false,
         securePolicy = SecureFlagPolicy.Inherit)) {
         Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
@@ -101,7 +102,7 @@ internal fun PrivatePdfViewer(item: MediaEntity, authorized: () -> Boolean,
                 Column(Modifier.weight(1f)) {
                     Text(item.title, maxLines = 2)
                     if (count > 0) Text(stringResource(R.string.pdf_page_count,
-                        (list.firstVisibleItemIndex + 1).coerceAtMost(count), count),
+                        visiblePage.coerceAtMost(count), count),
                         style = MaterialTheme.typography.bodySmall)
                 }
                 IconButton(onClick = onInfo) { Icon(Icons.Default.Info, stringResource(R.string.photo_info)) }
