@@ -86,3 +86,40 @@ internal fun SeriesNumberingDialog(catalog: CatalogDatabase,series: String,sessi
         }) {Text("Применить")}},
         dismissButton={TextButton(enabled=!busy,onClick=onClose) {Text("Отмена")}})
 }
+
+/** Searchable existing series; no implicit selection of a series when several exist. */
+@Composable
+internal fun SeriesPickerDialog(catalog: CatalogDatabase,authorized: ()->Boolean,
+    onClose: ()->Unit,onSelect: (String)->Unit) {
+    var term by remember {mutableStateOf("")}
+    var offset by remember {mutableIntStateOf(0)}
+    var rows by remember {mutableStateOf(emptyList<DirectoryRow>())}
+    var ready by remember {mutableStateOf(false)}
+    var failed by remember {mutableStateOf(false)}
+    LaunchedEffect(catalog,term,offset) {
+        try {
+            ready=false;failed=false
+            catalog.relationsDao().seriesDirectory(catalogKey(term),50,offset).collect {
+                requireCatalogAccess(authorized);rows=it;ready=true
+            }
+        }catch(c: CancellationException){throw c}
+        catch(_: Exception){failed=true}
+    }
+    AlertDialog(onDismissRequest=onClose,title={Text("Выбрать сериал")},
+        text={Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
+            OutlinedTextField(term,{term=it.take(120);offset=0},label={Text("Поиск сериала")},singleLine=true)
+            if(!ready && !failed)LinearProgressIndicator(Modifier.fillMaxWidth())
+            if(failed)Text("Не удалось загрузить список.",color=MaterialTheme.colorScheme.error)
+            else if(ready && rows.isEmpty())Text("Нет сериалов. Создайте сериал в разделе «Коллекции».")
+            if(ready)LazyColumn(Modifier.fillMaxWidth().heightIn(max=260.dp)) {
+                itemsIndexed(rows,key={_,row->row.id}) {_,row->
+                    TextButton(onClick={if(authorized())onSelect(row.id)},modifier=Modifier.fillMaxWidth()) {Text(row.name)}
+                }
+            }
+            Row {
+                TextButton(enabled=ready && offset>0,onClick={offset=(offset-50).coerceAtLeast(0)}) {Text("Назад")}
+                TextButton(enabled=ready && rows.size==50,onClick={offset+=50}) {Text("Далее")}
+            }
+        }},
+        confirmButton={TextButton(onClick=onClose) {Text("Отмена")}})
+}

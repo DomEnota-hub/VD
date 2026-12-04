@@ -41,6 +41,11 @@ abstract class CatalogRelationsDao {
         WHERE :term='' OR instr(c.normalizedName,:term)>0 GROUP BY c.id
         ORDER BY c.sortOrder,c.name COLLATE NOCASE,c.id LIMIT :limit OFFSET :offset""")
     abstract fun collections(term: String, limit: Int = 200, offset: Int = 0): Flow<List<DirectoryRow>>
+    @Query("""SELECT c.id,c.name,COUNT(m.id) AS count,c.kind,c.description FROM collections c
+        LEFT JOIN media_collections l ON l.collectionId=c.id LEFT JOIN media m ON m.id=l.mediaId AND m.trashedAt IS NULL
+        WHERE c.kind='SERIES' AND (:term='' OR instr(c.normalizedName,:term)>0) GROUP BY c.id
+        ORDER BY c.sortOrder,c.normalizedName,c.id LIMIT :limit OFFSET :offset""")
+    abstract fun seriesDirectory(term: String,limit: Int=50,offset: Int=0): Flow<List<DirectoryRow>>
     @Query("""SELECT p.id,p.name,COUNT(DISTINCT m.id) AS count,'' AS kind,p.description FROM people p
         LEFT JOIN (SELECT personId,mediaId FROM media_people UNION SELECT l.personId,v.mediaId FROM marker_people l JOIN video_markers v ON v.id=l.markerId UNION SELECT p.personId,c.mediaId FROM collection_people p JOIN media_collections c ON c.collectionId=p.collectionId) l ON l.personId=p.id
         LEFT JOIN media m ON m.id=l.mediaId AND m.trashedAt IS NULL

@@ -219,14 +219,17 @@ private fun MLVideoControls(item: MediaEntity, player: ExoPlayer,
     var autoCountdown by remember(item.id) {mutableIntStateOf(0)}
     LaunchedEffect(gestureFeedback) {if(gestureFeedback!=null){delay(1200);gestureFeedback=null}}
     val latestAutoNext by rememberUpdatedState(onAutoNext)
-    LaunchedEffect(ended,onAutoNext!=null) {
+    fun canAdvanceSeries(): Boolean = authorized() && latestAutoNext!=null && !autoCancelled &&
+        !locked && annotations?.fragment==null && player.repeatMode==Player.REPEAT_MODE_OFF &&
+        player.playbackState==Player.STATE_ENDED && viewerPreferences.getBoolean("series_auto_next",true)
+    LaunchedEffect(ended,onAutoNext!=null,repeat,annotations?.fragment,locked) {
         if(!ended)autoCancelled=false
-        if(ended && onAutoNext!=null && !autoCancelled && annotations?.fragment==null && player.repeatMode==Player.REPEAT_MODE_OFF && viewerPreferences.getBoolean("series_auto_next",true)) {
+        if(ended && canAdvanceSeries()) {
             for(second in 5 downTo 1) {
-                if(!authorized() || autoCancelled || player.playbackState!=Player.STATE_ENDED)break
+                if(!canAdvanceSeries())break
                 autoCountdown=second;delay(1000)
             }
-            if(authorized() && !autoCancelled && player.playbackState==Player.STATE_ENDED){autoCountdown=0;latestAutoNext?.invoke()}
+            if(canAdvanceSeries()){autoCountdown=0;latestAutoNext?.invoke()}
         }
         autoCountdown=0
     }
@@ -407,7 +410,10 @@ private fun MLVideoControls(item: MediaEntity, player: ExoPlayer,
         }
     }
     if(autoCountdown>0)AlertDialog(onDismissRequest={autoCancelled=true;autoCountdown=0},title={Text("Следующая серия через $autoCountdown с")},
-        confirmButton={TextButton(onClick={autoCancelled=true;autoCountdown=0;if(authorized())onAutoNext?.invoke()}) {Text("Смотреть сейчас")}},
+        confirmButton={TextButton(onClick={
+            val advance=canAdvanceSeries();autoCancelled=true;autoCountdown=0
+            if(advance)latestAutoNext?.invoke()
+        }) {Text("Смотреть сейчас")}},
         dismissButton={TextButton(onClick={autoCancelled=true;autoCountdown=0}) {Text("Остаться здесь")}})
     if(viewerError)AlertDialog(onDismissRequest={viewerError=false},title={Text("Видео")},text={Text("Не удалось сохранить статус просмотра")},confirmButton={TextButton(onClick={viewerError=false}) {Text("Понятно")}})
     if(annotations!=null && catalog!=null)VideoAnnotationDialogs(annotations,catalog,item,player,authorized)

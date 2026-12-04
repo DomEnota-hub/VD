@@ -218,7 +218,18 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
         }
         if(selecting)BulkActions(catalog,session.selectionId,query,isAuthorized,onClose={selecting=false},onExportSelection=onExportSelection,
             seriesId=collectionId.takeIf {seriesContext})
-        else TextButton(onClick={selecting=true}) {Text("Выбрать материалы")}
+        else Row {
+            TextButton(onClick={selecting=true}) {Text("Выбрать материалы")}
+            if(seriesContext && collectionId!=null)TextButton(enabled=!busy,onClick={
+                action {
+                    val ordered=query.copy(kind=LibraryKind.VIDEO,sort=LibrarySort.SEASON,ascending=true,unwatched=true)
+                    val inProgress=catalog.mediaDao().libraryRows(ordered.copy(scope=LibraryScope.CONTINUE).page(1,0)).firstOrNull()
+                    val target=inProgress ?: catalog.mediaDao().libraryRows(ordered.page(1,0)).firstOrNull()
+                    if(target!=null && isAuthorized()) {autoPlay=false;viewing=target}
+                    else if(isAuthorized()) android.widget.Toast.makeText(context,"Все серии просмотрены или нет подходящих видео",android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }) {Text("Продолжить сериал")}
+        }
         if(section!=LibraryScope.TRASH)Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
             FilterChip(selected=!annotationResults,onClick={annotationResults=false},label={Text("Материалы")})
             FilterChip(selected=annotationResults,onClick={annotationResults=true},label={Text("Метки и закладки")})
