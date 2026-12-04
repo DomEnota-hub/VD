@@ -24,7 +24,6 @@ import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.compose.runtime.*
 import androidx.compose.foundation.layout.Box
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.testTag
 import androidx.compose.material3.AlertDialog
@@ -184,7 +183,7 @@ class MainActivity : FragmentActivity() {
                     if (security.busy && security.changeStage == ChangeStage.CLOSED) {
                         Box(Modifier.fillMaxSize().safeDrawingPadding().testTag("catalog_waiting"),
                             contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator()
+                            Text(stringResource(R.string.loading))
                         }
                     } else rootState.SaveableStateProvider("catalog") {
                         val request = importInbox.authorizedRequest(::canUseImportUi)

@@ -230,6 +230,7 @@ class MainActivityImportGateTest {
             scenario!!.onActivity { setBusy.invoke(model, true) }
             // Full52 observed DrawerState before its density SideEffect on this
             // fallback path. A pending import must stay neutral, never create the drawer.
+            compose.onNodeWithTag("catalog_waiting").assertExists()
             compose.onNodeWithContentDescription("Открыть меню").assertDoesNotExist()
             compose.onNodeWithText(title).assertDoesNotExist()
             assertNoImportSideEffects()
