@@ -33,6 +33,8 @@ internal class NativePdfSession private constructor(private val engine: PdfEngin
     suspend fun text(index: Int,start: Int,length: Int)=read {it.textRange(index,start,length)}
     suspend fun search(page: Int,query: String,start: Int,limit: Int)=read {it.search(page,query,start,limit)}
     suspend fun outline()=read {it.outline()}
+    suspend fun characterAt(index: Int,x: Float,y: Float)=read {it.characterAt(index,x,y)}
+    suspend fun selection(index: Int,anchor: Int,end: Int)=read {it.select(index,anchor,end)}
     suspend fun page(index: Int,maxSide: Int=1536): Bitmap {
         access();val key="$index:$maxSide"
         cache.get(key)?.let {access();return it}

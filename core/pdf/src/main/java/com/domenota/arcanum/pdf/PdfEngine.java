@@ -96,6 +96,66 @@ public final class PdfEngine implements Closeable {
             String value=text.textPageGetText(start,Math.min(length,total-start));return value==null?"":value;
         }
     }
+    /** Exact glyph rectangles from the same PDFium text handle used by search. */
+    private static RectF normalized(PdfPage page,RectF box) {
+        Rect mapped=page.mapRectToDevice(0,0,10000,10000,0,box);
+        return new RectF(Math.min(mapped.left,mapped.right)/10000f,Math.min(mapped.top,mapped.bottom)/10000f,
+            Math.max(mapped.left,mapped.right)/10000f,Math.max(mapped.top,mapped.bottom)/10000f);
+    }
+    private static boolean rangeContains(PdfPage page,PdfTextPage text,int start,int length,float x,float y) {
+        int count=Math.max(0,text.textPageCountRects(start,length));
+        // A block contains at most 128 characters; fail rather than guess if its geometry is invalid.
+        if(count>512)throw new IllegalStateException("PDF_SELECTION_GEOMETRY");
+        for(int i=0;i<count;i++) {
+            RectF box=text.textPageGetRect(i);
+            if(box==null)continue;
+            RectF mapped=normalized(page,box);
+            if(x>=mapped.left-.004f && x<=mapped.right+.004f && y>=mapped.top-.004f && y<=mapped.bottom+.004f)
+                return true;
+        }
+        return false;
+    }
+    private static int findCharacter(PdfPage page,PdfTextPage text,int start,int length,float x,float y) {
+        if(!rangeContains(page,text,start,length,x,y))return -1;
+        if(length==1)return start;
+        int left=length/2;
+        int found=findCharacter(page,text,start,left,x,y);
+        return found>=0?found:findCharacter(page,text,start+left,length-left,x,y);
+    }
+    /** Bounded hit testing using actual text rectangles, not OCR or pixel guesses.
+     * Dense pages can still be read through the paginated text panel. */
+    public synchronized int characterAt(int index,float x,float y) {
+        pageIndex(index);
+        if(!Float.isFinite(x)||!Float.isFinite(y)||x<0||x>1||y<0||y>1)return -1;
+        try(PdfPage page=doc().openPage(index);PdfTextPage text=page.openTextPage()) {
+            int total=Math.max(0,text.textPageCountChars());
+            if(total>65536)throw new IllegalArgumentException("PDF_SELECTION_PAGE_TOO_LONG");
+            for(int start=0;start<total;start+=128) {
+                int found=findCharacter(page,text,start,Math.min(128,total-start),x,y);
+                if(found>=0)return found;
+            }
+            return -1;
+        }
+    }
+    public synchronized Match select(int index,int anchor,int end) {
+        pageIndex(index);
+        if(anchor<0||end<0)throw new IllegalArgumentException("PDF_SELECTION_RANGE");
+        int first=Math.min(anchor,end);long lengthLong=(long)Math.max(anchor,end)-first+1;
+        if(lengthLong>8192)throw new IllegalArgumentException("PDF_SELECTION_TOO_LONG");
+        int length=(int)lengthLong;
+        try(PdfPage page=doc().openPage(index);PdfTextPage text=page.openTextPage()) {
+            if((long)first+length>text.textPageCountChars())throw new IllegalArgumentException("PDF_SELECTION_RANGE");
+            int count=Math.max(0,text.textPageCountRects(first,length));
+            if(count>2048)throw new IllegalArgumentException("PDF_SELECTION_TOO_COMPLEX");
+            List<RectF> boxes=new ArrayList<>();
+            for(int i=0;i<count;i++) {
+                RectF box=text.textPageGetRect(i);
+                if(box!=null)boxes.add(normalized(page,box));
+            }
+            String selected=text.textPageGetText(first,length);
+            return new Match(index,first,length,selected==null?"":selected,boxes);
+        }
+    }
     public static final class Match {
         public final int page,start,length;
         public final String context;

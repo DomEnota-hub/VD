@@ -64,11 +64,47 @@ internal fun PrivatePdfViewer(item: MediaEntity,authorized: ()->Boolean,onClose:
     var sheet by remember {mutableStateOf<String?>(null)}
     var jump by remember {mutableStateOf("")}
     var selectedMatch by remember(item.id) {mutableStateOf<PdfEngine.Match?>(null)}
+    var selectingText by remember(item.id) {mutableStateOf(false)}
+    var textAnchor by remember(item.id) {mutableStateOf<Pair<Int,Int>?>(null)}
+    var textSelection by remember(item.id) {mutableStateOf<PdfEngine.Match?>(null)}
+    var selectionBusy by remember(item.id) {mutableStateOf(false)}
+    var selectionError by remember(item.id) {mutableStateOf<String?>(null)}
+    var selectionJob by remember(item.id) {mutableStateOf<Job?>(null)}
+    fun stopSelection() {
+        selectionJob?.cancel();selectionJob=null;selectionBusy=false
+        selectingText=false;textAnchor=null;textSelection=null;selectionError=null
+    }
+    fun selectPoint(pdf: NativePdfSession,page: Int,x: Float,y: Float) {
+        if(!authorized() || !selectingText || selectionBusy)return
+        selectionBusy=true;selectionError=null
+        selectionJob=scope.launch {
+            try {
+                val hit=pdf.characterAt(page,x,y)
+                requireCatalogAccess(authorized)
+                if(!selectingText)return@launch
+                if(hit<0)selectionError="Здесь нет текста. Выберите символ или откройте текстовый слой."
+                else {
+                    val anchor=textAnchor
+                    if(anchor==null || anchor.first!=page || textSelection?.length?.let {it>1}==true) {
+                        textAnchor=page to hit
+                        textSelection=pdf.selection(page,hit,hit)
+                    }else {
+                        textSelection=pdf.selection(page,anchor.second,hit)
+                        textAnchor=null
+                    }
+                    requireCatalogAccess(authorized)
+                }
+            }catch(c: CancellationException){throw c}
+            catch(_: Exception){selectionError="Не удалось выделить этот фрагмент. Используйте текстовый слой."}
+            finally{selectionBusy=false}
+        }
+    }
     var bookmarkEditor by remember {mutableStateOf<PdfBookmarkEntity?>(null)}
     var requestedPage by remember {mutableIntStateOf(-1)}
     val latestSession by rememberUpdatedState(session)
     DisposableEffect(item.id) {onDispose {latestSession?.close()}}
     LaunchedEffect(item.id,attempt) {
+        stopSelection()
         failed=false;passwordNeeded=false;pages=0;restored=false
         try {
             session?.close();session=null
@@ -106,7 +142,7 @@ internal fun PrivatePdfViewer(item: MediaEntity,authorized: ()->Boolean,onClose:
             if(size!=null && offset>0)state.scrollToItem(page,(size*offset.coerceIn(0f,1f)).roundToInt())}
     }
     Dialog(onDismissRequest=::close,properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false,securePolicy=SecureFlagPolicy.Inherit)) {
-        BackHandler(onBack=::close)
+        BackHandler {if(selectingText)stopSelection() else close()}
         val view=LocalView.current;val window=(view.parent as? DialogWindowProvider)?.window
         DisposableEffect(window,controls) {
             val bars=window?.let {WindowInsetsControllerCompat(it,view)}
@@ -133,9 +169,11 @@ internal fun PrivatePdfViewer(item: MediaEntity,authorized: ()->Boolean,onClose:
                         PdfNativePage(pdf,index,if(index==current)zoom else 1f,if(index==current)pan else Offset.Zero,night,rotation,
                             if(horizontal)Modifier.fillParentMaxSize() else Modifier.fillParentMaxWidth(),
                             onTap={controls=!controls},onTransform={z,p->if(index==current){zoom=z;pan=p}},
-                            matches=selectedMatch?.takeIf {it.page==index}?.boxes.orEmpty(),
+                            matches=if(selectingText)textSelection?.takeIf {it.page==index}?.boxes.orEmpty()
+                                else selectedMatch?.takeIf {it.page==index}?.boxes.orEmpty(),
                             visibleOffset=if(index==current && !horizontal)state.firstVisibleItemScrollOffset else 0,
-                            viewportHeight=viewportHeight,vertical=!horizontal)
+                            viewportHeight=viewportHeight,vertical=!horizontal,selectingText=selectingText,
+                            onTextPoint={x,y->selectPoint(pdf,index,x,y)})
                     }
                     if(horizontal)LazyRow(state=row,modifier=Modifier.fillMaxSize(),userScrollEnabled=zoom<=1.01f) {items(pages,key={it},itemContent=content)}
                     else LazyColumn(state=list,modifier=Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp),userScrollEnabled=zoom<=1.01f) {items(pages,key={it},itemContent=content)}
@@ -146,13 +184,32 @@ internal fun PrivatePdfViewer(item: MediaEntity,authorized: ()->Boolean,onClose:
                     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                         IconButton(onClick=::close) {Icon(Icons.Default.ArrowBack,"Назад")}
                         Text(item.title,Modifier.weight(1f),maxLines=1)
-                        IconButton(onClick={sheet="SEARCH"},enabled=pdf!=null) {Icon(Icons.Default.Search,"Поиск в PDF")}
+                        IconButton(onClick={stopSelection();sheet="SEARCH"},enabled=pdf!=null) {Icon(Icons.Default.Search,"Поиск в PDF")}
                         IconButton(onClick=onInfo) {Icon(Icons.Default.Info,"Карточка материала")}
                     }
                 }
                 Spacer(Modifier.weight(1f))
                 if(pages>0) Surface(color=MaterialTheme.colorScheme.surface.copy(alpha=.96f)) {
                     Column(Modifier.fillMaxWidth().padding(8.dp)) {
+                        if(selectingText) {
+                            Text(selectionError ?: if(selectionBusy)"Читаем текст…" else if(textAnchor!=null)"Коснитесь последнего символа" else "Коснитесь первого символа",
+                                style=MaterialTheme.typography.bodySmall)
+                            Row {
+                                TextButton(enabled=!selectionBusy && !textSelection?.context.isNullOrEmpty(),onClick={
+                                    val text=textSelection?.context
+                                    if(authorized() && !text.isNullOrEmpty()) {
+                                        val clip=android.content.ClipData.newPlainText("PDF",text)
+                                        if(android.os.Build.VERSION.SDK_INT>=33)clip.description.extras=android.os.PersistableBundle().apply {
+                                            putBoolean("android.content.extra.IS_SENSITIVE",true)
+                                        }
+                                        (context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(clip)
+                                        stopSelection()
+                                    }
+                                }) {Text("Копировать")}
+                                TextButton(onClick={stopSelection();sheet="TEXT"}) {Text("Текст страницы")}
+                                TextButton(onClick=::stopSelection) {Text("Готово")}
+                            }
+                        }
                         TextButton(onClick={jump=(current+1).toString();sheet="JUMP"}) {Text("Страница ${current+1} из $pages")}
                         AppSlider(value=if(pages>1)current.toFloat()/(pages-1) else 0f,onValueChange={if(pages>1)go((it*(pages-1)).roundToInt())},enabled=pages>1,modifier=Modifier.fillMaxWidth())
                         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
@@ -162,7 +219,9 @@ internal fun PrivatePdfViewer(item: MediaEntity,authorized: ()->Boolean,onClose:
                             IconButton(onClick={sheet="OUTLINE"}) {Icon(Icons.Default.List,"Оглавление")}
                             IconButton(onClick={sheet="THUMBS"}) {Icon(Icons.Default.GridView,"Миниатюры страниц")}
                             IconButton(onClick={sheet="BOOKMARKS"}) {Icon(Icons.Default.Bookmarks,"Закладки")}
-                            IconButton(onClick={sheet="TEXT"}) {Icon(Icons.Default.TextFields,"Выделить и копировать текст страницы")}
+                            IconButton(onClick={
+                                if(selectingText)stopSelection() else {selectingText=true;controls=true;selectionError=null}
+                            }) {Icon(Icons.Default.TextFields,"Выделить текст на странице")}
                         }
                     }
                 }

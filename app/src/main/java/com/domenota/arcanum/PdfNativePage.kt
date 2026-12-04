@@ -31,7 +31,8 @@ import kotlin.math.*
 @Composable
 internal fun PdfNativePage(pdf: NativePdfSession,index: Int,zoom: Float,pan: Offset,night: Boolean,rotation: Int,
     modifier: Modifier,onTap: ()->Unit,onTransform: (Float,Offset)->Unit,matches: List<RectF>,
-    visibleOffset: Int,viewportHeight: Int,vertical: Boolean) {
+    visibleOffset: Int,viewportHeight: Int,vertical: Boolean,
+    selectingText: Boolean=false,onTextPoint: (Float,Float)->Unit={_,_->}) {
     var bitmap by remember(pdf,index) {mutableStateOf<Bitmap?>(null)}
     var aspect by remember(pdf,index) {mutableFloatStateOf(.7071f)}
     var failed by remember(pdf,index) {mutableStateOf(false)};var retry by remember {mutableIntStateOf(0)}
@@ -39,6 +40,8 @@ internal fun PdfNativePage(pdf: NativePdfSession,index: Int,zoom: Float,pan: Off
     var detail by remember(pdf,index) {mutableStateOf<Bitmap?>(null)}
     val latestZoom by rememberUpdatedState(zoom);val latestPan by rememberUpdatedState(pan)
     val transform by rememberUpdatedState(onTransform)
+    val latestTap by rememberUpdatedState(onTap)
+    val latestTextPoint by rememberUpdatedState(onTextPoint)
     LaunchedEffect(pdf,index,retry) {
         failed=false
         try {val size=pdf.size(index);aspect=size.width.toFloat()/size.height;bitmap=pdf.page(index)}
@@ -73,8 +76,28 @@ internal fun PdfNativePage(pdf: NativePdfSession,index: Int,zoom: Float,pan: Off
     val color=if(night)ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(-1f,0f,0f,0f,255f,0f,-1f,0f,0f,255f,0f,0f,-1f,0f,255f,0f,0f,0f,1f,0f))) else null
     Box((if(vertical)modifier.aspectRatio(displayedAspect) else modifier)
         .clipToBounds().onSizeChanged {box=it}
-        .pointerInput(pdf,index) {detectTapGestures(onTap={onTap()},onDoubleTap={transform(if(latestZoom>1.01f)1f else 2.5f,Offset.Zero)})}
-        .pointerInput(pdf,index,box,rotation,image) {
+        .pointerInput(pdf,index,selectingText,box,rotation,image,zoom,pan) {
+            detectTapGestures(onTap={point->
+                if(!selectingText)latestTap()
+                else if(image!=null && box.width>0 && box.height>0) {
+                    // Inverse of the centered page graphicsLayer (translation, rotation, scale).
+                    val angle=rotation*Math.PI/180.0
+                    val dx=point.x-box.width/2f-translation.x
+                    val dy=point.y-box.height/2f-translation.y
+                    val localX=((cos(angle)*dx+sin(angle)*dy)/zoom).toFloat()
+                    val localY=((-sin(angle)*dx+cos(angle)*dy)/zoom).toFloat()
+                    val (displayW,displayH)=fit()
+                    val w=if(rotated)displayH else displayW
+                    val h=if(rotated)displayW else displayH
+                    if(w>0f && h>0f) {
+                        val x=localX/w+.5f;val y=localY/h+.5f
+                        if(x in 0f..1f && y in 0f..1f)latestTextPoint(x,y)
+                    }
+                }
+            },onDoubleTap=if(selectingText)null else { _ -> transform(if(latestZoom>1.01f)1f else 2.5f,Offset.Zero) })
+        }
+        .pointerInput(pdf,index,box,rotation,image,selectingText) {
+            if(selectingText)return@pointerInput
             awaitEachGesture {
                 awaitFirstDown(requireUnconsumed=false)
                 var active=latestZoom>1.01f
