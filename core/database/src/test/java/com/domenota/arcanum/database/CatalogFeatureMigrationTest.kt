@@ -73,11 +73,32 @@ class CatalogFeatureMigrationTest {
                 sql.query("SELECT normalizedName FROM categories WHERE id='c'").use {
                     assertTrue(it.moveToFirst()); assertEquals(catalogKey("Архив"), it.getString(0))
                 }
+                sql.query("SELECT body FROM media_search WHERE mediaId='m'").use {
+                    assertTrue("Migrated row must be present in FTS", it.moveToFirst())
+                    assertTrue(it.getString(0).contains("Архив"))
+                    assertTrue(it.getString(0).contains("Природа"))
+                }
+                assertEquals(1, migrated.mediaDao().libraryCount(LibraryQuery(text = "архив").build(true)))
+                assertEquals(1, migrated.mediaDao().libraryCount(LibraryQuery(text = "природа").build(true)))
                 assertEquals(1, migrated.mediaDao().libraryCount(LibraryQuery(text = "архив природа").build(true)))
+                assertEquals(1, migrated.mediaDao().libraryCount(LibraryQuery(text = "архи прир").build(true)))
+                assertEquals(0, migrated.mediaDao().libraryCount(LibraryQuery(text = "архив отсутствует").build(true)))
                 sql.execSQL("INSERT INTO tag_aliases VALUES ('t','пейзаж','Пейзаж')")
                 assertEquals(1, migrated.mediaDao().libraryCount(LibraryQuery(text = "пейзаж").build(true)))
                 sql.execSQL("DELETE FROM tag_aliases WHERE tagId='t'")
                 assertEquals(0, migrated.mediaDao().libraryCount(LibraryQuery(text = "пейзаж").build(true)))
+                // A new annotation must be indexed by the installed migration triggers.
+                sql.execSQL("""INSERT INTO video_markers
+                    (id,mediaId,name,startMs,endMs,description,favorite,searchText,createdAt)
+                    VALUES ('v','m','Лес',1,NULL,'Ёлка',0,'лес елка',1)""")
+                sql.query(AnnotationQuery(text = "лес ёл").page()).use {
+                    assertEquals(1, it.count)
+                    assertTrue(it.moveToFirst())
+                    assertEquals("v", it.getString(it.getColumnIndexOrThrow("id")))
+                }
+                sql.query(AnnotationQuery(text = "лес отсутствует").page()).use {
+                    assertEquals(0, it.count)
+                }
                 sql.query("PRAGMA foreign_key_check").use { assertFalse(it.moveToFirst()) }
                 sql.query("PRAGMA integrity_check").use {
                     assertTrue(it.moveToFirst()); assertEquals("ok", it.getString(0))

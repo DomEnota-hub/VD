@@ -1,3 +1,9 @@
+# 04.12.2026 — Fast98: исправление синтаксиса FTS4
+
+Fast98 (b6944ad, run 47402752072) failure: 94/96 database, 8/8 model. CatalogFeatureMigrationTest line 76 на API26/35: многословный поиск возвращал 0 вместо 1. UI policy12 success. В локальном SQLite FTS4/unicode61 воспроизведено: `"архив"* AND "природа"*` = 0, `"архив*" "природа*"` = 1 на заполненном индексе; неполные слова также совпадают, отсутствующий термин исключает запись. Исправлен общий формат bound prefix MATCH для LibraryQuery и AnnotationQuery: * внутри кавычек, пробел = implicit AND. Расширена регрессия миграции: тело индекса, отдельные слова, оба слова, префиксы, отрицательный результат, поиск метки с ё/е. Исходные assertions, alias/FK/integrity сохранены. DDL, миграция, данные и авторизация не изменены. Это локальное воспроизведение синтаксиса, не подтверждение Android. Новый Fast должен проверить накопленный код; APK и schema4 acceptance ещё отсутствуют. Версия и destructive gates без изменений.
+
+---
+
 # Fast96 — основной Kotlin compile и тестовые исправления
 
 Fast96 (2cd962b, run 47401729085) completed failure: :core:database:compileDebugUnitTestKotlin, CatalogDatabaseTest.kt:47,53, старый trailing lambda saveMetadata теперь привязывался к knownTagIds. :app:compileDebugKotlin не сообщил ошибок. Исправлены оба вызова с именованным authorized, включая проверку отказа, без изменения production authorization. Также включены предыдущие обновлённые migration tests 1/2→4 и direct 3→4 на API26/35 (5242cbe). Из CI95 compiler artifact 15873642442 извлечён реальный 4.json, identity 78980a24486c652acd674406c76cb836, 27 сущностей: 20 новых DDL/index signatures совпали с миграцией, 6 старых таблиц неизменны, категории расширены. Runtime migration ещё не доказана. Fast повторяется для выполнения тестов, не Full. APK нет; gates неизменны.

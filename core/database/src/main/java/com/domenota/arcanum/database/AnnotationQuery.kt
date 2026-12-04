@@ -17,9 +17,8 @@ data class AnnotationQuery(val kind: String="ALL",val text: String="",val favori
         if(kind!="ALL"){clauses+="a.kind=?";args+=kind}
         val words=catalogKey(text).take(200).split(Regex("[^\\p{L}\\p{N}]+" )).filter {it.isNotBlank()}.take(20)
         if(words.isNotEmpty()) {
-            val quote=34.toChar().toString()
             clauses+="EXISTS(SELECT 1 FROM annotation_search f WHERE f.annotationId=a.id AND f.kind=a.kind AND annotation_search MATCH ?)"
-            args+=words.joinToString(" AND "){quote+it+quote+"*"}
+            args+=ftsPrefixMatch(words)
         } else if(text.isNotBlank()) {clauses+="instr(a.searchText,?)>0";args+=catalogKey(text).take(200)}
         if(favorite)clauses+="a.favorite=1"
         if(fragmentsOnly)clauses+="a.kind='VIDEO' AND a.endMs IS NOT NULL"

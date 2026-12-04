@@ -12,6 +12,12 @@ data class CatalogStatement(val sql: String,val args: List<Any>) {
     fun query(): SupportSQLiteQuery=SimpleSQLiteQuery(sql,args.toTypedArray())
 }
 
+/** FTS4 prefix marker belongs inside the quotes. Whitespace is an implicit AND
+ * in both the standard and enhanced FTS4 query grammars. Callers tokenize
+ * user input into letters/numbers before constructing this bound expression. */
+internal fun ftsPrefixMatch(words: List<String>): String =
+    words.joinToString(" ") { "\"$it*\"" }
+
 /** Bound catalog queries. FTS indexes metadata only; punctuation-only queries
  * retain literal matching. No raw SQL, file scan, search history or network. */
 data class LibraryQuery(
@@ -122,7 +128,7 @@ data class LibraryQuery(
             val legacy=fallback.joinToString(" OR ","(",")")
             if(words.isNotEmpty()) {
                 clauses+="(m.rowid IN (SELECT rowid FROM media_search WHERE media_search MATCH ?) OR (NOT EXISTS(SELECT 1 FROM media_search s WHERE s.rowid=m.rowid) AND $legacy))"
-                val quote=34.toChar().toString();args+=words.joinToString(" AND ") {quote+it+quote+"*"};args.addAll(fallbackArgs)
+                args+=ftsPrefixMatch(words);args.addAll(fallbackArgs)
             } else {clauses+=legacy;args.addAll(fallbackArgs)}
         }
         val asc=ascending ?: (sort in setOf(LibrarySort.OLDEST,LibrarySort.TITLE,LibrarySort.SEASON,LibrarySort.EPISODE))
