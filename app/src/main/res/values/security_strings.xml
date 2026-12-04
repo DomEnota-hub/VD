@@ -67,4 +67,6 @@
     <string name="security_verify_current">Подтвердите текущий способ доступа</string>
     <string name="security_new_mode">Новый способ доступа</string>
     <string name="security_reauthorize">Повторно подтвердите доступ для изменения защиты.</string>
+    <string name="security_waiting_biometric">Ожидаем подтверждения на устройстве.</string>
+    <string name="security_use_pin_instead">Ввести PIN вместо биометрии</string>
 </resources>

@@ -26,20 +26,22 @@ class SecuritySurfaceTest {
     private val step = mutableStateOf(SetupStep.PROTECTION)
     private var selected: ProtectionMode? = null
     private var submittedPin: String? = null
+    private var cancelled = false
 
-    private fun render(biometricAvailable: Boolean = false) {
+    private fun render(biometricAvailable: Boolean = false, waiting: Boolean = false) {
         val actions = SecurityActions(
             acceptWelcome = {},
             configure = { mode, _, _ -> selected = mode },
             unlockPin = { pin -> submittedPin = pin },
             requestBiometric = {},
             requestPermissions = {},
-            finishPermissions = {}
+            finishPermissions = {},
+            cancelUnlockPrompt = { cancelled = true }
         )
         compose.setContent {
             ArcanumTheme {
-                SecuritySurface(access.value, step.value, biometricAvailable, false,
-                    0L, 0L, null, actions) { Text(catalog) }
+                SecuritySurface(access.value, step.value, biometricAvailable, waiting,
+                    0L, 0L, null, actions, unlockPromptWaiting = waiting) { Text(catalog) }
             }
         }
     }
@@ -71,6 +73,16 @@ class SecuritySurfaceTest {
         compose.runOnIdle { access.value = access.value.copy(unlocked = true) }
         compose.onNodeWithText(catalog).assertExists()
         compose.runOnIdle { access.value = access.value.copy(unlocked = false) }
+        compose.onNodeWithText(catalog).assertDoesNotExist()
+    }
+
+    @Test fun pendingBiometricHasVisibleCancelActionAndNoCatalog() {
+        access.value = AccessState(ProtectionMode.BIOMETRIC_PIN, false, pinLength = 4)
+        step.value = SetupStep.COMPLETE
+        render(biometricAvailable = true, waiting = true)
+        compose.onNodeWithText("Ожидаем подтверждения на устройстве.").assertExists()
+        compose.onNodeWithText("Ввести PIN вместо биометрии").performScrollTo().performClick()
+        compose.runOnIdle { assertTrue(cancelled) }
         compose.onNodeWithText(catalog).assertDoesNotExist()
     }
 

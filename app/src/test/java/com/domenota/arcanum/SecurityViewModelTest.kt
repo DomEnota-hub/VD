@@ -113,6 +113,27 @@ class SecurityViewModelTest {
         } finally { vm.invalidateSession(); Dispatchers.resetMain() }
     }
 
+    @Test fun cancelInvisibleUnlockPromptDoesNotAcceptLateSuccessOrAutoRetry() = runTest {
+        val (manager, setup) = configured(ProtectionMode.BIOMETRIC_PIN)
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val vm = SecurityViewModel(app, manager, setup, SecurityOptionsStore(app)) { now }
+        try {
+            vm.enterForeground(true)
+            vm.manualLock()
+            assertTrue(vm.requestBiometric(automatic = true))
+            assertTrue(vm.unlockPromptWaiting)
+            assertTrue(vm.cancelUnlockPrompt())
+            assertFalse(vm.unlockPromptWaiting)
+            assertFalse(vm.busy)
+            assertTrue(vm.promptCancelling)
+            assertFalse(vm.requestBiometric())
+            vm.biometricSucceeded()
+            assertFalse(manager.state.value.unlocked)
+            assertFalse(vm.requestBiometric(automatic = true))
+            assertTrue(vm.requestBiometric())
+        } finally { vm.invalidateSession(); Dispatchers.resetMain() }
+    }
+
     @Test fun modeChangeCannotStartBeforeCurrentMethodIsVerified() = runTest {
         val (manager, setup) = configured(ProtectionMode.PIN)
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))

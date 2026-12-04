@@ -147,7 +147,8 @@ class MainActivity : FragmentActivity() {
             unlockPin = security::unlockPin,
             requestBiometric = { if (security.requestBiometric()) showPrompt() },
             requestPermissions = ::requestSetupPermissions,
-            finishPermissions = security::finishPermissions
+            finishPermissions = security::finishPermissions,
+            cancelUnlockPrompt = { if (security.cancelUnlockPrompt()) prompt.cancelAuthentication() }
         )
         setContent {
             ArcanumTheme {
@@ -180,7 +181,8 @@ class MainActivity : FragmentActivity() {
                         security.requestBiometric(automatic = true)) showPrompt()
                 }
                 SecuritySurface(access, setup, security.biometricAvailable && !security.promptCancelling, security.busy,
-                    remaining, security.resetToken, security.error, actions) {
+                    remaining, security.resetToken, security.error, actions,
+                    unlockPromptWaiting = security.unlockPromptWaiting) {
                     // AccessManager publishes a successful PIN from its crypto worker
                     // before the foreground controller finishes the operation. Do not
                     // transiently mount a drawer/catalog between PIN and pending import.
@@ -487,6 +489,10 @@ class MainActivity : FragmentActivity() {
         departingForBackground = false
         expectedPermissionDeparture = false
         refreshForeground()
+    }
+
+    override fun onPostResume() {
+        super.onPostResume()
         if (security.requestBiometric(automatic = true)) showPrompt()
     }
 

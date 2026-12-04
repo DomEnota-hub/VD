@@ -64,6 +64,8 @@ internal class SecurityViewModel internal constructor(
         private set
     var promptCancelling by mutableStateOf(false)
         private set
+    var unlockPromptWaiting by mutableStateOf(false)
+        private set
 
     // Secrets live only in process memory until submitted/cancelled, never SavedStateHandle.
     private sealed interface Pending {
@@ -80,6 +82,7 @@ internal class SecurityViewModel internal constructor(
         // A cancelled prompt must never accept another prompt before its terminal callback.
         // But an absent callback must not indefinitely disable the independent PIN path.
         promptCancelling = pending == Pending.Cancelling
+        unlockPromptWaiting = pending is Pending.Unlock
         busy = operation != null || (pending != null && !promptCancelling) || permissionInFlight
     }
     private fun message(id: Int) = getApplication<Application>().getString(id)
@@ -223,6 +226,17 @@ internal class SecurityViewModel internal constructor(
         autoAttemptToken = resetToken
         error = null
         pending = Pending.Unlock(challenge)
+        updateBusy()
+        return true
+    }
+
+    @MainThread fun cancelUnlockPrompt(): Boolean {
+        val request = pending as? Pending.Unlock ?: return false
+        if (!foreground || route() != EntryScreen.UNLOCK) return false
+        manager.cancelBiometricAuthentication(request.challenge)
+        // Keep the existing fence until the terminal system callback arrives.
+        pending = Pending.Cancelling
+        autoAttemptToken = resetToken
         updateBusy()
         return true
     }

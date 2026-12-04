@@ -35,7 +35,8 @@ internal class SecurityActions(
     val unlockPin: (String) -> Unit,
     val requestBiometric: () -> Unit,
     val requestPermissions: () -> Unit,
-    val finishPermissions: () -> Unit
+    val finishPermissions: () -> Unit,
+    val cancelUnlockPrompt: () -> Unit = {}
 )
 
 internal object SecurityTags {
@@ -62,6 +63,7 @@ internal fun SecuritySurface(
     resetToken: Long,
     error: String?,
     actions: SecurityActions,
+    unlockPromptWaiting: Boolean = false,
     catalog: @Composable () -> Unit
 ) {
     val screen = entryScreen(access, setup)
@@ -86,7 +88,7 @@ internal fun SecuritySurface(
                 ProtectionForm(biometricAvailable, busy, actions.configure)
             }
             EntryScreen.UNLOCK -> SecurityFrame(R.string.security_locked, null, busy, error) {
-                UnlockForm(access, biometricAvailable, busy, remainingBlockMillis, actions)
+                UnlockForm(access, biometricAvailable, busy, remainingBlockMillis, actions, unlockPromptWaiting)
             }
             EntryScreen.PERMISSIONS -> SecurityFrame(R.string.security_permissions_title,
                 R.string.security_step_permissions, busy, error) {
@@ -242,9 +244,16 @@ private fun UnlockForm(
     biometricAvailable: Boolean,
     busy: Boolean,
     remainingBlockMillis: Long,
-    actions: SecurityActions
+    actions: SecurityActions,
+    unlockPromptWaiting: Boolean
 ) {
     Text(stringResource(R.string.security_unlock_description))
+    if (unlockPromptWaiting) {
+        Text(stringResource(R.string.security_waiting_biometric), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        OutlinedButton(onClick = actions.cancelUnlockPrompt, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(if (access.mode.hasPin) R.string.security_use_pin_instead else R.string.security_cancel))
+        }
+    }
     if (access.mode == ProtectionMode.NONE) {
         // Only the controller may call unlockWithoutProtection for an explicitly saved NONE mode.
         CircularProgressIndicator()
