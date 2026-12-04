@@ -25,3 +25,8 @@ dependencies {
     testImplementation("androidx.test:core:1.6.1")
     testImplementation("androidx.room:room-testing:2.6.1")
 }
+
+// Direct upgrade fixtures use the immutable compiler exports, not copied DDL.
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    systemProperty("arcanum.schemaDir", projectDir.resolve("schemas").absolutePath)
+}

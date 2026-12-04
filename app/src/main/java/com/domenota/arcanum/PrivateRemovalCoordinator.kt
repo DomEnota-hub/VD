@@ -50,11 +50,10 @@ internal class PrivateRemovalCoordinator(context: Context,private val db: Catalo
     suspend fun completeExportLocked(itemId: String,verifyDestination: suspend ()->Boolean) {
         access();check(TransferAcceptance.PRIVATE_SOURCE_REMOVAL)
         val record=dao.prepareExport(itemId,System.currentTimeMillis(),authorized)
-        check(verifyDestination()) {"EXPORT_PUBLICATION_UNVERIFIED"}
-        check(deleteOwned(record))
+        check(deleteOwned(record,verifyDestination))
     }
 
-    private suspend fun deleteOwned(record: PrivateRemovalEntity): Boolean {
+    private suspend fun deleteOwned(record: PrivateRemovalEntity,verifyDestination: (suspend ()->Boolean)?=null): Boolean {
         access()
         val path=withContext(Dispatchers.IO) {files.fileByStorageName(record.storageName)}
         if(withContext(Dispatchers.IO){!Files.notExists(path.toPath(),NOFOLLOW_LINKS)}) {
@@ -62,6 +61,8 @@ internal class PrivateRemovalCoordinator(context: Context,private val db: Catalo
             if(record.purpose=="EXPORT")
                 check(files.verifyStorageName(record.storageName,record.sizeBytes,record.sha256)) {"PRIVATE_SOURCE_CHANGED"}
         }
+        if(record.purpose=="EXPORT")
+            check(requireNotNull(verifyDestination).invoke()) {"EXPORT_PUBLICATION_UNVERIFIED"}
         access()
         check(files.remove(Uri.fromFile(path).toString())) {"PRIVATE_REMOVAL_FAILED"}
         return dao.finish(record,authorized)
