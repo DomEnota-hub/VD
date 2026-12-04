@@ -1,0 +1,127 @@
+package com.domenota.arcanum
+
+import android.app.Activity
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.domenota.arcanum.database.CatalogDatabase
+import com.domenota.arcanum.database.ImportBatchEntity
+import com.domenota.arcanum.database.ImportItemEntity
+import com.domenota.arcanum.database.SourceRemovalRoute
+import com.domenota.arcanum.storage.PrivateFileStore
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+
+/** Actual Room and private bytes, synthetic source reader/result. Not Android provider QA. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [26,35])
+class MoveCompletionTest {
+    private lateinit var db: CatalogDatabase
+    private lateinit var store: PrivateFileStore
+    private lateinit var original: File
+    private lateinit var privateFile: File
+    private lateinit var sha: String
+    private var allowed = true
+    private var changed = false
+    private val uri = "content://media/external_primary/video/media/123"
+    private val bytes = ByteArray(3007) { (it % 251).toByte() }
+    private var readCount = 0
+    private var hashOverride: String? = null
+    private val reader = object : MoveSourceReader {
+        override val route = SourceRemovalRoute.MEDIASTORE
+        override suspend fun revision(uri: String): MoveSourceRevision {
+            readCount++
+            return MoveSourceRevision(if (changed && readCount > 1) "different" else "media:fixture:1",
+                bytes.size.toLong(), "video/mp4")
+        }
+        override suspend fun hash(uri: String, expectedSize: Long, checkAccess: () -> Unit): String {
+            checkAccess()
+            return hashOverride ?: sha
+        }
+    }
+
+    @Before fun init() = runBlocking<Unit> {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        File(context.filesDir, "private-media").deleteRecursively()
+        store = PrivateFileStore(context)
+        original = File(context.cacheDir, "move-fixture.mp4").apply { writeBytes(bytes) }
+        val saved = store.importFile("i", original)
+        sha = saved.sha256
+        privateFile = store.file(saved.uri)
+        db = Room.inMemoryDatabaseBuilder(context, CatalogDatabase::class.java).build()
+        val dao = db.importDao()
+        dao.enqueue(ImportBatchEntity("b", "MOVE", 1), listOf(
+            ImportItemEntity("i","b",0,uri,"fixture.mp4","video/mp4","VIDEO",bytes.size.toLong()),
+            ImportItemEntity("next","b",1,"content://media/external_primary/video/media/124",
+                "next.mp4","video/mp4","VIDEO",bytes.size.toLong())))
+        dao.claimNext("b")
+        dao.markVerified("i", saved.sizeBytes, sha)
+        dao.commitVerified("i", 2)
+        dao.retainMoveSource("i", "SOURCE_DELETE_NOT_ENABLED")
+    }
+    @After fun close() { db.close() }
+    private fun completion() = MoveCompletion(db, store) { allowed }
+
+    @Test fun matchingProofBeforeSimulatedOsSuccessUnblocksNextFileWithoutRecopying() = runBlocking<Unit> {
+        val c = completion()
+        val pending = c.prepare("i", reader)
+        assertEquals("REQUESTED", db.sourceRemovalDao().attempt(pending.attemptId)!!.state)
+        assertNull(db.importDao().claimNext("b"))
+        // Synthetic stand-in for the OS deletion, not a test of createDeleteRequest.
+        assertTrue(original.delete())
+        assertTrue(c.finishMediaStoreResult(pending, Activity.RESULT_OK))
+        assertEquals("COMPLETED", db.importDao().item("i")!!.state)
+        assertEquals("next", db.importDao().claimNext("b")!!.id)
+        assertArrayEquals(bytes, privateFile.readBytes())
+        assertFalse(c.finishMediaStoreResult(pending, Activity.RESULT_OK))
+    }
+
+    @Test fun denialPreservesOriginalAndDoesNotUnblockMove() = runBlocking<Unit> {
+        val c = completion()
+        val pending = c.prepare("i", reader)
+        assertFalse(c.finishMediaStoreResult(pending, Activity.RESULT_CANCELED))
+        assertEquals("RETAINED", db.sourceRemovalDao().attempt(pending.attemptId)!!.state)
+        assertEquals("SOURCE_RETAINED", db.importDao().item("i")!!.state)
+        assertNull(db.importDao().claimNext("b"))
+        assertTrue(original.exists())
+        assertArrayEquals(bytes, privateFile.readBytes())
+        assertTrue(runCatching { c.prepare("i", reader) }.isFailure)
+    }
+
+    @Test fun changedSourceOrPrivateBytesNeverCreateRemovalIntent() = runBlocking<Unit> {
+        val c = completion()
+        changed = true
+        assertTrue(runCatching { c.prepare("i", reader) }.isFailure)
+        assertNull(db.sourceRemovalDao().forItem("i"))
+        changed = false
+        hashOverride = "b".repeat(64)
+        assertTrue(runCatching { c.prepare("i", reader) }.isFailure)
+        assertNull(db.sourceRemovalDao().forItem("i"))
+        hashOverride = null
+        privateFile.writeBytes(ByteArray(bytes.size))
+        assertTrue(runCatching { c.prepare("i", reader) }.isFailure)
+        assertNull(db.sourceRemovalDao().forItem("i"))
+        assertTrue(original.exists())
+    }
+
+    @Test fun interruptedOrCorruptResultNeverCompletesMove() = runBlocking<Unit> {
+        val c = completion()
+        val pending = c.prepare("i", reader)
+        allowed = false
+        assertTrue(runCatching { c.finishMediaStoreResult(pending, Activity.RESULT_OK) }
+            .exceptionOrNull() is ImportAccessDenied)
+        allowed = true
+        privateFile.writeBytes(ByteArray(bytes.size))
+        assertFalse(c.finishMediaStoreResult(pending, Activity.RESULT_OK))
+        assertEquals("UNKNOWN", db.sourceRemovalDao().attempt(pending.attemptId)!!.state)
+        assertEquals("SOURCE_RETAINED", db.importDao().item("i")!!.state)
+        assertNull(db.importDao().claimNext("b"))
+    }
+}

@@ -1,3 +1,9 @@
+# MOVE: конкретные provider adapters, prepared completion
+
+Added AndroidMoveSources/MoveCompletion: exact local MediaStore30+ single-item consent and local writable SAF document path, streaming rehash + fresh revision, journal-before-side-effect, atomic verified result, no raw path/fallback/broad grants. Four synthetic host test methods × API26/35 (8 new invocations) pending. No Activity/worker call site; external deletion remains OFF pending provider QA. Minimum viewer/transfer group now has 20 expected new invocations beyond pending382 (2 bounds +10 DAO/worker +8 move). Full55 older SHA does not verify this group. Actual UI owner, explicit write regrant and disposable native >4GiB/offline/denial/interruption remain; no ML/signing changes.
+
+---
+
 # MOVE: точное ожидание и статистика
 
 Уточнена SQL projection moveWaitingCount (обычный retained + duplicate pending, не явно принятый KEEP_BOTH). Кнопка resume не предлагает бессмысленное копирование при незавершённом MOVE; completed MOVE подписан как «Перемещено», COPY — «Скопировано». Прежний DAO-тест продолжения после дубликата сохранён для COPY, противоположный новый MOVE-сценарий в TransferCoordinatorTest. Схема3 неизменна. 

@@ -1,0 +1,283 @@
+package com.domenota.arcanum
+
+import android.app.Activity
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.DocumentsContract
+import android.provider.MediaStore
+import androidx.annotation.RequiresApi
+import com.domenota.arcanum.database.CatalogDatabase
+import com.domenota.arcanum.database.ImportItemEntity
+import com.domenota.arcanum.database.SourceRemovalOutcome
+import com.domenota.arcanum.database.SourceRemovalProof
+import com.domenota.arcanum.database.SourceRemovalRoute
+import com.domenota.arcanum.storage.PrivateFileStore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.security.MessageDigest
+import java.util.UUID
+
+/** An exact provider item and fresh revision, never guessed from a file name. */
+internal data class MoveSourceRevision(val identity: String, val size: Long, val mime: String)
+
+internal interface MoveSourceReader {
+    val route: SourceRemovalRoute
+    suspend fun revision(uri: String): MoveSourceRevision
+    suspend fun hash(uri: String, expectedSize: Long, checkAccess: () -> Unit): String
+}
+
+/**
+ * First concrete Android routes. No broad storage/write permission or raw-path delete.
+ * MediaStore 30+: exact mounted external image/video item.
+ * SAF: local ExternalStorageProvider document, exact persisted READ+WRITE and delete flag.
+ * No cloud/unknown provider or guessed URI fallback.
+ * No production call site until provider/device acceptance.
+ */
+internal class AndroidMoveSources(context: Context, override val route: SourceRemovalRoute) : MoveSourceReader {
+    private val app = context.applicationContext
+    private val resolver = app.contentResolver
+
+    private fun document(uri: Uri): String {
+        require(uri.scheme == "content" && uri.authority == "com.android.externalstorage.documents" &&
+            DocumentsContract.isDocumentUri(app, uri) && uri.pathSegments.size == 2 &&
+            uri.pathSegments[0] == "document" && uri.query == null && uri.fragment == null)
+        require(resolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission && it.isWritePermission })
+        require(app.checkUriPermission(uri, android.os.Process.myPid(), android.os.Process.myUid(),
+            Intent.FLAG_GRANT_WRITE_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED)
+        return DocumentsContract.getDocumentId(uri)
+    }
+
+    @RequiresApi(30)
+    private fun media(uri: Uri): Pair<String, Long> {
+        require(uri.scheme == "content" && uri.authority == MediaStore.AUTHORITY &&
+            uri.query == null && uri.fragment == null)
+        val p = uri.pathSegments
+        require(p.size == 4 && p[1] in setOf("images", "video") && p[2] == "media")
+        val id = requireNotNull(p[3].toLongOrNull())
+        require(id >= 0L && p[0] in MediaStore.getExternalVolumeNames(app))
+        return p[0] to id
+    }
+
+    override suspend fun revision(uri: String): MoveSourceRevision = withContext(Dispatchers.IO) {
+        val target = Uri.parse(uri)
+        when (route) {
+            SourceRemovalRoute.MEDIASTORE -> {
+                check(Build.VERSION.SDK_INT >= 30)
+                val (volume, id) = media(target)
+                val version = MediaStore.getVersion(app, volume)
+                val cols = arrayOf("_id", "_size", "mime_type", "generation_modified",
+                    "generation_added", "is_pending", "is_trashed")
+                resolver.query(target, cols, null, null, null)?.use { c ->
+                    check(c.moveToFirst() && (0..6).none { c.isNull(it) } && c.getLong(0) == id)
+                    check(c.getInt(5) == 0 && c.getInt(6) == 0)
+                    val value = MoveSourceRevision("media:$volume:$version:$id:${c.getLong(3)}:${c.getLong(4)}",
+                        c.getLong(1), c.getString(2))
+                    check(value.size >= 0L && !c.moveToNext())
+                    check(MediaStore.getVersion(app, volume) == version)
+                    value
+                } ?: throw IOException("SOURCE_IDENTITY_UNAVAILABLE")
+            }
+            SourceRemovalRoute.DOCUMENT -> {
+                val id = document(target)
+                val cols = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_SIZE, DocumentsContract.Document.COLUMN_MIME_TYPE,
+                    DocumentsContract.Document.COLUMN_LAST_MODIFIED, DocumentsContract.Document.COLUMN_FLAGS)
+                resolver.query(target, cols, null, null, null)?.use { c ->
+                    check(c.moveToFirst() && (0..4).none { c.isNull(it) } && c.getString(0) == id)
+                    check(c.getInt(4) and DocumentsContract.Document.FLAG_SUPPORTS_DELETE != 0)
+                    val modified = c.getLong(3)
+                    check(modified > 0L)
+                    val value = MoveSourceRevision("document:${target.authority}:$id:$modified",
+                        c.getLong(1), c.getString(2))
+                    check(value.size >= 0L && !c.moveToNext())
+                    value
+                } ?: throw IOException("SOURCE_IDENTITY_UNAVAILABLE")
+            }
+        }
+    }
+
+    override suspend fun hash(uri: String, expectedSize: Long, checkAccess: () -> Unit): String =
+        withContext(Dispatchers.IO) {
+            require(expectedSize >= 0L)
+            val coroutine = currentCoroutineContext()
+            checkAccess()
+            val digest = MessageDigest.getInstance("SHA-256")
+            var size = 0L
+            val stream = resolver.openInputStream(Uri.parse(uri)) ?: throw IOException("SOURCE_UNAVAILABLE")
+            stream.use {
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    coroutine.ensureActive()
+                    checkAccess()
+                    val n = it.read(buffer)
+                    if (n < 0) break
+                    if (n == 0) continue
+                    size = Math.addExact(size, n.toLong())
+                    if (size > expectedSize) throw IOException("SOURCE_CHANGED")
+                    digest.update(buffer, 0, n)
+                }
+            }
+            checkAccess()
+            if (size != expectedSize) throw IOException("SOURCE_CHANGED")
+            digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+        }
+
+    @RequiresApi(30)
+    internal fun systemDeleteRequest(uri: String): PendingIntent {
+        require(route == SourceRemovalRoute.MEDIASTORE)
+        val exact = Uri.parse(uri)
+        media(exact)
+        // The OS executes deletion after consent. Never call resolver.delete afterwards.
+        return MediaStore.createDeleteRequest(resolver, listOf(exact))
+    }
+
+    internal suspend fun deleteWritableDocument(uri: String, expected: MoveSourceRevision,
+                                                 checkAccess: () -> Unit): Boolean =
+        withContext(Dispatchers.IO) {
+            require(route == SourceRemovalRoute.DOCUMENT)
+            val exact = Uri.parse(uri)
+            check(revision(uri) == expected)
+            document(exact)
+            currentCoroutineContext().ensureActive()
+            checkAccess()
+            // This is the documented provider result; false/exception never means success.
+            DocumentsContract.deleteDocument(resolver, exact)
+        }
+}
+
+internal data class PreparedMove(val attemptId: String, val item: ImportItemEntity,
+                                 val proof: SourceRemovalProof, val revision: MoveSourceRevision)
+internal data class PreparedMediaStoreMove(val prepared: PreparedMove, val request: PendingIntent)
+
+/**
+ * Explicit foreground completion boundary, not the background copy permit.
+ * Durable intent precedes handing the request to Android.
+ * Never repeat unknown outcomes. Pending request/result ownership must be
+ * attached to a memory-only Activity owner before activation.
+ */
+internal class MoveCompletion(private val db: CatalogDatabase, private val files: PrivateFileStore,
+                              private val authorized: () -> Boolean) {
+    private fun access() { if (!authorized()) throw ImportAccessDenied() }
+
+    private suspend fun prepareLocked(itemId: String, source: MoveSourceReader): PreparedMove {
+        access()
+        val row = requireNotNull(db.importDao().item(itemId))
+        val batch = requireNotNull(db.importDao().batch(row.batchId))
+        check(batch.mode == "MOVE" && batch.runState == "READY")
+        check(row.state == "SOURCE_RETAINED" && row.errorCode == "SOURCE_DELETE_NOT_ENABLED")
+        check(db.sourceRemovalDao().forItem(itemId) == null)
+        val media = requireNotNull(db.mediaDao().find(row.id))
+        val size = requireNotNull(row.verifiedSize)
+        val sha = requireNotNull(row.verifiedSha256)
+        check(media.trashedAt == null && media.storageName == "${row.id}.bin" &&
+            media.sizeBytes == size && media.sha256 == sha && media.kind == row.kind)
+        check(files.verifyStorageName(media.storageName, size, sha)) { "PRIVATE_FILE_UNVERIFIED" }
+        access()
+        val before = source.revision(row.sourceUri)
+        check(before.size == size && before.mime.equals(row.mimeType, ignoreCase = true))
+        check(source.hash(row.sourceUri, size, ::access) == sha) { "SOURCE_CHANGED" }
+        check(source.revision(row.sourceUri) == before) { "SOURCE_CHANGED" }
+        access()
+        val proof = SourceRemovalProof(row.sourceUri, before.identity, source.route, size, sha,
+            media.storageName, size, sha)
+        val id = UUID.randomUUID().toString()
+        db.sourceRemovalDao().recordIntent(id, itemId, proof, System.currentTimeMillis())
+        access()
+        return PreparedMove(id, row, proof, before)
+    }
+
+    /** Testable preparation against an actual private file and a source reader. No deletion. */
+    internal suspend fun prepare(itemId: String, source: MoveSourceReader): PreparedMove =
+        TransferCoordinator.consumer.withLock { prepareLocked(itemId, source) }
+
+    @RequiresApi(30)
+    suspend fun prepareMediaStore(itemId: String, source: AndroidMoveSources): PreparedMediaStoreMove =
+        TransferCoordinator.consumer.withLock {
+            require(source.route == SourceRemovalRoute.MEDIASTORE)
+            val prepared = prepareLocked(itemId, source)
+            try {
+                check(source.revision(prepared.item.sourceUri) == prepared.revision)
+                access()
+                PreparedMediaStoreMove(prepared, source.systemDeleteRequest(prepared.item.sourceUri))
+            } catch (c: CancellationException) { throw c }
+            catch (e: Exception) {
+                // No request handed to the owner; never blindly repeat a journal.
+                finishLocked(prepared, SourceRemovalOutcome.INDETERMINATE)
+                throw e
+            }
+        }
+
+    /**
+     * Caller must present explicit confirmation and obtain exact persisted WRITE
+     * grant before invoking. No UI/worker call site yet. On failure retain all
+     * private data; never replay an uncertain provider side effect.
+     */
+    suspend fun completeDocument(itemId: String, source: AndroidMoveSources): Boolean =
+        TransferCoordinator.consumer.withLock {
+            require(source.route == SourceRemovalRoute.DOCUMENT)
+            val prepared = prepareLocked(itemId, source)
+            val observed = try {
+                if (source.deleteWritableDocument(prepared.item.sourceUri, prepared.revision, ::access))
+                    SourceRemovalOutcome.REMOVED_VERIFIED else SourceRemovalOutcome.INDETERMINATE
+            } catch (c: CancellationException) { throw c }
+            catch (_: Exception) { SourceRemovalOutcome.INDETERMINATE }
+            finishLocked(prepared, observed)
+        }
+
+    /**
+     * Called ONLY by the live, correlated OS ActivityResult owner, after
+     * foreground authorization. RESULT_OK is the platform completion signal;
+     * a missing row or revoked READ grant alone is not proof.
+     */
+    suspend fun finishMediaStoreResult(prepared: PreparedMove, resultCode: Int): Boolean {
+        require(prepared.proof.route == SourceRemovalRoute.MEDIASTORE)
+        val observed = when (resultCode) {
+            Activity.RESULT_OK -> SourceRemovalOutcome.REMOVED_VERIFIED
+            Activity.RESULT_CANCELED -> SourceRemovalOutcome.USER_DENIED
+            else -> SourceRemovalOutcome.INDETERMINATE
+        }
+        return finish(prepared, observed)
+    }
+
+    internal suspend fun finish(prepared: PreparedMove, observed: SourceRemovalOutcome): Boolean =
+        TransferCoordinator.consumer.withLock { finishLocked(prepared, observed) }
+
+    private suspend fun finishLocked(prepared: PreparedMove, observed: SourceRemovalOutcome): Boolean {
+        access()
+        val attempt = db.sourceRemovalDao().attempt(prepared.attemptId) ?: return false
+        if (attempt.state != "REQUESTED" || attempt.itemId != prepared.item.id ||
+            attempt.sourceUri != prepared.proof.sourceUri ||
+            attempt.sourceIdentity != prepared.proof.sourceIdentity ||
+            attempt.route != prepared.proof.route.name ||
+            attempt.storageName != prepared.proof.privateStorageName ||
+            attempt.verifiedSize != prepared.proof.privateSize ||
+            attempt.verifiedSha256 != prepared.proof.privateSha256) return false
+        val valid = if (observed == SourceRemovalOutcome.REMOVED_VERIFIED) {
+            try { files.verifyStorageName(attempt.storageName, attempt.verifiedSize, attempt.verifiedSha256) }
+            catch (c: CancellationException) { throw c }
+            catch (_: Exception) { false }
+        } else true
+        access()
+        val outcome = if (valid) observed else SourceRemovalOutcome.INDETERMINATE
+        return try {
+            val recorded = db.sourceRemovalDao().finishMoveAttempt(prepared.attemptId,
+                outcome, System.currentTimeMillis())
+            recorded && outcome == SourceRemovalOutcome.REMOVED_VERIFIED
+        } catch (c: CancellationException) { throw c }
+        catch (_: Exception) {
+            access()
+            db.sourceRemovalDao().finishMoveAttempt(prepared.attemptId,
+                SourceRemovalOutcome.INDETERMINATE, System.currentTimeMillis())
+            false
+        }
+    }
+}
