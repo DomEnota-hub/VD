@@ -53,9 +53,29 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
 
-// Robolectric/Compose preflight is order-sensitive when native SQLite follows
-// legacy SQLite in a reused JVM (AppNotIdle before the test body runs).
-// Keep every class and scenario; give each class its own worker process.
+// CI v3: explicit host Compose suite, retained in full Integration/Full.
+val arcanumTestSuite = providers.gradleProperty("arcanumTestSuite").orElse("all").get()
+require(arcanumTestSuite in setOf("all", "logic", "ui", "ui-import", "ui-wake")) {
+    "Unknown arcanumTestSuite: $arcanumTestSuite"
+}
+val uiImportClasses = listOf("MainActivityImportBusyGateTest",
+    "MainActivityImportGateTest", "MainActivityImportReauthorizationGateTest", "PhotoImportFlowTest")
+val uiWakeClasses = listOf("MainActivityWakeGateTest")
+val uiClasses = uiImportClasses + uiWakeClasses +
+    listOf("MainActivityGateTest", "MainActivityPermissionGateTest", "SecuritySurfaceTest")
+
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    // Preserve isolation of native/legacy SQLite and Compose harnesses.
     forkEvery = 1
+    inputs.property("arcanumTestSuite", arcanumTestSuite)
+    filter {
+        fun qualified(name: String) = "com.domenota.arcanum.$name"
+        when (arcanumTestSuite) {
+            "logic" -> uiClasses.forEach { excludeTestsMatching(qualified(it)) }
+            "ui" -> uiClasses.forEach { includeTestsMatching(qualified(it)) }
+            "ui-import" -> uiImportClasses.forEach { includeTestsMatching(qualified(it)) }
+            "ui-wake" -> uiWakeClasses.forEach { includeTestsMatching(qualified(it)) }
+            "all" -> Unit
+        }
+    }
 }

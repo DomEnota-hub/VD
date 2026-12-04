@@ -1,3 +1,9 @@
+# CI79 и переход на CI v3
+
+CI79 (47354643568/job145115810228, b3e8c09, artifact15851508963) app185/189, four AppNotIdle after PIN in MainActivityImportGateTest on API26/35; XML confirms 60s timeout each and previous wake failure absent. Compile passed, Lint/APK/privacy not reached. While investigating, branch advanced to 8fc0e16 with a separate PIN publication fix and one regression, Full80 47358528149 in progress. Preserve that exact security fix, let Full80 finish; no overlapping runner. Full and Integration retain all tests, new Preview compiles APK/Lint and checks privacy before non-Compose suite, 36 host UI invocations deferred explicitly, separate UI/import/wake runs. CI v3 docs/CI_WORKFLOW.md. Configuration is not yet validated by an Android runner; compare next actual Preview time/XML. New CI-only commit does not alter app or security sources. No APK signed yet. No source deletion enabled.
+
+---
+
 # CI78 — исправление потока получения состояния защиты
 
 Integration78 (47352566995/job145108565779, f7f2699) завершился на app:testDebugUnitTest, 188/189. Artifact15850748978: MainActivityWakeGateTest pendingWakeCannotPromoteStoppedActivity (API35), CalledFromWrongThreadException. XML trace: ViewRootImpl.requestLayout -> Compose test Recomposer/FrameClock -> Snapshot sendApplyNotifications -> StateFlow setValue -> AccessManager.verifyPin on DefaultDispatcher-worker-1. Confirmed test-time wrong-thread update, not proof of handset crash or security bypass. Explicit Dispatchers.Main.immediate for access/setup collectAsState in MainActivity; crypto dispatcher, AccessManager, wake/lock checks, tests unchanged. Retry Integration, no Full: UI state delivery only, existing gate semantics unchanged. Compile passed in CI78; Lint/release/privacy not reached. No new tests, no APK signed. Actual correction not confirmed until new CI.
