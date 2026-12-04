@@ -167,6 +167,12 @@ fun ArcanumRoot(
                             LibraryBrowser(catalog, section, gate, Modifier.weight(1f))
                         } else EmptyState(stringResource(R.string.empty_section))
                     }
+                    Destination.CATEGORIES, Destination.TAGS -> {
+                        val gate = libraryAuthorized
+                        if (gate != null && gate()) OrganizationScreen(catalog, destination == Destination.TAGS,
+                            gate, Modifier.weight(1f))
+                        else EmptyState(stringResource(R.string.empty_section))
+                    }
                     Destination.ABOUT -> {
                         Text(stringResource(R.string.version, BuildConfig.VERSION_NAME))
                         Text(stringResource(R.string.offline_description))

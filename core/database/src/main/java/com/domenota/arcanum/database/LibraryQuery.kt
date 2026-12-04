@@ -16,7 +16,9 @@ data class LibraryQuery(
     val scope: LibraryScope = LibraryScope.ALL,
     val kind: LibraryKind = LibraryKind.ALL,
     val text: String = "",
-    val sort: LibrarySort = LibrarySort.NEWEST
+    val sort: LibrarySort = LibrarySort.NEWEST,
+    val categoryId: String? = null,
+    val tagId: String? = null
 ) {
     fun build(count: Boolean = false): SupportSQLiteQuery {
         val clauses = mutableListOf<String>()
@@ -25,6 +27,11 @@ data class LibraryQuery(
         if (scope == LibraryScope.FAVORITES) clauses += "m.favorite = 1"
         if (scope == LibraryScope.CONTINUE) clauses += "m.positionMs > 0 AND m.kind IN ('VIDEO','PDF')"
         if (kind != LibraryKind.ALL) { clauses += "m.kind = ?"; args += kind.name }
+        categoryId?.let { clauses += "m.categoryId = ?"; args += it }
+        tagId?.let {
+            clauses += "EXISTS (SELECT 1 FROM media_tags mt WHERE mt.mediaId=m.id AND mt.tagId=?)"
+            args += it
+        }
         val term = text.trim().take(200)
         if (term.isNotEmpty()) {
             val escaped = term.replace("!", "!!").replace("%", "!%").replace("_", "!_")

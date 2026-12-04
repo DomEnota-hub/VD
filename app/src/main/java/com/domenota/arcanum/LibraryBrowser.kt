@@ -45,7 +45,8 @@ import kotlinx.coroutines.launch
 /** Catalog-only browser; no file decode or sharing is performed by these cards. */
 @Composable
 internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
-                            isAuthorized: () -> Boolean, modifier: Modifier = Modifier) {
+                            isAuthorized: () -> Boolean, modifier: Modifier = Modifier,
+                            categoryId: String? = null, tagId: String? = null) {
     var typed by remember(section) { mutableStateOf("") }
     var applied by remember(section) { mutableStateOf("") }
     var kind by remember(section) { mutableStateOf(LibraryKind.ALL) }
@@ -57,6 +58,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     var labels by remember(preferences) { mutableStateOf(preferences.getBoolean("labels", false)) }
     var viewing by remember(section) { mutableStateOf<MediaEntity?>(null) }
     var selected by remember(section) { mutableStateOf<MediaEntity?>(null) }
+    var editing by remember(section) { mutableStateOf<MediaEntity?>(null) }
     var undo by remember(section) { mutableStateOf<List<TrashStamp>>(emptyList()) }
     var error by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -65,7 +67,9 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     val photos = remember(catalog) { PrivatePhotos(context, isAuthorized) }
     DisposableEffect(photos) { onDispose { photos.clearMemory() } }
     LaunchedEffect(typed) { delay(250); applied = typed }
-    val query = remember(section, kind, applied, sort) { LibraryQuery(section, kind, applied, sort) }
+    val query = remember(section, kind, applied, sort, categoryId, tagId) {
+        LibraryQuery(section, kind, applied, sort, categoryId, tagId)
+    }
     val flow = remember(catalog, query) {
         Pager(PagingConfig(pageSize = 60, prefetchDistance = 12, enablePlaceholders = false,
             maxSize = 240)) {
@@ -235,6 +239,12 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 onInfo = { selected = item })
         }
     }
+    editing?.takeIf { isAuthorized() }?.let { target ->
+        MetadataEditor(target, catalog, isAuthorized, onClose = { editing = null }, onSaved = { updated ->
+            if (viewing?.id == updated.id) viewing = updated
+            editing = null
+        })
+    }
     val item = selected
     if (item != null) AlertDialog(onDismissRequest = { selected = null },
         title = { Text(item.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
@@ -245,6 +255,9 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 if (item.description.isNotBlank()) Text(item.description)
                 if (item.kind !in setOf("IMAGE", "VIDEO", "PDF")) Text(stringResource(R.string.library_viewer_pending), style = MaterialTheme.typography.bodySmall)
                 if (section != LibraryScope.TRASH) {
+                    TextButton(enabled = !busy, onClick = { selected = null; editing = item }) {
+                        Text("Изменить сведения")
+                    }
                     TextButton(enabled = !busy, onClick = {
                         action {
                             catalog.mediaDao().setActiveFavorite(item.id, !item.favorite)
