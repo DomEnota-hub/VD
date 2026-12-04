@@ -82,16 +82,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Check actual Android launcher
         if: env.CI_TIER == 'full' || env.CI_TIER == 'visual'
-        uses: reactivecircus/android-emulator-runner@4c44018e59b437e86cdfc41da381398f93ed8808 # v2
-        with:
-          api-level: 35
-          target: default
-          arch: x86_64
-          profile: pixel_2
-          emulator-boot-timeout: 300
-          disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics
-          script: python3 tools/ci_native_qa.py
+        run: python3 tools/ci_emulator.py
       - name: Record verification scope
         if: always()
         shell: bash

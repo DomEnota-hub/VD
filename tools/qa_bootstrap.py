@@ -292,7 +292,7 @@ def native_pin_flow(package):
     else:
         raise AssertionError("Screen did not enter sleep; screen-off scenario untested")
     run("-s", "emulator-5554", "shell", "input", "keyevent", "224")
-    run("-s", "emulator-5554", "shell", "input", "keyevent", "82")
+    run("-s", "emulator-5554", "shell", "wm", "dismiss-keyguard")
     assert_locked(package, "pin-screen-off-return")
     fill_pin(package, "Введите PIN-код", pin, "pin-screen-off-unlock")
     wait_label(package, "0 материалов", "pin-screen-off-catalog")
@@ -356,7 +356,7 @@ with (out / "emulator.log").open("w") as log:
         print("Android boot completed", flush=True)
         if visual and run("-s", "emulator-5554", "shell", "getprop", "ro.kernel.qemu").strip() != "1":
             raise RuntimeError("Visual QA refuses non-emulator devices")
-        run("-s", "emulator-5554", "shell", "input", "keyevent", "82")
+        run("-s", "emulator-5554", "shell", "wm", "dismiss-keyguard")
         apk = repo / "app/build/outputs/apk/debug/app-debug.apk"
         assert apk.is_file(), "Debug APK must be built before QA"
         install = run("-s", "emulator-5554", "install", "-r", str(apk), timeout=120)

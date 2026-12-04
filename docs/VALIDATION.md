@@ -1,3 +1,17 @@
+# Ночное возобновление2/2: диагностика Full30
+
+Remote1522dd7 и все текущие Drive requirements/approvals сверены, совпадают с сохранёнными текстами; Макеты — только прежняя иконка. ML/секреты не читались для этой группы.
+
+Full30 https://github.com/DomEnota-hub/VD/actions/runs/47228865110 наd830a33: failure native. Build/tests/lint/APK/privacy прошли (Gradle12m17s). Артефакт15786901914: https://github.com/DomEnota-hub/VD/actions/runs/47228865110/artifacts/15786901914 . Quickstep ANR в23:51:10.138, до START Arcanum23:51:15.029 и создания его процесса23:51:16.608. Activity-final: Arcanum topResumed, focus=Application Not Responding com.android.launcher3; crash-final пустой. Четыре XML содержат точный системный alertTitle Quickstep isn't responding. Остановка при подтверждении PIN в мастере: ни PIN setup completion, ни OS denial, ни HOME/screen-off/cold/reauth/throttle не засчитываются.
+
+Подтверждённый дефект harness: pinned emulator-runner вводит KEYCODE_MENU82 сразу после sys.boot_completed (joblog23:51:02.443), пока HOME ещё проходит первоначальный переход и не имеет focused window. Не доказана общая неисправность Android/приложения или причина всех прежних ANR. Вместо этой action: собственный одноразовый KVM launcher на том же API35/default/x86_64/pixel2; до ввода ждёт два последовательных focused HOME после boot, сохраняет dumpsys и fail при любом обнаруженном ANR. Начальный synthetic key82 убран; wm dismiss-keyguard не вводит клавишу. Нет изменений gate/FLAG_SECURE/данных защиты. Процесс эмулятора и временный AVD завершаются в finally. Локального KVM нет, реальный запуск ожидает CI.
+
+Новые5 readiness regressions (null focus, launcher ready, Full30 system ANR, app ANR, чужое окно): сначала отсутствующий API RED, затем GREEN; Python всего21/21, syntax warnings-as-errors/YAML parse PASS. Это проверка подготовки harness, не successful native Android. Production app остаётся1522dd7, его database35/lint/debug уже проверены; новый полный Android набор220 ещё должен подтвердить CI.
+
+Следующий Full запускается один раз на исправленной подготовке среды. Не повтор старого Full вслепую. Import read APIs готовы, entry points/worker/delete выключены. Параллельно допустимы независимые обратимые шаги по очереди; активация внешнего удаления запрещена до отдельных Full/provider/device gates.
+
+---
+
 # Небольшая подготовка прогресса очереди после d830a33
 
 - Room SQL projection ImportBatchProgress: количество файлов отдельно QUEUED/COPYING/VERIFIED/CATALOG_COMMITTED/COMPLETED/SOURCE_RETAINED/FAILED/DUPLICATE_PENDING; известный исходный объём и число неизвестных размеров отдельно, фактически опубликованные bytes из verifiedSize. SOURCE_RETAINED не становится успешным перемещением. Нет имён/URI в projection.
