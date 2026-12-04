@@ -52,19 +52,30 @@ internal class ExportCoordinator(context: Context,private val db: CatalogDatabas
                 val media=requireNotNull(db.mediaDao().find(row.mediaId))
                 check(media.trashedAt==null && media.sha256!=null) { "EXPORT_SOURCE_UNAVAILABLE" }
                 if(row.state=="QUEUED") {
-                    // Intent committed before the provider side effect. An unknown create
-                    // outcome is review-only, never repeated by recovery.
-                    check(dao.beginCreate(row.id)==1)
                     val parent=withContext(Dispatchers.IO) {
                         ready(batchId)
                         when(batch.layout) {
                             "FLAT" -> folder.root
                             "KIND" -> folder.subfolder(when(media.kind) { "IMAGE" -> "Фото"; "VIDEO" -> "Видео"; else -> "PDF" })
                             "CATEGORY" -> folder.subfolder(db.organizationDao().materialMetadata(media).category.ifBlank { "Без категории" })
+                            "COLLECTION" -> folder.subfolder(db.relationsDao().materialCollections(media.id).firstOrNull()?.name ?: "Без коллекции")
+                            "SERIES" -> {
+                                val series=db.relationsDao().materialCollections(media.id).firstOrNull {it.kind=="SERIES"}
+                                if(series==null)folder.subfolder("Без сериала") else {
+                                    val member=db.relationsDao().memberships(media.id).firstOrNull {it.collectionId==series.id}
+                                    val seriesFolder=folder.subfolder(series.name)
+                                    folder.subfolder(member?.season?.let {"Сезон $it"} ?: "Без сезона",seriesFolder)
+                                }
+                            }
                             else -> error("EXPORT_LAYOUT_UNSUPPORTED")
                         }
                     }
                     ready(batchId)
+                    if(batch.conflictPolicy=="SKIP" && withContext(Dispatchers.IO){folder.conflict(parent,row.name)!=null}) {
+                        check(dao.skip(row.id)==1);handled++;continue
+                    }
+                    // Commit intent before reserving a document, never replay unknown create.
+                    check(dao.beginCreate(row.id)==1)
                     val uri=withContext(Dispatchers.IO) { folder.createStage(parent,row.id,media.mimeType) }
                     check(dao.reserve(row.id,uri.toString())==1)
                     row=requireNotNull(dao.item(row.id))
@@ -84,10 +95,25 @@ internal class ExportCoordinator(context: Context,private val db: CatalogDatabas
                 ready(batchId)
                 check(target.verify(requireNotNull(row.verifiedSize),requireNotNull(row.verifiedSha256))) { "EXPORT_READBACK_FAILED" }
                 ready(batchId)
-                val finalName=withContext(Dispatchers.IO) { folder.availableName(folder.parent(uri),row.name) }
+                val parent=withContext(Dispatchers.IO){folder.parent(uri)}
+                val conflict=withContext(Dispatchers.IO){folder.conflict(parent,row.name)}
+                if(conflict!=null && batch.conflictPolicy=="SKIP") {
+                    // A name may have appeared while copying. Retain the verified stage and source.
+                    check(dao.skip(row.id)==1);handled++;continue
+                }
+                val replace=conflict!=null && batch.conflictPolicy=="REPLACE_BACKUP"
+                val finalName=if(replace)row.name else withContext(Dispatchers.IO){folder.availableName(parent,row.name)}
                 check(dao.beginPublish(row.id,finalName)==1)
                 ready(batchId)
+                if(replace) {
+                    check(TransferAcceptance.PRIVATE_SOURCE_REMOVAL) {"EXPORT_REPLACE_NOT_ENABLED"}
+                    val backup=withContext(Dispatchers.IO){folder.preserveConflict(requireNotNull(conflict))}
+                    check(dao.recordBackup(row.id,backup.toString())==1)
+                    ready(batchId)
+                }
+                check(withContext(Dispatchers.IO){folder.conflict(parent,finalName)==null}) {"EXPORT_NAME_CHANGED"}
                 val published=withContext(Dispatchers.IO) { folder.publish(uri,finalName) }
+                check(withContext(Dispatchers.IO){folder.inspect(published).name==finalName}) {"EXPORT_NAME_CHANGED"}
                 // Rename may change document ID; always read the returned object again.
                 val final=folder.target(published,media.sizeBytes) { if(!authorized()) throw ExportPaused() }
                 check(final.verify(media.sizeBytes,requireNotNull(media.sha256))) { "EXPORT_PUBLICATION_UNVERIFIED" }

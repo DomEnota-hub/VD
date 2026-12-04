@@ -79,7 +79,8 @@ data class MediaSearchEntity(val mediaId: String, val body: String)
 
 @Entity(tableName = "export_batches", indices = [Index("state")])
 data class ExportBatchEntity(@PrimaryKey val id: String, val treeUri: String, val mode: String,
-    val naming: String, val layout: String, val createdAt: Long, val state: String = "PAUSED")
+    val naming: String, val layout: String, val createdAt: Long, val state: String = "PAUSED",
+    @ColumnInfo(defaultValue="'KEEP_BOTH'") val conflictPolicy: String = "KEEP_BOTH")
 
 @Entity(tableName = "export_items", foreignKeys = [
     ForeignKey(entity = ExportBatchEntity::class, parentColumns = ["id"], childColumns = ["batchId"], onDelete = ForeignKey.CASCADE)
@@ -87,7 +88,7 @@ data class ExportBatchEntity(@PrimaryKey val id: String, val treeUri: String, va
 data class ExportItemEntity(@PrimaryKey val id: String, val batchId: String, val mediaId: String,
     val ordinal: Int, val name: String, val state: String = "QUEUED", val destinationUri: String? = null,
     val verifiedSize: Long? = null, val verifiedSha256: String? = null, val copiedBytes: Long = 0,
-    val errorCode: String? = null)
+    val errorCode: String? = null, val backupUri: String? = null)
 
 @Entity(tableName = "viewed_intervals", primaryKeys = ["mediaId","startMs"], foreignKeys = [
     ForeignKey(entity = MediaEntity::class, parentColumns = ["id"], childColumns = ["mediaId"], onDelete = ForeignKey.CASCADE)

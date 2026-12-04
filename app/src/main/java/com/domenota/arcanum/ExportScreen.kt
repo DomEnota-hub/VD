@@ -25,6 +25,7 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
     var mode by rememberSaveable(draft.id) { mutableStateOf(if(draft.copyOnly || !TransferAcceptance.PRIVATE_SOURCE_REMOVAL) "COPY" else "MOVE") }
     var naming by rememberSaveable(draft.id) { mutableStateOf("ORIGINAL") }
     var layout by rememberSaveable(draft.id) { mutableStateOf("FLAT") }
+    var conflictPolicy by rememberSaveable(draft.id) { mutableStateOf("KEEP_BOTH") }
     var added by rememberSaveable(draft.id) { mutableStateOf(false) }
     var selected by rememberSaveable(draft.id) { mutableStateOf<String?>(null) }
     var batchRows by remember { mutableStateOf(emptyList<ExportBatchEntity>()) }
@@ -83,7 +84,20 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
             Row { listOf("FLAT" to "В одну папку","KIND" to "По типу","CATEGORY" to "По категории").forEach { (id,label) ->
                 FilterChip(layout==id,{layout=id},{Text(label)},modifier=Modifier.weight(1f))
             } }
-            Text("При конфликте сохраняются оба файла. Выполнение — пока приложение открыто; после блокировки продолжите явно. Поддерживается локальный системный провайдер.",style=MaterialTheme.typography.bodySmall)
+            Row {
+                listOf("COLLECTION" to "По коллекции","SERIES" to "По сериалу / сезону").forEach {(id,label)->
+                    FilterChip(layout==id,{layout=id},{Text(label)},modifier=Modifier.weight(1f))
+                }
+            }
+            Text("При совпадении имени")
+            Row {
+                FilterChip(conflictPolicy=="KEEP_BOTH",{conflictPolicy="KEEP_BOTH"},{Text("Оба файла")})
+                FilterChip(conflictPolicy=="SKIP",{conflictPolicy="SKIP"},{Text("Пропустить")})
+            }
+            if(TransferAcceptance.PRIVATE_SOURCE_REMOVAL)FilterChip(conflictPolicy=="REPLACE_BACKUP",
+                {conflictPolicy="REPLACE_BACKUP"},{Text("Заменить с резервной копией")})
+            if(conflictPolicy=="REPLACE_BACKUP")Text("Существующий файл будет переименован в резервный. Новый файл займёт исходное имя. Резерв остаётся в выбранной папке.",style=MaterialTheme.typography.bodySmall)
+            Text("Правило действует для всей очереди. Выполнение пока приложение открыто; после блокировки продолжите явно.",style=MaterialTheme.typography.bodySmall)
             OutlinedButton(onClick=onChooseFolder) { Text(if(draft.folder==null) "Выбрать папку" else "Выбрать другую папку") }
             Button(enabled=draft.folder!=null,onClick={ action {
                 val tree=requireNotNull(draft.folder)
@@ -97,10 +111,10 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
                     return exportFileName(if(suffix!=null && !base.endsWith(".$suffix",ignoreCase=true))"$base.$suffix" else base)
                 }
                 val session=draft.selectionId
-                if(session!=null)dao.enqueueSelection(draft.id,tree.toString(),if(draft.copyOnly)"COPY" else mode,naming,layout,session,System.currentTimeMillis(),authorized,::name)
+                if(session!=null)dao.enqueueSelection(draft.id,tree.toString(),if(draft.copyOnly)"COPY" else mode,naming,layout,session,System.currentTimeMillis(),authorized,conflictPolicy,::name)
                 else {
                     val names=draft.mediaIds.map {name(requireNotNull(catalog.mediaDao().find(it)))}
-                    dao.enqueue(draft.id,tree.toString(),if(draft.copyOnly)"COPY" else mode,naming,layout,draft.mediaIds,names,System.currentTimeMillis(),authorized)
+                    dao.enqueue(draft.id,tree.toString(),if(draft.copyOnly)"COPY" else mode,naming,layout,draft.mediaIds,names,System.currentTimeMillis(),authorized,conflictPolicy)
                 }
                 selected=draft.id;added=true
             } }) { Text("Добавить в очередь") }
@@ -135,6 +149,8 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
                 OutlinedCard(Modifier.fillMaxWidth().padding(vertical=3.dp)) {
                     Column(Modifier.padding(10.dp)) {
                         Text(row.name);Text(exportItemLabel(row.state))
+                        if(row.backupUri!=null)Text("Предыдущий файл сохранён: "+Uri.parse(row.backupUri).lastPathSegment,style=MaterialTheme.typography.bodySmall)
+                        if(row.state=="SKIPPED")Text(if(row.destinationUri!=null)"Частичный файл оставлен; внутренний оригинал сохранён." else "Оригинал сохранён.",style=MaterialTheme.typography.bodySmall)
                         Text(Formatter.formatFileSize(context,row.copiedBytes),style=MaterialTheme.typography.bodySmall)
                         if(row.state in setOf("COPIED","SOURCE_RETAINED","MOVED") && row.destinationUri!=null) {
                             Row {
@@ -167,7 +183,7 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
 private fun exportBatchLabel(state: String)=when(state) {"RUNNING"->"Выполняется";"FINISHED"->"Завершено";"CANCELLED"->"Остаток отменён";"REVIEW_REQUIRED"->"Требуется проверка";else->"Приостановлено"}
 private fun exportItemLabel(state: String)=when(state) {
     "COPIED"->"Скопировано и проверено";"MOVED"->"Перемещено и проверено";"SOURCE_RETAINED"->"Скопировано, внутренний оригинал остался"
-    "QUEUED"->"В очереди";"CREATING"->"Создание назначения";"RESERVED","COPYING"->"Запись / продолжение"
+    "SKIPPED"->"Пропущено: совпадение имени";"QUEUED"->"В очереди";"CREATING"->"Создание назначения";"RESERVED","COPYING"->"Запись / продолжение"
     "VERIFIED"->"Байты проверены";"PUBLISHING"->"Фиксация назначения";"REVIEW_REQUIRED"->"Требуется проверка результата";else->"Неизвестное состояние"
 }
 private suspend fun shareExport(context: android.content.Context,catalog: CatalogDatabase,row: ExportItemEntity,

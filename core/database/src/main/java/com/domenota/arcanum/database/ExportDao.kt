@@ -45,14 +45,17 @@ abstract class ExportDao {
     abstract suspend fun review(id: String,reason: String): Int
     @Query("UPDATE export_items SET state='REVIEW_REQUIRED',errorCode='DESTINATION_CREATE_OUTCOME_UNKNOWN' WHERE batchId=:batch AND state IN ('CREATING','PUBLISHING')")
     abstract suspend fun reconcileCreating(batch: String): Int
-    @Query("UPDATE export_items SET state='SKIPPED',errorCode='USER_SKIPPED' WHERE id=:id AND state='QUEUED'")
+    @Query("UPDATE export_items SET state='SKIPPED',errorCode='NAME_CONFLICT_SKIPPED' WHERE id=:id AND state IN ('QUEUED','VERIFIED')")
     abstract suspend fun skip(id: String): Int
+    @Query("UPDATE export_items SET backupUri=:uri WHERE id=:id AND state='PUBLISHING' AND backupUri IS NULL")
+    abstract suspend fun recordBackup(id: String,uri: String): Int
 
     @Transaction
     open suspend fun enqueue(id: String,tree: String,mode: String,naming: String,layout: String,
-        materialIds: List<String>, names: List<String>,now: Long,authorized: () -> Boolean) {
+        materialIds: List<String>, names: List<String>,now: Long,authorized: () -> Boolean, conflictPolicy: String="KEEP_BOTH") {
         requireCatalogAccess(authorized)
-        require(mode in setOf("MOVE","COPY") && naming in setOf("ORIGINAL","CATALOG") && layout in setOf("FLAT","KIND","CATEGORY"))
+        require(mode in setOf("MOVE","COPY") && naming in setOf("ORIGINAL","CATALOG") && layout in setOf("FLAT","KIND","CATEGORY","COLLECTION","SERIES") &&
+            conflictPolicy in setOf("KEEP_BOTH","SKIP","REPLACE_BACKUP"))
         require(materialIds.size in 1..500 && materialIds.distinct().size==materialIds.size && materialIds.size==names.size)
         if(batch(id)!=null) return
         val rows=materialIds.mapIndexed { ordinal,media ->
@@ -60,18 +63,19 @@ abstract class ExportDao {
             val name=names[ordinal];require(name.isNotBlank() && name.length<=250 && '/' !in name && '\\' !in name)
             ExportItemEntity(UUID.nameUUIDFromBytes("$id:$media".toByteArray(Charsets.UTF_8)).toString(),id,media,ordinal,name)
         }
-        insertBatch(ExportBatchEntity(id,tree,mode,naming,layout,now))
+        insertBatch(ExportBatchEntity(id,tree,mode,naming,layout,now,conflictPolicy=conflictPolicy))
         insertItems(rows);requireCatalogAccess(authorized)
     }
     @Query("SELECT m.* FROM media m JOIN selection_entries s ON s.mediaId=m.id WHERE s.sessionId=:session AND m.trashedAt IS NULL AND (:after IS NULL OR m.id>:after) ORDER BY m.id LIMIT 200")
     protected abstract suspend fun selectedPage(session: String,after: String?): List<MediaEntity>
     @Transaction
     open suspend fun enqueueSelection(id: String,tree: String,mode: String,naming: String,layout: String,
-        session: String,now: Long,authorized: ()->Boolean,name: (MediaEntity)->String) {
+        session: String,now: Long,authorized: ()->Boolean,conflictPolicy: String="KEEP_BOTH",name: (MediaEntity)->String) {
         requireCatalogAccess(authorized)
-        require(mode in setOf("MOVE","COPY") && naming in setOf("ORIGINAL","CATALOG") && layout in setOf("FLAT","KIND","CATEGORY"))
+        require(mode in setOf("MOVE","COPY") && naming in setOf("ORIGINAL","CATALOG") && layout in setOf("FLAT","KIND","CATEGORY","COLLECTION","SERIES") &&
+            conflictPolicy in setOf("KEEP_BOTH","SKIP","REPLACE_BACKUP"))
         if(batch(id)!=null)return
-        insertBatch(ExportBatchEntity(id,tree,mode,naming,layout,now))
+        insertBatch(ExportBatchEntity(id,tree,mode,naming,layout,now,conflictPolicy=conflictPolicy))
         var after: String?=null;var ordinal=0
         while(true) {
             requireCatalogAccess(authorized)

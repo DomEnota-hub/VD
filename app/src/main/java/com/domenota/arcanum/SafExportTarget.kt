@@ -70,13 +70,13 @@ internal class SafExportFolder(context: Context, val tree: Uri) {
             }
         } ?: throw IOException("EXPORT_DIRECTORY_UNAVAILABLE")
     }
-    fun subfolder(name: String): Uri {
+    fun subfolder(name: String,parent: Uri=root): Uri {
         val safe=exportFileName(name)
         var found: Uri?=null
-        children(root) { if(catalogKey(it.name)==catalogKey(safe)) {
+        children(parent) { if(catalogKey(it.name)==catalogKey(safe)) {
             check(it.mime==DocumentsContract.Document.MIME_TYPE_DIR && found==null) { "EXPORT_FOLDER_CONFLICT" };found=it.uri
         } }
-        return found ?: requireNotNull(DocumentsContract.createDocument(resolver,root,DocumentsContract.Document.MIME_TYPE_DIR,safe)).also(::owned)
+        return found ?: requireNotNull(DocumentsContract.createDocument(resolver,parent,DocumentsContract.Document.MIME_TYPE_DIR,safe)).also(::owned)
     }
     fun createStage(parent: Uri,itemId: String,mime: String): Uri {
         owned(parent);require(itemId.matches(Regex("[a-zA-Z0-9-]{1,80}")))
@@ -106,6 +106,30 @@ internal class SafExportFolder(context: Context, val tree: Uri) {
         }
         val free=used.indexOfFirst { !it };check(free>=0) { "EXPORT_NAME_CONFLICT_LIMIT" }
         return if(free==0) clean else "$stem ($free)$ext"
+    }
+    fun conflict(parent: Uri,name: String): Document? {
+        val key=catalogKey(exportFileName(name))
+        var match: Document?=null
+        children(parent) { if(catalogKey(it.name)==key) {
+            check(match==null) {"EXPORT_AMBIGUOUS_CONFLICT"}
+            match=it
+        }}
+        return match
+    }
+    /** Preserve conflicting bytes under a distinct name; no delete or overwrite.
+     * Caller has already committed PUBLISHING and verified its own staging file. */
+    fun preserveConflict(expected: Document): Uri {
+        check(expected.mime!=DocumentsContract.Document.MIME_TYPE_DIR)
+        val current=inspect(expected.uri)
+        check(current==expected && current.flags and DocumentsContract.Document.FLAG_SUPPORTS_RENAME != 0)
+        val dot=expected.name.lastIndexOf('.').takeIf {it>0} ?: expected.name.length
+        val stem=expected.name.substring(0,dot).take(100)
+        val ext=expected.name.substring(dot).take(24)
+        val backup=availableName(parent(expected.uri),"$stem (резерв)$ext")
+        val moved=publish(expected.uri,backup)
+        val actual=inspect(moved)
+        check(actual.name==backup && actual.size==expected.size && actual.mime==expected.mime) {"EXPORT_BACKUP_REVIEW"}
+        return moved
     }
     fun publish(stage: Uri,name: String): Uri {
         val info=inspect(stage)
