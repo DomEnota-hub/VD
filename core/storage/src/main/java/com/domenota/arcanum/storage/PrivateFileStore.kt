@@ -6,6 +6,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -21,6 +23,8 @@ data class VerifiedFile(val uri: String, val sizeBytes: Long, val sha256: String
 
 class InsufficientStorageException(val availableBytes: Long, val requiredBytes: Long) :
     IOException("Недостаточно свободного места")
+
+class StagingConflictException : IOException("Незавершённая копия не совпадает с источником")
 
 /**
  * Adapted from ML PrivateFileStore at 7f72377bd6c7be8d2264d8825a19350246047de5.
@@ -79,6 +83,13 @@ class PrivateFileStore(
         expectedSize: Long?,
         onProgress: suspend (Long) -> Unit,
         open: () -> InputStream
+    ): VerifiedFile = importMutex.withLock { importLocked(id, expectedSize, onProgress, open) }
+
+    private suspend fun importLocked(
+        id: String,
+        expectedSize: Long?,
+        onProgress: suspend (Long) -> Unit,
+        open: () -> InputStream
     ): VerifiedFile {
         require(BASENAME.matches(id)) { "Invalid private media ID" }
         require(expectedSize == null || expectedSize >= 0L) { "Invalid expected size" }
@@ -105,28 +116,70 @@ class PrivateFileStore(
             return VerifiedFile(uri, savedHash.size, hex(savedHash.hash))
         }
 
-        requireSpace(expectedSize ?: 0L)
-        val temporary = File.createTempFile(".import-", ".tmp", root)
+        // The canonical target name also canonicalizes aliases such as id/id.bin.
+        // A process death can leave this one resumable file, never a new full copy per retry.
+        val temporary = File(root, ".import-$name.tmp")
+        val existing = Files.exists(temporary.toPath(), NOFOLLOW_LINKS)
+        if (temporary.canonicalFile != temporary.absoluteFile ||
+            (existing && !Files.isRegularFile(temporary.toPath(), NOFOLLOW_LINKS))) {
+            throw IOException("Invalid private staging path")
+        }
+        val prefixLength = if (existing) temporary.length() else 0L
+        if (expectedSize != null && prefixLength > expectedSize) throw StagingConflictException()
+        if (!existing) requireSpace(expectedSize ?: 0L)
+        else if (expectedSize != null && expectedSize > prefixLength) requireSpace(expectedSize - prefixLength)
+        var created = false
         try {
+            if (!existing) {
+                if (!temporary.createNewFile()) throw IOException("Private staging conflict")
+                created = true
+                syncDirectory(root)
+            }
             val digest = MessageDigest.getInstance("SHA-256")
             var length = 0L
             var reported = 0L
-            var checkedAt = 0L
+            var checkedAt = prefixLength
             open().use { input ->
-                FileOutputStream(temporary).use { output ->
-                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                if (prefixLength > 0L) {
+                    temporary.inputStream().use { saved ->
+                        val previous = ByteArray(DEFAULT_BUFFER_SIZE)
+                        var remaining = prefixLength
+                        while (remaining > 0L) {
+                            coroutineContext.ensureActive()
+                            val count = minOf(remaining, buffer.size.toLong()).toInt()
+                            if (!readPrefix(saved, previous, count, coroutineContext) ||
+                                !readPrefix(input, buffer, count, coroutineContext)) throw StagingConflictException()
+                            for (index in 0 until count) {
+                                if (previous[index] != buffer[index]) throw StagingConflictException()
+                            }
+                            digest.update(buffer, 0, count)
+                            remaining -= count
+                            length = Math.addExact(length, count.toLong())
+                        }
+                    }
+                    onProgress(length) // Count only a prefix checked against the current source.
+                    reported = length
+                }
+                coroutineContext.ensureActive()
+                FileOutputStream(temporary, true).use { output ->
                     while (true) {
                         coroutineContext.ensureActive()
                         val count = input.read(buffer)
                         if (count < 0) break
                         if (count == 0) continue
-                        if (length - checkedAt >= PROGRESS_STEP) {
+                        val next = Math.addExact(length, count.toLong())
+                        if (expectedSize != null && next > expectedSize) {
+                            if (existing) throw StagingConflictException()
+                            throw IOException("Source size changed")
+                        }
+                        if (length == prefixLength || length - checkedAt >= PROGRESS_STEP) {
                             requireSpace(count.toLong())
                             checkedAt = length
                         }
                         output.write(buffer, 0, count)
                         digest.update(buffer, 0, count)
-                        length = Math.addExact(length, count.toLong())
+                        length = next
                         if (length - reported >= PROGRESS_STEP) {
                             onProgress(length)
                             reported = length
@@ -153,16 +206,31 @@ class PrivateFileStore(
                     if (current.size != length || !MessageDigest.isEqual(current.hash, expectedHash)) {
                         throw IOException("Private media ID already contains different bytes")
                     }
+                    // Both files are now verified identical; no ambiguous cleanup.
+                    if (!temporary.delete()) throw IOException("Cannot finalize verified staging")
                 } else if (!temporary.renameTo(target)) {
                     throw IOException("Cannot publish private media")
                 }
-                // File contents and the directory entry must reach storage before catalog/source cleanup.
                 syncDirectory(root)
             }
             return VerifiedFile(uri, length, hex(expectedHash))
         } finally {
-            temporary.delete()
+            // Abort owns a newly created file. A prior process's bytes survive a
+            // failed/mismatching resume until a later verified publication or user decision.
+            if (created) temporary.delete()
         }
+    }
+
+    private fun readPrefix(input: InputStream, buffer: ByteArray, count: Int,
+                           coroutineContext: CoroutineContext): Boolean {
+        var offset = 0
+        while (offset < count) {
+            coroutineContext.ensureActive()
+            val read = input.read(buffer, offset, count - offset)
+            if (read < 0) return false
+            if (read > 0) offset += read
+        }
+        return true
     }
 
     private fun requireSpace(incomingBytes: Long) {
@@ -253,5 +321,6 @@ class PrivateFileStore(
         const val RESERVE_BYTES = 32L * 1024 * 1024
         const val PROGRESS_STEP = 1024L * 1024
         val publicationLock = Any()
+        val importMutex = Mutex()
     }
 }

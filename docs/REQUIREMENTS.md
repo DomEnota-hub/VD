@@ -1,12 +1,12 @@
 # Матрица требований 1.0
 
-Состояние ночного продолжения2/2:247 локальных проверок, native gate ещё открыт: реализация частичная. «Согласовано» описывает спецификацию, а не готовность кода. Пустые разделы не считаются реализацией функций. Подробные критерии — docs/reference/Требования к продукту.md.
+Состояние ночного продолжения2/2:265 локальных проверок, native gate ещё открыт: реализация частичная. «Согласовано» описывает спецификацию, а не готовность кода. Пустые разделы не считаются реализацией функций. Подробные критерии — docs/reference/Требования к продукту.md.
 
 | FR | Сценарий | Этап реализации | Автоматически / устройство | Статус |
 |---|---|---|---|---|
 | 01 | галерея/SAF/share, массовый выбор | 3,4 | CI23: source/picker/Inbox tests; реальные entry points, providers и regrant ещё не подключены | Частично: адаптеры/Compose picker и подтверждение, без установленного ingress |
 | 02 | move default, copy, отказ удаления | 3 | Диалог MOVE default/COPY, MOVE заканчивается SOURCE_RETAINED; docs/SOURCE_REMOVAL.md | Частично: безопасное сохранение исходника; delete не активирован, Full/provider QA предстоит |
-| 03 | bytes, поток, восстановление очереди | 3 | Storage36/database35/coordinator32 в локальном226; выбранная партия/LOW_SPACE и parent durability; реальные interruption/provider/>4GiB предстоят | Частично: store, Room v2/миграция, coordinator/recovery; внутренний foreground service проверен host, UI/progress/regrant и process-death staging предстоят |
+| 03 | bytes, поток, восстановление очереди | 3 | Storage54/database35/coordinator32 в локальном226; выбранная партия/LOW_SPACE и parent durability; реальные interruption/provider/>4GiB предстоят | Частично: store, Room v2/миграция, coordinator/recovery; внутренний foreground service проверен host, UI/progress/regrant и реальная process-death/provider приёмка и UI/progress/regrant предстоят |
 | 04 | сетка/лента/PDF, сохранение контекста | 4,7,8 | query/state / pinch, rotation | Не реализовано |
 | 05 | боковое меню A04 | 2,10 | Full29 реальный launcher/drawer/About пройдены; HOME gate failure исправлен локально, ожидает Full | Частично: drawer/маршруты/Settings/About; многие разделы пока пустые |
 | 06 | поиск по всем полям, filters/sort | 4 | AND/OR/NOT, е/ё / 50000 записей | Не реализовано |

@@ -7,6 +7,7 @@ import com.domenota.arcanum.database.ImportMode
 import com.domenota.arcanum.database.MediaEntity
 import com.domenota.arcanum.storage.InsufficientStorageException
 import com.domenota.arcanum.storage.PrivateFileStore
+import com.domenota.arcanum.storage.StagingConflictException
 import com.domenota.arcanum.storage.VerifiedFile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -135,6 +136,7 @@ internal class TransferCoordinator(
             requireAccess()
             val reason = when (failure) {
                 is InsufficientStorageException -> "LOW_SPACE"
+                is StagingConflictException -> "STAGING_SOURCE_CONFLICT"
                 is SecurityException -> "SOURCE_PERMISSION"
                 is FileNotFoundException -> "SOURCE_UNAVAILABLE"
                 is IOException -> "COPY_OR_VERIFY_FAILED"
