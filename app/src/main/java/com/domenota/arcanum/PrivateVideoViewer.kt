@@ -45,6 +45,7 @@ import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.domenota.arcanum.database.MediaEntity
+import com.domenota.arcanum.designsystem.AppSlider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -279,14 +280,13 @@ private fun MLVideoControls(item: MediaEntity, player: ExoPlayer,
                 .background(Color.Black.copy(alpha = .65f)).navigationBarsPadding()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(formatViewerTime(scrub?.let { (it * duration).toLong() } ?: position), color = Color.White)
-                    Slider(value = scrub ?: if (duration > 0) (position.toDouble()/duration).toFloat().coerceIn(0f,1f) else 0f,
+                    AppSlider(value = scrub ?: if (duration > 0) (position.toDouble()/duration).toFloat().coerceIn(0f,1f) else 0f,
                         onValueChange = { scrub = it; touch++ }, enabled = duration > 0,
                         onValueChangeFinished = {
                             if (authorized() && duration > 0) scrub?.let { player.seekTo((it.toDouble()*duration).toLong().coerceIn(0,duration)) }
                             scrub = null; touch++
                         }, modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
-                        colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.White,
-                            inactiveTrackColor = Color(0xFF777777)))
+                        activeColor = Color.White, inactiveColor = Color(0xFF777777))
                     Text(formatViewerTime(duration), color = Color.White)
                 }
                 if (!fullscreen) ViewerFooter(item, onInfo, onFavorite, onTrash, onMetadata,

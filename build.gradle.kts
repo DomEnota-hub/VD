@@ -15,3 +15,23 @@ subprojects {
         }
     }
 }
+
+ // Mandatory design policy runs even for direct local Gradle builds/tests.
+val verifySliderPolicy by tasks.registering(Exec::class) {
+    group = "verification"
+    description = "Fail UI-001 before compilation or tests on any forbidden slider"
+    workingDir(rootDir)
+    val python = if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) "python" else "python3"
+    commandLine(python, "tools/check_slider_policy.py")
+    outputs.upToDateWhen { false }
+}
+
+subprojects {
+    tasks.configureEach {
+        if (name == "preBuild" || name.startsWith("compile") ||
+            name.startsWith("lint") || name == "check" ||
+            this is org.gradle.api.tasks.testing.Test) {
+            dependsOn(rootProject.tasks.named("verifySliderPolicy"))
+        }
+    }
+}

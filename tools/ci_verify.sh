@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Explicit scope: never infer a complete stage from the final commit's diff.
 set -euo pipefail
+python3 tools/check_slider_policy.py
 tier="${1:-preview}"
 scope="${2:-all}"
 mode="${3:-standalone}"
