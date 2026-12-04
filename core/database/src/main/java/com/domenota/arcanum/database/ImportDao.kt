@@ -55,6 +55,10 @@ abstract class ImportDao {
         COALESCE(SUM(CASE WHEN i.state = 'SOURCE_RETAINED' THEN 1 ELSE 0 END), 0) AS retainedCount,
         COALESCE(SUM(CASE WHEN i.state = 'FAILED' THEN 1 ELSE 0 END), 0) AS failedCount,
         COALESCE(SUM(CASE WHEN i.state = 'DUPLICATE_PENDING' THEN 1 ELSE 0 END), 0) AS duplicateCount,
+        COALESCE(SUM(CASE WHEN b.mode = 'MOVE' AND
+            (i.state = 'DUPLICATE_PENDING' OR (i.state = 'SOURCE_RETAINED'
+                AND COALESCE(i.errorCode, '') != 'DUPLICATE_KEEP_BOTH_SOURCE_RETAINED'))
+            THEN 1 ELSE 0 END), 0) AS moveWaitingCount,
         COALESCE(SUM(i.expectedSize), 0) AS knownSourceBytes,
         COALESCE(SUM(CASE WHEN i.id IS NOT NULL AND i.expectedSize IS NULL THEN 1 ELSE 0 END), 0) AS unknownSizeCount,
         COALESCE(SUM(CASE WHEN i.state IN ('CATALOG_COMMITTED', 'COMPLETED', 'SOURCE_RETAINED')

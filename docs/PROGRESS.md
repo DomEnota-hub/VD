@@ -1,3 +1,9 @@
+# MOVE: точное ожидание и статистика
+
+Уточнена SQL projection moveWaitingCount (обычный retained + duplicate pending, не явно принятый KEEP_BOTH). Кнопка resume не предлагает бессмысленное копирование при незавершённом MOVE; completed MOVE подписан как «Перемещено», COPY — «Скопировано». Прежний DAO-тест продолжения после дубликата сохранён для COPY, противоположный новый MOVE-сценарий в TransferCoordinatorTest. Схема3 неизменна. 
+
+---
+
 # Минимум: MOVE backpressure / reconciliation
 
 Добавлен обязательный Room claim guard: MOVE не начинает следующий файл, пока предшествующий CATALOG_COMMITTED, SOURCE_RETAINED (кроме явно выбранного KEEP_BOTH) или DUPLICATE_PENDING. COPY unchanged. Перезапуск drain не обходит guard. SourceRemovalDao.finishMoveAttempt атомарно фиксирует verified provider outcome и COMPLETED, denial/unknown остаются retained. Shared consumer lock подготовлен для будущего foreground owner. 5 test methods × API26/35 (10 новых invocations), не запускались. Необратимые операции по-прежнему отключены. Full55 immutable earlier SHA; no new CI marker. Следующий шаг конкретные Android consent/SAF routes, wiring and actual QA.

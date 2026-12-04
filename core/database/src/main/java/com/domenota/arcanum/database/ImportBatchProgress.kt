@@ -16,5 +16,6 @@ data class ImportBatchProgress(
     val duplicateCount: Int,
     val knownSourceBytes: Long,
     val unknownSizeCount: Int,
-    val publishedBytes: Long
+    val publishedBytes: Long,
+    val moveWaitingCount: Int = 0
 )

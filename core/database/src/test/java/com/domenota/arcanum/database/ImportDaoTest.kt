@@ -101,8 +101,9 @@ class ImportDaoTest {
         assertEquals("i", dao.claimNext()!!.id)
     }
 
-    @Test fun duplicateCheckpointSurvivesRecoveryAndDoesNotBlockOtherQueuedFiles() = runBlocking<Unit> {
-        dao.enqueue(batch(), listOf(row("one", size = 9), row("two", ordinal = 1, size = 9)))
+    @Test fun duplicateCheckpointSurvivesRecoveryAndDoesNotBlockOtherQueuedCopies() = runBlocking<Unit> {
+        // COPY intentionally continues; MOVE now has a separate backpressure regression.
+        dao.enqueue(batch(mode = ImportMode.COPY), listOf(row("one", size = 9), row("two", ordinal = 1, size = 9)))
         dao.claimNext()
         dao.markVerified("one", 9, hash)
         assertEquals(1, dao.markDuplicatePending("one", "DUPLICATE_ACTIVE"))

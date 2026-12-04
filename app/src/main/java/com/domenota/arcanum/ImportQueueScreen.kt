@@ -170,21 +170,21 @@ internal fun ImportQueueScreen(
                 val handled = value.completedCount + value.retainedCount + value.failedCount + value.duplicateCount
                 Text(stringResource(R.string.import_handled, handled, value.totalCount))
                 Text(stringResource(R.string.import_saved_bytes, Formatter.formatFileSize(context, value.publishedBytes)))
-                Text(stringResource(R.string.import_counts, value.completedCount, value.retainedCount,
-                    value.failedCount, value.duplicateCount), style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(if (value.mode == "MOVE") R.string.import_move_counts else R.string.import_counts,
+                    value.completedCount, value.retainedCount, value.failedCount, value.duplicateCount),
+                    style = MaterialTheme.typography.bodySmall)
                 if (value.unknownSizeCount > 0) Text(stringResource(R.string.import_unknown_count, value.unknownSizeCount))
                 if (value.runState == "PAUSED") Text(stringResource(R.string.import_paused))
                 if (active != null) CurrentImportProgress(active.progress)
                 val work = value.queuedCount + value.copyingCount + value.verifiedCount + value.committedCount
-                // The exact claim guard lives in Room; this notice is conservative.
-                if (value.mode == "MOVE" && value.retainedCount > 0 && value.queuedCount > 0)
+                if (value.moveWaitingCount > 0 && value.queuedCount > 0)
                     Text(stringResource(R.string.import_move_waiting_source), style = MaterialTheme.typography.bodySmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (value.runState == "READY" && active != null)
                         OutlinedButton(onClick = { action { onPause(id) } }, enabled = !busy) {
                             Text(stringResource(R.string.import_pause))
                         }
-                    if (active == null && work > 0)
+                    if (active == null && work > 0 && value.moveWaitingCount == 0)
                         Button(onClick = { action { onResume(id) } }, enabled = !busy) {
                             Text(stringResource(R.string.import_resume))
                         }
@@ -194,7 +194,7 @@ internal fun ImportQueueScreen(
                 items(page, key = { it.id }) { item ->
                     Column(Modifier.fillMaxWidth()) {
                         Text(item.originalName, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(stringResource(importStatus(item)), style = MaterialTheme.typography.bodySmall)
+                        Text(stringResource(importStatus(item, value?.mode)), style = MaterialTheme.typography.bodySmall)
                         if (item.state == "FAILED" || (item.state == "CATALOG_COMMITTED" && item.errorCode != null)) {
                             TextButton(onClick = { action { onRetry(id, item.id) } }, enabled = !busy && active == null) {
                                 Text(stringResource(R.string.import_retry))
@@ -238,11 +238,12 @@ internal fun ImportQueueScreen(
     }
 }
 
-private fun importStatus(item: ImportItemEntity): Int = when (item.state) {
+private fun importStatus(item: ImportItemEntity, mode: String?): Int = when (item.state) {
     "QUEUED" -> R.string.import_state_queued
     "COPYING", "VERIFIED" -> R.string.import_state_working
     "CATALOG_COMMITTED" -> R.string.import_state_committed
-    "COMPLETED" -> R.string.import_state_completed
+    "COMPLETED" -> if (mode == "MOVE") R.string.import_state_moved
+        else if (mode == "COPY") R.string.import_state_completed else R.string.import_state_processed
     "SOURCE_RETAINED" -> R.string.import_state_retained
     "DUPLICATE_PENDING" -> R.string.import_state_duplicate
     "FAILED" -> when (item.errorCode) {

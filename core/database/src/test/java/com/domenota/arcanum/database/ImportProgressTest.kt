@@ -39,6 +39,7 @@ class ImportProgressTest {
         assertEquals(1, value.failedCount)
         assertEquals(1, value.queuedCount)
         assertEquals(1, value.duplicateCount)
+        assertEquals(2, value.moveWaitingCount)
         assertEquals(1, value.verifiedCount)
         assertEquals(0, value.copyingCount)
         assertEquals(0, value.committedCount)

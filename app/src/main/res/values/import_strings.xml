@@ -86,4 +86,7 @@
     <string name="import_regrant_failed">Не подтверждён доступ к тому же документу. Очередь не изменена. Выберите исходный документ снова или добавьте материал отдельно.</string>
     <string name="import_regrant_check">Проверить доступ</string>
     <string name="import_move_waiting_source">Следующий файл ожидает завершения переноса предыдущего. Пока оригинал сохранён, автоматически создавать новые копии нельзя.</string>
+    <string name="import_move_counts">Перемещено: %1$d · Оригинал сохранён: %2$d · Ошибки: %3$d · Дубликаты: %4$d</string>
+    <string name="import_state_moved">Перемещено</string>
+    <string name="import_state_processed">Обработано</string>
 </resources>
