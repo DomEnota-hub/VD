@@ -1,3 +1,9 @@
+# Первый прогон CI v3 Preview — 04.12.2026
+
+По запросу владельца запускается измерение нового режима Preview на неизменном коде preview.3 после 8fc0e16. Конфигурация d8353ad, все прежние тесты сохранены, тяжёлый host Compose набор отложен в этом профиле. Full80 (47358528149) ещё выполнялся на момент запроса; concurrency сохраняет его, Preview может ожидать освобождения runner group. Не считать Preview заменой незавершённой обязательной проверки изменённого PIN ядра. Сравнить фактические Gradle/runner durations, XML coverage, APK/Lint/privacy; не считать skipped/deferred тесты успешными. Никаких изменений product sources, ключа или файловых операций. Подпись preview.3 только после оценки обоих результатов.
+
+---
+
 # CI79 и переход на CI v3
 
 CI79 (47354643568/job145115810228, b3e8c09, artifact15851508963) app185/189, four AppNotIdle after PIN in MainActivityImportGateTest on API26/35; XML confirms 60s timeout each and previous wake failure absent. Compile passed, Lint/APK/privacy not reached. While investigating, branch advanced to 8fc0e16 with a separate PIN publication fix and one regression, Full80 47358528149 in progress. Preserve that exact security fix, let Full80 finish; no overlapping runner. Full and Integration retain all tests, new Preview compiles APK/Lint and checks privacy before non-Compose suite, 36 host UI invocations deferred explicitly, separate UI/import/wake runs. CI v3 docs/CI_WORKFLOW.md. Configuration is not yet validated by an Android runner; compare next actual Preview time/XML. New CI-only commit does not alter app or security sources. No APK signed yet. No source deletion enabled.
