@@ -82,7 +82,8 @@ internal fun OrganizationScreen(catalog: CatalogDatabase, tags: Boolean, authori
 
 @Composable
 internal fun MetadataEditor(item: MediaEntity, catalog: CatalogDatabase, authorized: () -> Boolean,
-                            onClose: () -> Unit, onSaved: (MediaEntity) -> Unit) {
+                            onClose: () -> Unit, onSaved: (MediaEntity) -> Unit,
+                            field: ViewerMetadataField = ViewerMetadataField.ALL) {
     var title by remember(item.id) { mutableStateOf(item.title) }
     var description by remember(item.id) { mutableStateOf(item.description) }
     var category by remember(item.id) { mutableStateOf("") }
@@ -105,18 +106,23 @@ internal fun MetadataEditor(item: MediaEntity, catalog: CatalogDatabase, authori
         catch (_: Exception) { failure = "Не удалось прочитать сведения" }
     }
     val names = tags.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
-    AlertDialog(onDismissRequest = { if (!saving) onClose() }, title = { Text("Изменить сведения") },
+    AlertDialog(onDismissRequest = { if (!saving) onClose() }, title = { Text(when (field) {
+        ViewerMetadataField.ALL -> "Изменить сведения"
+        ViewerMetadataField.CATEGORY -> "Категория"
+        ViewerMetadataField.NOTES -> "Заметки"
+        ViewerMetadataField.TAGS -> "Теги"
+    }) },
         text = {
             Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!ready && failure == null) CircularProgressIndicator()
-                OutlinedTextField(title, { title = it.take(250) }, label = { Text("Название") },
+                if (field == ViewerMetadataField.ALL) OutlinedTextField(title, { title = it.take(250) }, label = { Text("Название") },
                     singleLine = true, enabled = ready && !saving, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(description, { description = it.take(8000) }, label = { Text("Описание") },
+                if (field == ViewerMetadataField.ALL || field == ViewerMetadataField.NOTES) OutlinedTextField(description, { description = it.take(8000) }, label = { Text("Описание") },
                     minLines = 2, maxLines = 5, enabled = ready && !saving, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(category, { category = it.take(120) }, label = { Text("Категория") },
+                if (field == ViewerMetadataField.ALL || field == ViewerMetadataField.CATEGORY) OutlinedTextField(category, { category = it.take(120) }, label = { Text("Категория") },
                     singleLine = true, enabled = ready && !saving, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(tags, { tags = it.take(12100) }, label = { Text("Теги, каждый с новой строки") },
+                if (field == ViewerMetadataField.ALL || field == ViewerMetadataField.TAGS) OutlinedTextField(tags, { tags = it.take(12100) }, label = { Text("Теги, каждый с новой строки") },
                     minLines = 2, maxLines = 5, enabled = ready && !saving, modifier = Modifier.fillMaxWidth())
                 Text("Название файла и его содержимое не меняются. Новые категории и теги создаются при сохранении.",
                     style = MaterialTheme.typography.bodySmall)

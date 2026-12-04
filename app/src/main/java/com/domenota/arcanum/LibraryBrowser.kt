@@ -59,6 +59,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     var viewing by remember(section) { mutableStateOf<MediaEntity?>(null) }
     var selected by remember(section) { mutableStateOf<MediaEntity?>(null) }
     var editing by remember(section) { mutableStateOf<MediaEntity?>(null) }
+    var editingField by remember(section) { mutableStateOf(ViewerMetadataField.ALL) }
     var trashTarget by remember(section) { mutableStateOf<MediaEntity?>(null) }
     var undo by remember(section) { mutableStateOf<List<TrashStamp>>(emptyList()) }
     var error by remember { mutableStateOf(false) }
@@ -229,7 +230,9 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
             }
         })
         val onTrash: (() -> Unit)? = if (!active) null else ({ trashTarget = item })
-        val onMetadata: (() -> Unit)? = if (!active) null else ({ editing = item })
+        val onMetadata: ((ViewerMetadataField) -> Unit)? = if (!active) null else ({ field ->
+            editingField = field; editing = item
+        })
         val index = media.itemSnapshotList.items.indexOfFirst { it.id == item.id }
         fun navigate(delta: Int) {
             if (!isAuthorized() || index < 0) return
@@ -269,7 +272,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
         MetadataEditor(target, catalog, isAuthorized, onClose = { editing = null }, onSaved = { updated ->
             if (viewing?.id == updated.id) viewing = updated
             editing = null
-        })
+        }, field = editingField)
     }
     val item = selected
     if (item != null) AlertDialog(onDismissRequest = { selected = null },
@@ -281,7 +284,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 if (item.description.isNotBlank()) Text(item.description)
                 if (item.kind !in setOf("IMAGE", "VIDEO", "PDF")) Text(stringResource(R.string.library_viewer_pending), style = MaterialTheme.typography.bodySmall)
                 if (section != LibraryScope.TRASH) {
-                    TextButton(enabled = !busy, onClick = { selected = null; editing = item }) {
+                    TextButton(enabled = !busy, onClick = { selected = null; editingField = ViewerMetadataField.ALL; editing = item }) {
                         Text("Изменить сведения")
                     }
                     TextButton(enabled = !busy, onClick = {

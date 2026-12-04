@@ -45,7 +45,7 @@ import kotlin.math.max
 @Composable
 internal fun PhotoViewer(item: MediaEntity, photos: PrivatePhotos, onClose: () -> Unit,
                          onInfo: () -> Unit, onFavorite: (() -> Unit)?,
-                         onTrash: (() -> Unit)? = null, onMetadata: (() -> Unit)? = null,
+                         onTrash: (() -> Unit)? = null, onMetadata: ((ViewerMetadataField) -> Unit)? = null,
                          onNavigate: (Int) -> Unit = {}) {
     var controls by remember(item.id) { mutableStateOf(true) }
     var revision by remember(item.id) { mutableIntStateOf(0) }
@@ -72,15 +72,19 @@ internal fun PhotoViewer(item: MediaEntity, photos: PrivatePhotos, onClose: () -
                     onTap = { controls = !controls }, rotation = rotation, onNavigate = onNavigate)
             }
             if (controls) {
-                ViewerHeader(item, onClose, Modifier.align(Alignment.TopCenter)
-                    .background(Color.Black.copy(alpha = .58f)).statusBarsPadding()) {
-                    IconButton(onClick = { rotation = (rotation + 90) % 360 }) {
-                        Icon(Icons.Rounded.RotateRight, "Повернуть изображение", tint = Color.White)
+                // Both bars occupy one bounded safe-area column. No independent
+                // bottom alignment outside the dialog's usable viewport.
+                Column(Modifier.matchParentSize().safeDrawingPadding()) {
+                    ViewerHeader(item, onClose, Modifier.background(Color.Black.copy(alpha = .58f))) {
+                        IconButton(onClick = { rotation = (rotation + 90) % 360 }) {
+                            Icon(Icons.Rounded.RotateRight, "Повернуть изображение", tint = Color.White,
+                                modifier = Modifier.size(26.dp))
+                        }
                     }
+                    Spacer(Modifier.weight(1f))
+                    ViewerFooter(item, onInfo, onFavorite, onTrash, onMetadata,
+                        Modifier.background(Color.Black.copy(alpha = .58f)))
                 }
-                ViewerFooter(item, onInfo, onFavorite, onTrash, onMetadata,
-                    Modifier.align(Alignment.BottomCenter).background(Color.Black.copy(alpha = .58f))
-                        .navigationBarsPadding())
             }
         }
     }

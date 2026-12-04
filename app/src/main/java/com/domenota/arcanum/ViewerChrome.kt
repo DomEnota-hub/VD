@@ -2,6 +2,9 @@ package com.domenota.arcanum
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -26,6 +29,7 @@ import java.util.Locale
 // White controls, black image surface, red favorite/trash. No editor or external intents.
 internal val viewerFavoriteColor = Color(0xFFFF435E)
 internal val viewerTrashColor = Color(0xFFE55775)
+internal enum class ViewerMetadataField { ALL, CATEGORY, NOTES, TAGS }
 
 @Composable
 internal fun ViewerHeader(item: MediaEntity, onClose: () -> Unit,
@@ -39,7 +43,7 @@ internal fun ViewerHeader(item: MediaEntity, onClose: () -> Unit,
         IconButton(onClose) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Назад к медиатеке", tint = Color.White) }
         Column(Modifier.weight(1f).padding(start = 5.dp)) {
             Text(date.format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.forLanguageTag("ru-RU"))),
-                color = Color.White, fontWeight = FontWeight.Medium, fontSize = 17.sp,
+                color = Color.White, fontWeight = FontWeight.Medium, fontSize = 16.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(date.format(DateTimeFormatter.ofPattern("HH:mm")), color = Color(0xFFAAAAAA), fontSize = 12.sp)
         }
@@ -47,37 +51,65 @@ internal fun ViewerHeader(item: MediaEntity, onClose: () -> Unit,
     }
 }
 
+/** ML action order, with editor omitted. External publication stays disabled
+ * until the dedicated private export flow is implemented; no URI grants here.
+ */
 @Composable
 internal fun ViewerFooter(item: MediaEntity, onInfo: () -> Unit, onFavorite: (() -> Unit)?,
-                          onTrash: (() -> Unit)?, onMetadata: (() -> Unit)?,
+                          onTrash: (() -> Unit)?, onMetadata: ((ViewerMetadataField) -> Unit)?,
                           modifier: Modifier = Modifier,
                           onMenuVisibility: (Boolean) -> Unit = {},
                           additional: @Composable ColumnScope.(close: () -> Unit) -> Unit = { _ -> }) {
     var menu by remember(item.id) { mutableStateOf(false) }
     fun dismiss() { menu = false; onMenuVisibility(false) }
-    Row(modifier.fillMaxWidth().padding(horizontal = 7.dp, vertical = 18.dp),
-        horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onInfo) { Icon(Icons.Rounded.Info, "Сведения", tint = Color.White) }
-        if (onFavorite != null) IconButton(onFavorite) {
+    Row(modifier.fillMaxWidth().height(68.dp).padding(horizontal = 10.dp)
+        .testTag("viewer_action_bar"),
+        horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = {}, enabled = false) {
+            Icon(Icons.Rounded.IosShare, "Поделиться — безопасный экспорт пока недоступен",
+                modifier = Modifier.size(26.dp), tint = Color.White.copy(alpha = .38f))
+        }
+        IconButton(onClick = { onFavorite?.invoke() }, enabled = onFavorite != null) {
             Icon(if (item.favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                 if (item.favorite) "Убрать из избранного" else "В избранное",
-                tint = if (item.favorite) viewerFavoriteColor else Color.White)
+                modifier = Modifier.size(28.dp),
+                tint = if (onFavorite == null) Color.Gray else if (item.favorite) viewerFavoriteColor else Color.White)
         }
-        if (onTrash != null) IconButton(onTrash) {
-            Icon(Icons.Rounded.DeleteOutline, "В корзину", tint = viewerTrashColor)
+        IconButton(onClick = { onTrash?.invoke() }, enabled = onTrash != null) {
+            Icon(Icons.Rounded.DeleteOutline, "В корзину", modifier = Modifier.size(26.dp),
+                tint = if (onTrash == null) Color.Gray else viewerTrashColor)
         }
         Box {
-            IconButton({ menu = true; onMenuVisibility(true) }) { Icon(Icons.Rounded.MoreHoriz, "Ещё", tint = Color.White) }
+            IconButton({ menu = true; onMenuVisibility(true) }) {
+                Icon(Icons.Rounded.MoreHoriz, "Ещё", modifier = Modifier.size(28.dp), tint = Color.White)
+            }
             MaterialTheme(colorScheme = darkColorScheme(surface = Color(0xFF2C2C2C),
                 surfaceContainer = Color(0xFF2C2C2C), onSurface = Color.White,
-                onSurfaceVariant = Color(0xFFEEEEEE), primary = Color.White)) {
+                onSurfaceVariant = Color(0xFFEEEEEE), primary = Color.White),
+                shapes = MaterialTheme.shapes.copy(extraSmall = RoundedCornerShape(16.dp))) {
                 DropdownMenu(expanded = menu, onDismissRequest = ::dismiss,
-                    modifier = Modifier.widthIn(min = 240.dp, max = 310.dp)) {
-                    ViewerMenuItem("Сведения", Icons.Rounded.Info) { dismiss(); onInfo() }
-                    if (onMetadata != null) ViewerMenuItem("Изменить сведения", Icons.Rounded.Label) {
-                        dismiss(); onMetadata()
+                    modifier = Modifier.widthIn(min = 260.dp, max = 300.dp).heightIn(max = 490.dp)) {
+                    if (onMetadata != null) ViewerMenuItem("В категорию", Icons.Rounded.FolderOpen) {
+                        dismiss(); onMetadata(ViewerMetadataField.CATEGORY)
                     }
+                    ViewerMenuItem("Установить как обои", Icons.Rounded.Wallpaper, enabled = false) {}
+                    ViewerMenuItem("Сведения", Icons.Rounded.Info) { dismiss(); onInfo() }
+                    if (onMetadata != null) {
+                        ViewerMenuItem("Заметки", Icons.Rounded.Notes) { dismiss(); onMetadata(ViewerMetadataField.NOTES) }
+                        ViewerMenuItem("Теги", Icons.Rounded.Label) { dismiss(); onMetadata(ViewerMetadataField.TAGS) }
+                        ViewerMenuItem("Изменить название и сведения", Icons.Rounded.DriveFileRenameOutline) {
+                            dismiss(); onMetadata(ViewerMetadataField.ALL)
+                        }
+                    }
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), color = Color(0xFF555555))
+                    ViewerMenuItem("Транслировать", Icons.Rounded.Cast, enabled = false) {}
                     additional(::dismiss)
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), color = Color(0xFF555555))
+                    ViewerMenuItem("Копировать", Icons.Rounded.ContentCopy, enabled = false) {}
+                    ViewerMenuItem("Открыть другим приложением", Icons.Rounded.OpenInNew, enabled = false) {}
+                    Text("Внешние действия недоступны до подключения безопасного экспорта.",
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        fontSize = 11.sp, color = Color(0xFFAAAAAA))
                 }
             }
         }
@@ -85,7 +117,10 @@ internal fun ViewerFooter(item: MediaEntity, onInfo: () -> Unit, onFavorite: (()
 }
 
 @Composable
-internal fun ViewerMenuItem(label: String, icon: ImageVector, onClick: () -> Unit) {
-    DropdownMenuItem(text = { Text(label, color = Color.White) }, onClick = onClick,
-        leadingIcon = { Icon(icon, null, tint = Color.White) })
+internal fun ViewerMenuItem(label: String, icon: ImageVector, enabled: Boolean = true, onClick: () -> Unit) {
+    val tint = if (enabled) Color.White else Color(0xFF777777)
+    DropdownMenuItem(text = { Text(label, color = tint, fontSize = 14.sp,
+        fontWeight = FontWeight.Medium) }, onClick = onClick, enabled = enabled,
+        modifier = Modifier.heightIn(min = 52.dp),
+        leadingIcon = { Icon(icon, null, modifier = Modifier.size(22.dp), tint = tint) })
 }

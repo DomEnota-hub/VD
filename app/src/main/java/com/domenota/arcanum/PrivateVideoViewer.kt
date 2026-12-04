@@ -63,7 +63,7 @@ internal fun PrivateVideoViewer(item: MediaEntity, isAuthorized: () -> Boolean,
                                 onClose: () -> Unit, onInfo: () -> Unit,
                                 onPosition: (Long, Long) -> Unit,
                                 onFavorite: (() -> Unit)? = null, onTrash: (() -> Unit)? = null,
-                                onMetadata: (() -> Unit)? = null, onPrevious: (() -> Unit)? = null,
+                                onMetadata: ((ViewerMetadataField) -> Unit)? = null, onPrevious: (() -> Unit)? = null,
                                 onNext: (() -> Unit)? = null) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
@@ -171,7 +171,7 @@ internal fun PrivateVideoViewer(item: MediaEntity, isAuthorized: () -> Boolean,
 private fun MLVideoControls(item: MediaEntity, player: ExoPlayer,
                             onClose: () -> Unit, onInfo: () -> Unit,
                             onFavorite: (() -> Unit)?, onTrash: (() -> Unit)?,
-                            onMetadata: (() -> Unit)?, onPrevious: (() -> Unit)?,
+                            onMetadata: ((ViewerMetadataField) -> Unit)?, onPrevious: (() -> Unit)?,
                             onNext: (() -> Unit)?, authorized: () -> Boolean) {
     var chrome by remember(item.id) { mutableStateOf(true) }
     var locked by remember(item.id) { mutableStateOf(false) }
@@ -247,21 +247,24 @@ private fun MLVideoControls(item: MediaEntity, player: ExoPlayer,
                 })
         })
         if (visible) {
-            ViewerHeader(item, onClose, Modifier.align(Alignment.TopCenter)
-                .background(Color.Black.copy(alpha = .58f)).statusBarsPadding()) {
-                IconButton(onClick = { fullscreen = !fullscreen; touch++ }) {
-                    Icon(if (fullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-                        if (fullscreen) "Обычный режим" else "На весь экран", tint = Color.White)
+            Column(Modifier.matchParentSize().safeDrawingPadding()) {
+                ViewerHeader(item, onClose, Modifier.background(Color.Black.copy(alpha = .58f))) {
+                    IconButton(onClick = { fullscreen = !fullscreen; touch++ }) {
+                        Icon(if (fullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                            if (fullscreen) "Обычный режим" else "На весь экран", tint = Color.White,
+                            modifier = Modifier.size(26.dp))
+                    }
+                    IconButton(onClick = { settings = "Пропорции видео"; touch++ }) {
+                        Icon(Icons.Rounded.AspectRatio, "Пропорции видео", tint = Color.White,
+                            modifier = Modifier.size(26.dp))
+                    }
                 }
-                IconButton(onClick = { settings = "Пропорции видео"; touch++ }) {
-                    Icon(Icons.Rounded.AspectRatio, "Пропорции видео", tint = Color.White)
-                }
-            }
+                Box(Modifier.weight(1f).fillMaxWidth()) {
             Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 IconButton(onClick = { onPrevious?.invoke() }, enabled = onPrevious != null) {
                     Icon(Icons.Rounded.SkipPrevious, "Предыдущий материал",
-                        tint = if (onPrevious != null) Color.White else Color.Gray)
+                        modifier = Modifier.size(26.dp), tint = if (onPrevious != null) Color.White else Color.Gray)
                 }
                 IconButton(onClick = ::togglePlayback, modifier = Modifier.size(64.dp)) {
                     Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
@@ -269,17 +272,18 @@ private fun MLVideoControls(item: MediaEntity, player: ExoPlayer,
                 }
                 IconButton(onClick = { onNext?.invoke() }, enabled = onNext != null) {
                     Icon(Icons.Rounded.SkipNext, "Следующий материал",
-                        tint = if (onNext != null) Color.White else Color.Gray)
+                        modifier = Modifier.size(26.dp), tint = if (onNext != null) Color.White else Color.Gray)
                 }
             }
             IconButton(onClick = { locked = true; chrome = false },
                 modifier = Modifier.align(Alignment.CenterEnd).padding(end = 12.dp)) {
                 Icon(Icons.Rounded.LockOpen, "Заблокировать управление", tint = Color.White)
             }
-            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                .background(Color.Black.copy(alpha = .65f)).navigationBarsPadding()) {
+                }
+            Column(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = .65f))) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(formatViewerTime(scrub?.let { (it * duration).toLong() } ?: position), color = Color.White)
+                    Text(formatViewerTime(scrub?.let { (it * duration).toLong() } ?: position),
+                        color = Color.White, style = MaterialTheme.typography.labelMedium)
                     AppSlider(value = scrub ?: if (duration > 0) (position.toDouble()/duration).toFloat().coerceIn(0f,1f) else 0f,
                         onValueChange = { scrub = it; touch++ }, enabled = duration > 0,
                         onValueChangeFinished = {
@@ -287,15 +291,10 @@ private fun MLVideoControls(item: MediaEntity, player: ExoPlayer,
                             scrub = null; touch++
                         }, modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
                         activeColor = Color.White, inactiveColor = Color(0xFF777777))
-                    Text(formatViewerTime(duration), color = Color.White)
+                    Text(formatViewerTime(duration), color = Color.White, style = MaterialTheme.typography.labelMedium)
                 }
                 if (!fullscreen) ViewerFooter(item, onInfo, onFavorite, onTrash, onMetadata,
                     onMenuVisibility = { menuOpen = it; touch++ }) { close ->
-                    HorizontalDivider(color = Color(0xFF555555))
-                    ViewerMenuItem("Скорость воспроизведения", Icons.Rounded.Speed) { close(); settings = "Скорость воспроизведения" }
-                    ViewerMenuItem("Пропорции видео", Icons.Rounded.AspectRatio) { close(); settings = "Пропорции видео" }
-                    ViewerMenuItem("Звуковые дорожки", Icons.Rounded.MusicNote) { close(); settings = "Звуковые дорожки" }
-                    ViewerMenuItem("Перейти ко времени", Icons.Rounded.AccessTime) { close(); settings = "Перейти ко времени" }
                     ViewerMenuItem(if (repeat) "Отключить повтор" else "Зациклить видео", Icons.Rounded.Repeat) {
                         close()
                         if (authorized()) {
@@ -303,7 +302,13 @@ private fun MLVideoControls(item: MediaEntity, player: ExoPlayer,
                             player.repeatMode = if (repeat) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
                         }
                     }
+                    ViewerMenuItem("Скорость воспроизведения", Icons.Rounded.Speed) { close(); settings = "Скорость воспроизведения" }
+                    ViewerMenuItem("Пропорции видео", Icons.Rounded.AspectRatio) { close(); settings = "Пропорции видео" }
+                    ViewerMenuItem("Звуковые дорожки", Icons.Rounded.MusicNote) { close(); settings = "Звуковые дорожки" }
+                    ViewerMenuItem("Перейти ко времени", Icons.Rounded.AccessTime) { close(); settings = "Перейти ко времени" }
+
                 }
+            }
             }
         } else if (locked && chrome) IconButton(onClick = { locked = false; touch++ },
             modifier = Modifier.align(Alignment.CenterEnd).padding(end = 12.dp)) {
