@@ -38,6 +38,24 @@ class LibraryQueryTest {
         assertTrue(dao.find("trash")!!.favorite)
     }
 
+    @Test fun seriesSeasonOrderIncludesEpisodeAndMatchesKeysetNavigation() = runBlocking<Unit> {
+        val relations=db.relationsDao()
+        relations.saveCollection(CollectionEntity("series","Series",kind="SERIES")){true}
+        listOf("z","a","b","u").forEach {dao.insert(item(it))}
+        relations.applyEpisodeNumbering("series",listOf("z","a"),1,1,"",2,false){true}
+        relations.applyEpisodeNumbering("series",listOf("b"),2,1,"",2,false){true}
+        relations.addCollection(MediaCollectionEntity("u","series"))
+        val query=LibraryQuery(collectionId="series",sort=LibrarySort.SEASON)
+        assertEquals(listOf("z","a","b","u"),dao.libraryRows(query.page(20,0)).map {it.id})
+        assertEquals("a",dao.libraryRows(query.neighbor(LibraryCursor("z",seriesOrderKey(1,1)),1)).single().id)
+        assertEquals("a",dao.libraryRows(query.neighbor(LibraryCursor("b",seriesOrderKey(2,1)),-1)).single().id)
+        assertEquals(2,dao.libraryCount(query.preceding(LibraryCursor("b",seriesOrderKey(2,1)))))
+        assertTrue(runCatching {relations.applyEpisodeNumbering("series",listOf("b"),1,1,"",2,false){true}}.isFailure)
+        relations.applyEpisodeNumbering("series",listOf("b"),2,1,"Эпизод ",3,true){true}
+        assertEquals("Эпизод 001",dao.find("b")?.title)
+        assertEquals("b.mp4",dao.find("b")?.originalName)
+    }
+
     @Test fun literalWildcardsAndQuotesAreBoundRatherThanInterpreted() = runBlocking<Unit> {
         dao.insert(item("percent").copy(title = "a%_!b"))
         dao.insert(item("ordinary").copy(title = "axxxb"))

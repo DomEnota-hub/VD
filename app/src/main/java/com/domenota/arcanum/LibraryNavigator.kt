@@ -16,7 +16,7 @@ internal class LibraryNavigator(private val catalog: CatalogDatabase,private val
             LibrarySort.CREATED->current.createdAt;LibrarySort.DURATION->current.durationMs
             LibrarySort.LAST_VIEWED->state?.lastViewedAt?.takeIf {it>0}
             LibrarySort.MODIFIED->state?.modifiedAt?.takeIf {it>0}
-            LibrarySort.SEASON->membership?.season;LibrarySort.EPISODE->membership?.episode
+            LibrarySort.SEASON->seriesOrderKey(membership?.season,membership?.episode);LibrarySort.EPISODE->membership?.episode
         }
         requireCatalogAccess(authorized);return LibraryCursor(item.id,value)
     }

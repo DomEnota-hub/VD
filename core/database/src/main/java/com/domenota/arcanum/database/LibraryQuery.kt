@@ -8,6 +8,10 @@ enum class LibraryKind { ALL, IMAGE, VIDEO, PDF }
 enum class LibrarySort { NEWEST, OLDEST, TITLE, SIZE, CREATED, DURATION, LAST_VIEWED, MODIFIED, SEASON, EPISODE }
 enum class MatchMode { ALL, ANY }
 data class LibraryCursor(val id: String,val value: Any?)
+/** Stable, overflow-safe season+episode ordering. Unnumbered episodes sort after
+ * numbered episodes in the same season; unknown seasons remain NULL. */
+fun seriesOrderKey(season: Int?,episode: Int?): Long? =
+    season?.toLong()?.let { it*2147483649L+(episode?.toLong() ?: 2147483648L) }
 data class CatalogStatement(val sql: String,val args: List<Any>) {
     fun query(): SupportSQLiteQuery=SimpleSQLiteQuery(sql,args.toTypedArray())
 }
@@ -138,7 +142,7 @@ data class LibraryQuery(
             LibrarySort.TITLE -> "m.title COLLATE NOCASE";LibrarySort.SIZE -> "m.sizeBytes"
             LibrarySort.CREATED -> "m.createdAt";LibrarySort.DURATION -> "m.durationMs"
             LibrarySort.LAST_VIEWED -> "NULLIF(vs.lastViewedAt,0)";LibrarySort.MODIFIED -> "NULLIF(vs.modifiedAt,0)"
-            LibrarySort.SEASON -> "(SELECT season FROM media_collections s WHERE s.mediaId=m.id AND s.collectionId=?)"
+            LibrarySort.SEASON -> "(SELECT season*2147483649+COALESCE(episode,2147483648) FROM media_collections s WHERE s.mediaId=m.id AND s.collectionId=?)"
             LibrarySort.EPISODE -> "(SELECT episode FROM media_collections s WHERE s.mediaId=m.id AND s.collectionId=?)"
         }
         val serial=sort in setOf(LibrarySort.SEASON,LibrarySort.EPISODE)

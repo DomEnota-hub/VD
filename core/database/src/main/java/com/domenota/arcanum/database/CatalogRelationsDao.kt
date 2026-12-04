@@ -13,6 +13,7 @@ fun requireCatalogAccess(authorized: () -> Boolean) { if (!authorized()) throw C
 
 data class DirectoryRow(val id: String, val name: String, val count: Int, val kind: String = "", val description: String = "")
 data class MaterialRelations(val collections: List<CollectionEntity>, val people: List<PersonEntity>)
+data class SeriesEpisodeInfo(val season: Int?,val episode: Int?,val watched: Boolean,val viewedMillis: Long)
 
 @Dao
 abstract class CatalogRelationsDao {
@@ -189,6 +190,40 @@ abstract class CatalogRelationsDao {
         check(notes.length<=16000) { "MERGE_DESCRIPTION_TOO_LONG" }
         updatePerson(to.copy(description=notes,portraitStorageName=to.portraitStorageName ?: from.portraitStorageName))
         deletePersonRow(source); requireCatalogAccess(authorized)
+    }
+    @Query("""SELECT l.season,l.episode,COALESCE(v.watched,0) AS watched,COALESCE(v.viewedMillis,0) AS viewedMillis
+        FROM media_collections l LEFT JOIN view_states v ON v.mediaId=l.mediaId
+        WHERE l.collectionId=:collection AND l.mediaId=:media""")
+    abstract fun observeEpisode(collection: String,media: String): Flow<SeriesEpisodeInfo?>
+    @Query("""SELECT m.* FROM selection_entries s JOIN media m ON m.id=s.mediaId
+        WHERE s.sessionId=:session AND m.trashedAt IS NULL AND m.kind='VIDEO'
+        ORDER BY m.originalName COLLATE NOCASE,m.id LIMIT 501""")
+    abstract suspend fun selectedEpisodes(session: String): List<MediaEntity>
+    @Query("""SELECT l.mediaId FROM media_collections l JOIN media m ON m.id=l.mediaId
+        WHERE l.collectionId=:collection AND l.season=:season AND l.episode BETWEEN :start AND :end
+        AND m.trashedAt IS NULL""")
+    protected abstract suspend fun occupiedEpisodes(collection: String,season: Int,start: Int,end: Int): List<String>
+    @Query("UPDATE media SET title=:title WHERE id=:id AND trashedAt IS NULL AND kind='VIDEO'")
+    protected abstract suspend fun renameEpisode(id: String,title: String): Int
+    @Query("SELECT COUNT(*) FROM media WHERE id=:id AND trashedAt IS NULL AND kind='VIDEO'")
+    protected abstract suspend fun activeVideo(id: String): Int
+    @Transaction
+    open suspend fun applyEpisodeNumbering(collection: String,ids: List<String>,season: Int,start: Int,
+        prefix: String,digits: Int,rename: Boolean,authorized: ()->Boolean) {
+        requireCatalogAccess(authorized)
+        require(ids.size in 1..500 && ids.distinct().size==ids.size && season>=0 && start>=0 &&
+            start.toLong()+ids.size-1<=Int.MAX_VALUE && digits in 1..6)
+        require(prefix.length<=110 && (!rename || prefix.isNotBlank()))
+        require(collection(collection)?.kind=="SERIES")
+        check(occupiedEpisodes(collection,season,start,start+ids.size-1).all {it in ids}) {"EPISODE_NUMBER_OCCUPIED"}
+        ids.forEachIndexed {index,id->
+            requireCatalogAccess(authorized);check(activeVideo(id)==1)
+            addCollection(MediaCollectionEntity(id,collection))
+            val episode=start+index
+            check(episodeRow(collection,id,season,episode,index.toLong())==1)
+            if(rename)check(renameEpisode(id,prefix+episode.toString().padStart(digits,'0'))==1)
+        }
+        requireCatalogAccess(authorized)
     }
     @Query("UPDATE media_collections SET season=:season,episode=:episode,ordinal=:ordinal WHERE collectionId=:collection AND mediaId=:media")
     protected abstract suspend fun episodeRow(collection: String,media: String,season: Int,episode: Int,ordinal: Long): Int

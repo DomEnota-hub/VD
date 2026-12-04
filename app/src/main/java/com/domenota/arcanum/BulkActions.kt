@@ -12,10 +12,11 @@ import kotlinx.coroutines.*
 
 @Composable
 internal fun BulkActions(catalog: CatalogDatabase,session: String,query: LibraryQuery,authorized: ()->Boolean,
-    onClose: ()->Unit,onExportSelection: ((String,Boolean)->Unit)?) {
+    onClose: ()->Unit,onExportSelection: ((String,Boolean)->Unit)?,seriesId: String?=null) {
     val totals by catalog.selectionDao().totals(session).collectAsState(SelectionTotals(0,0))
     val context=LocalContext.current
     var removalResult by remember {mutableStateOf<String?>(null)}
+    var numbering by remember {mutableStateOf(false)}
     val scope=rememberCoroutineScope();val bulk=remember(catalog,session) {BulkCatalog(catalog,authorized)}
     var busy by remember {mutableStateOf(false)};var error by remember {mutableStateOf(false)}
     var confirmation by remember {mutableStateOf<String?>(null)};var links by remember {mutableStateOf<String?>(null)}
@@ -44,6 +45,7 @@ internal fun BulkActions(catalog: CatalogDatabase,session: String,query: Library
                         if(TransferAcceptance.PERMANENT_TRASH_PURGE)
                             DropdownMenuItem(text={Text("Удалить навсегда",color=MaterialTheme.colorScheme.error)},onClick={choose("PURGE")})
                     } else {
+                        if(seriesId!=null)DropdownMenuItem(text={Text("Нумерация серий")},onClick={menu=false;numbering=true})
                         DropdownMenuItem(text={Text("В избранное")},onClick={choose("FAVORITE")})
                         DropdownMenuItem(text={Text("Убрать из избранного")},onClick={choose("UNFAVORITE")})
                         listOf("TAG" to "Теги","PERSON" to "Люди","COLLECTION" to "Подборки").forEach {(kind,label)->
@@ -65,6 +67,7 @@ internal fun BulkActions(catalog: CatalogDatabase,session: String,query: Library
         if(error)Text("Операция завершена не полностью. Проверьте оставшиеся материалы.",color=MaterialTheme.colorScheme.error)
         removalResult?.let {Text(it,style=MaterialTheme.typography.bodySmall)}
     }
+    if(numbering && seriesId!=null)SeriesNumberingDialog(catalog,seriesId,session,authorized,onClose={numbering=false})
     if(categoryPicker)AlertDialog(onDismissRequest={if(!busy)categoryPicker=false},title={Text("Назначить категорию")},
         text={Column {FilterDirectoryChoice(catalog,"CATEGORY",categoryId,authorized) {categoryId=it}
             Text("Категория изменится у выбранных материалов. Файлы останутся без изменений.")}},

@@ -58,14 +58,15 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                             categoryId: String? = null, tagId: String? = null,
                             onExport: ((List<String>) -> Unit)? = null, onShare: ((List<String>) -> Unit)? = null,onExportSelection: ((String,Boolean)->Unit)?=null,
                             collectionId: String? = null, personId: String? = null,
-                            withoutCategory: Boolean = false, personLinks: String = "ALL") {
+                            withoutCategory: Boolean = false, personLinks: String = "ALL", seriesContext: Boolean = false) {
     val context = LocalContext.current
     val preferences = remember(context) { context.getSharedPreferences("library_display", android.content.Context.MODE_PRIVATE) }
     val sessionStore: LibrarySessionStore = viewModel()
-    val session=remember(section,categoryId,tagId,collectionId,personId,withoutCategory,personLinks) {
-        val initial=runCatching {LibrarySort.valueOf(preferences.getString("sort",LibrarySort.NEWEST.name)!!)}.getOrDefault(LibrarySort.NEWEST)
-        sessionStore.obtain(listOf(section.name,categoryId,tagId,collectionId,personId,withoutCategory,personLinks).joinToString(":"),
-            initial,if(preferences.contains("ascending")) preferences.getBoolean("ascending",false) else null)
+    val session=remember(section,categoryId,tagId,collectionId,personId,withoutCategory,personLinks,seriesContext) {
+        val saved=runCatching {LibrarySort.valueOf(preferences.getString("sort",LibrarySort.NEWEST.name)!!)}.getOrDefault(LibrarySort.NEWEST)
+        val initial=if(seriesContext) LibrarySort.SEASON else if(collectionId==null && saved in setOf(LibrarySort.SEASON,LibrarySort.EPISODE))LibrarySort.NEWEST else saved
+        sessionStore.obtain(listOf(section.name,categoryId,tagId,collectionId,personId,withoutCategory,personLinks,seriesContext).joinToString(":"),
+            initial,if(seriesContext)true else if(preferences.contains("ascending")) preferences.getBoolean("ascending",false) else null)
     }
     var typed by session.typed;var applied by session.applied;var kind by session.kind;var sort by session.sort
     var ascending by session.ascending;var advanced by session.filters
@@ -164,18 +165,19 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                         DropdownMenuItem(text = { Text(stringResource(sortLabel(value))) },
                             onClick = {
                                 sort=value;ascending=value in setOf(LibrarySort.TITLE,LibrarySort.SEASON,LibrarySort.EPISODE)
-                                preferences.edit().putString("sort",value.name).putBoolean("ascending",ascending!!).apply();menu=false
+                                if(!seriesContext)preferences.edit().putString("sort",value.name).putBoolean("ascending",ascending!!).apply()
+                                menu=false
                             })
                     }
                 }
             }
             IconButton(onClick={
                 ascending=!(ascending ?: (sort in setOf(LibrarySort.OLDEST,LibrarySort.TITLE,LibrarySort.SEASON,LibrarySort.EPISODE)))
-                preferences.edit().putBoolean("ascending",ascending!!).apply()
+                if(!seriesContext)preferences.edit().putBoolean("ascending",ascending!!).apply()
             }) {Icon(Icons.Default.SwapVert,if(ascending==true)"По возрастанию" else "По убыванию")}
             Spacer(Modifier.weight(1f))
             var displayMenu by remember { mutableStateOf(false) }
-            Box {
+            if(!seriesContext) Box {
                 IconButton(onClick = { displayMenu = true }) {
                     Icon(if (feed) Icons.Default.ViewStream else Icons.Default.GridView,
                         stringResource(R.string.library_display))
@@ -212,7 +214,8 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 }) { Text(stringResource(R.string.library_undo)) }
             }
         }
-        if(selecting)BulkActions(catalog,session.selectionId,query,isAuthorized,onClose={selecting=false},onExportSelection=onExportSelection)
+        if(selecting)BulkActions(catalog,session.selectionId,query,isAuthorized,onClose={selecting=false},onExportSelection=onExportSelection,
+            seriesId=collectionId.takeIf {seriesContext})
         else TextButton(onClick={selecting=true}) {Text("Выбрать материалы")}
         if(section!=LibraryScope.TRASH)Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
             FilterChip(selected=!annotationResults,onClick={annotationResults=false},label={Text("Материалы")})
@@ -232,7 +235,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                     R.string.empty_library else R.string.empty_section),
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        LazyVerticalGrid(columns = GridCells.Fixed(if (feed) 1 else columns), state=gridState, modifier = Modifier.fillMaxWidth().weight(1f),
+        LazyVerticalGrid(columns = GridCells.Fixed(if (feed || seriesContext) 1 else columns), state=gridState, modifier = Modifier.fillMaxWidth().weight(1f),
             verticalArrangement = Arrangement.spacedBy(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(media.itemCount, key = media.itemKey { it.id }) { index ->
                 val item = media[index]
@@ -242,7 +245,24 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                         if(selecting)action {catalog.selectionDao().toggle(session.selectionId,item.id,isAuthorized)}
                         else if(item.kind in setOf("IMAGE","VIDEO","PDF")){autoPlay=false;viewing=item} else selected=item
                     }},onLongClick={if(isAuthorized()) {selecting=true;action {catalog.selectionDao().toggle(session.selectionId,item.id,isAuthorized)}}})) {
-                        Column(Modifier.fillMaxWidth()) {
+                        if(seriesContext && collectionId!=null) Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically) {
+                            Box(Modifier.width(100.dp).height(66.dp),contentAlignment=Alignment.Center) {
+                                PrivateMediaThumbnail(item,photos,ContentScale.Fit){}
+                            }
+                            Column(Modifier.weight(1f).padding(start=8.dp)) {
+                                Text(item.title,maxLines=2,overflow=TextOverflow.Ellipsis)
+                                val info by catalog.relationsDao().observeEpisode(collectionId,item.id).collectAsState(null)
+                                val episode=info
+                                if(episode!=null) {
+                                    Text("Сезон ${episode.season?.toString() ?: "—"} · Серия ${episode.episode?.toString() ?: "—"}",style=MaterialTheme.typography.bodySmall)
+                                    val duration=item.durationMs ?: 0L
+                                    val percent=if(duration>0)(episode.viewedMillis.toDouble()/duration*100).toInt().coerceIn(0,100) else 0
+                                    Text(if(episode.watched)"Просмотрено" else "Просмотрено: $percent%",style=MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                            if(selecting)Checkbox(item.id in selectedVisible,{action {catalog.selectionDao().toggle(session.selectionId,item.id,isAuthorized)}})
+                            IconButton(onClick={if(isAuthorized())selected=item}) {Icon(Icons.Default.MoreVert,"Действия")}
+                        } else Column(Modifier.fillMaxWidth()) {
                             var aspect by remember(item.id, item.sha256) { mutableFloatStateOf(1f) }
                             Box(Modifier.fillMaxWidth().aspectRatio(if (feed) aspect.coerceIn(.35f, 4f) else 1f),
                                 contentAlignment = Alignment.Center) {
@@ -292,7 +312,9 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
         val onMetadata: ((ViewerMetadataField) -> Unit)? = if (!active) null else ({ field ->
             editingField = field; editing = item
         })
-        val navigationQuery=query.copy(kind=when(item.kind) {"IMAGE"->LibraryKind.IMAGE;"VIDEO"->LibraryKind.VIDEO;else->LibraryKind.PDF})
+        val navigationQuery=query.copy(kind=when(item.kind) {"IMAGE"->LibraryKind.IMAGE;"VIDEO"->LibraryKind.VIDEO;else->LibraryKind.PDF},
+            sort=if(seriesContext && item.kind=="VIDEO")LibrarySort.SEASON else query.sort,
+            ascending=if(seriesContext && item.kind=="VIDEO")true else query.ascending)
         val navigator=remember(catalog,isAuthorized) {LibraryNavigator(catalog,isAuthorized)}
         var viewerPosition by remember(item.id,navigationQuery) {mutableStateOf(0 to -1)}
         var contextRows by remember(item.id,navigationQuery) {mutableStateOf(emptyList<MediaEntity>())}
@@ -388,6 +410,12 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 if (item.description.isNotBlank()) Text(item.description)
                 if (item.kind !in setOf("IMAGE", "VIDEO", "PDF")) Text(stringResource(R.string.library_viewer_pending), style = MaterialTheme.typography.bodySmall)
                 if (section != LibraryScope.TRASH) {
+                    if(seriesContext && item.kind=="VIDEO") {
+                        val info by catalog.relationsDao().observeEpisode(requireNotNull(collectionId),item.id).collectAsState(null)
+                        TextButton(enabled=!busy,onClick={
+                            action {catalog.annotationDao().setWatched(item.id,info?.watched!=true,isAuthorized);selected=null}
+                        }) {Text(if(info?.watched==true)"Отметить непросмотренным" else "Отметить просмотренным")}
+                    }
                     if (onShare != null) TextButton(enabled = !busy, onClick = {
                         if (isAuthorized()) { selected = null; onShare(listOf(item.id)) }
                     }) { Text("Поделиться через безопасный экспорт") }

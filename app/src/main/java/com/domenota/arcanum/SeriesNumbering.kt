@@ -1,0 +1,88 @@
+package com.domenota.arcanum
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.domenota.arcanum.database.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+/** Explicit ordered preview; only catalog labels and membership are modified. */
+@Composable
+internal fun SeriesNumberingDialog(catalog: CatalogDatabase,series: String,session: String,
+    authorized: ()->Boolean,onClose: ()->Unit) {
+    var rows by remember {mutableStateOf<List<MediaEntity>?>(null)}
+    var season by remember {mutableStateOf("1")}
+    var start by remember {mutableStateOf("1")}
+    var digits by remember {mutableStateOf("2")}
+    var prefix by remember {mutableStateOf("Серия ")}
+    var rename by remember {mutableStateOf(false)}
+    var busy by remember {mutableStateOf(false)}
+    var error by remember {mutableStateOf<String?>(null)}
+    val scope=rememberCoroutineScope()
+    LaunchedEffect(series,session) {
+        try {
+            requireCatalogAccess(authorized)
+            val selected=catalog.relationsDao().selectedEpisodes(session)
+            requireCatalogAccess(authorized)
+            if(selected.size>500)error="За один раз можно пронумеровать до 500 видео."
+            else rows=selected
+        }catch(c: CancellationException){throw c}
+        catch(_: Exception){error="Не удалось загрузить выбранные видео."}
+    }
+    val videos=rows
+    val s=season.toIntOrNull();val n=start.toIntOrNull();val d=digits.toIntOrNull()
+    val valid=videos!=null && videos.isNotEmpty() && s!=null && s>=0 && n!=null && n>=0 &&
+        n.toLong()+videos.size-1<=Int.MAX_VALUE && d!=null && d in 1..6 && (!rename || prefix.isNotBlank())
+    fun move(index: Int,delta: Int) {
+        val list=rows?.toMutableList() ?: return
+        val target=index+delta
+        if(target !in list.indices)return
+        val value=list.removeAt(index);list.add(target,value);rows=list
+    }
+    AlertDialog(onDismissRequest={if(!busy)onClose()},title={Text("Нумерация серий")},
+        text={Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
+            Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(season,{season=it.filter(Char::isDigit).take(10)},label={Text("Сезон")},singleLine=true,modifier=Modifier.weight(1f),enabled=!busy)
+                OutlinedTextField(start,{start=it.filter(Char::isDigit).take(10)},label={Text("С номера")},singleLine=true,modifier=Modifier.weight(1f),enabled=!busy)
+                OutlinedTextField(digits,{digits=it.filter(Char::isDigit).take(1)},label={Text("Цифр")},singleLine=true,modifier=Modifier.weight(1f),enabled=!busy)
+            }
+            Row {Checkbox(rename,{rename=it},enabled=!busy);Text("Изменить названия в каталоге",modifier=Modifier.padding(top=12.dp))}
+            if(rename)OutlinedTextField(prefix,{prefix=it.take(110)},label={Text("Префикс")},singleLine=true,enabled=!busy)
+            Text("Порядок видео (по исходному имени, можно переставить). Фото и PDF не изменяются.",style=MaterialTheme.typography.bodySmall)
+            if(videos==null && error==null)CircularProgressIndicator()
+            if(videos?.isEmpty()==true)Text("Нет выбранных видео")
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max=230.dp)) {
+                itemsIndexed(videos.orEmpty(),key={_,row->row.id}) {index,row->
+                    Row {
+                        Column(Modifier.weight(1f)) {
+                            val number=if(valid)(requireNotNull(n)+index).toString().padStart(requireNotNull(d),'0') else "—"
+                            Text(if(rename && valid)prefix+number else "Серия $number · ${row.title}",maxLines=2)
+                            Text(row.originalName,style=MaterialTheme.typography.bodySmall,maxLines=1)
+                        }
+                        TextButton(enabled=!busy && index>0,onClick={move(index,-1)}) {Text("↑")}
+                        TextButton(enabled=!busy && index<videos.orEmpty().lastIndex,onClick={move(index,1)}) {Text("↓")}
+                    }
+                    HorizontalDivider()
+                }
+            }
+            error?.let {Text(it,color=MaterialTheme.colorScheme.error)}
+        }},
+        confirmButton={TextButton(enabled=valid && !busy,onClick={
+            busy=true;error=null
+            scope.launch {
+                try {
+                    catalog.relationsDao().applyEpisodeNumbering(series,requireNotNull(rows).map {it.id},
+                        requireNotNull(s),requireNotNull(n),prefix,requireNotNull(d),rename,authorized)
+                    onClose()
+                }catch(c: CancellationException){throw c}
+                catch(_: Exception){error="Не удалось сохранить. Проверьте занятые номера и наличие выбранных видео."}
+                finally{busy=false}
+            }
+        }) {Text("Применить")}},
+        dismissButton={TextButton(enabled=!busy,onClick=onClose) {Text("Отмена")}})
+}

@@ -82,7 +82,8 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
                 categoryId=if(kind=="CATEGORY" && group.id!="__uncategorized") group.id else null,
                 tagId=if(kind=="TAG") group.id else null,
                 collectionId=if(kind=="COLLECTION") group.id else null,
-                withoutCategory=group.id=="__uncategorized",onExport=onExport,onShare=onShare,onExportSelection=onExportSelection)
+                withoutCategory=group.id=="__uncategorized",onExport=onExport,onShare=onShare,onExportSelection=onExportSelection,
+                seriesContext=kind=="COLLECTION" && group.kind=="SERIES")
         }
     } else Column(modifier,verticalArrangement=Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment=Alignment.CenterVertically) {
