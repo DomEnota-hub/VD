@@ -38,6 +38,10 @@ internal class PrivatePhotos(context: Context, private val isAuthorized: () -> B
     private val memory = object : LruCache<String, Bitmap>(12 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
     }
+    private val prefetched = object : LruCache<String,DecodedPhoto>(24 * 1024 * 1024) {
+        override fun sizeOf(key: String,value: DecodedPhoto)=value.bitmap.allocationByteCount
+    }
+    fun canView(): Boolean=isAuthorized()
     private suspend fun requireAccess() {
         currentCoroutineContext().ensureActive()
         if (!isAuthorized()) throw ImportAccessDenied()
@@ -154,9 +158,36 @@ internal class PrivatePhotos(context: Context, private val isAuthorized: () -> B
         val file = source(media)
         decoding.withPermit {
             requireAccess()
-            val image = decode(file, 2048)
+            val cached=prefetched.remove(key(media))
+            val image=if(cached!=null && !cached.bitmap.isRecycled)cached else decode(file,2048)
             try { requireAccess(); image }
             catch (failure: Throwable) { image.bitmap.recycle(); throw failure }
+        }
+    }
+
+    /** At most two neighbors from the viewer's actual query window; one-use cache.
+     * Each result is bounded; a cache hit still revalidates the owned source. */
+    suspend fun prefetch(media: MediaEntity)=withContext(Dispatchers.IO) {
+        requireAccess();require(media.kind=="IMAGE")
+        val file=source(media);val cacheKey=key(media)
+        if(prefetched.get(cacheKey)!=null)return@withContext
+        decoding.withPermit {
+            requireAccess()
+            if(prefetched.get(cacheKey)!=null)return@withPermit
+            val image=decode(file,2048)
+            try {requireAccess();prefetched.put(cacheKey,image)}
+            catch(failure: Throwable){image.bitmap.recycle();throw failure}
+        }
+        Unit
+    }
+
+    suspend fun animation(media: MediaEntity): PhotoAnimation=withContext(Dispatchers.IO) {
+        requireAccess();require(media.kind=="IMAGE")
+        decoding.withPermit {
+            requireAccess()
+            val result=decodePhotoAnimation(source(media))
+            requireAccess()
+            result
         }
     }
 
@@ -283,12 +314,12 @@ internal class PrivatePhotos(context: Context, private val isAuthorized: () -> B
                 val bytes = file.length()
                 if (file.delete()) removed = Math.addExact(removed, bytes)
             }
-            memory.evictAll()
+            memory.evictAll();prefetched.evictAll()
             removed
         }
     }
 
-    fun clearMemory() = memory.evictAll()
+    fun clearMemory() {memory.evictAll();prefetched.evictAll()}
 
     companion object {
         private val decoding = Semaphore(2)

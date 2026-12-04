@@ -59,6 +59,23 @@ class PrivatePhotosTest {
         assertArrayEquals(original,File(app.filesDir,"private-media/${row.storageName}").readBytes())
         image.bitmap.recycle()
     }
+    @Test fun prefetchedPhotoIsConsumedAndStillRequiresLiveAccess() = runBlocking {
+        val original=source()
+        val row=imported("prefetch",original)
+        var allowed=true
+        val photos=PrivatePhotos(app){allowed}
+        photos.prefetch(row)
+        allowed=false
+        assertTrue(runCatching {photos.photo(row)}.exceptionOrNull() is ImportAccessDenied)
+        allowed=true
+        val first=photos.photo(row)
+        val second=photos.photo(row)
+        assertNotSame(first.bitmap,second.bitmap)
+        assertEquals(Color.GREEN,first.bitmap.getPixel(400,200))
+        assertEquals(Color.GREEN,second.bitmap.getPixel(400,200))
+        assertArrayEquals(original.readBytes(),File(app.filesDir,"private-media/${row.storageName}").readBytes())
+        first.bitmap.recycle();second.bitmap.recycle()
+    }
     @Test fun cacheCleanupOnlyRemovesDerivedEntriesAndPreservesOriginals() = runBlocking {
         val original=source()
         val row=imported("cache-cleanup",original)

@@ -63,6 +63,16 @@ internal fun PhotoViewer(item: MediaEntity, photos: PrivatePhotos, onClose: () -
     var rotation by remember(item.id) { mutableIntStateOf(0) }
     var strip by remember {mutableStateOf(false)}
     var jump by remember {mutableStateOf<String?>(null)}
+    LaunchedEffect(item.id,contextItems,photos) {
+        delay(180)
+        val index=contextItems.indexOfFirst {it.id==item.id}
+        if(index>=0)for(row in listOfNotNull(contextItems.getOrNull(index+1),contextItems.getOrNull(index-1))) {
+            if(row.kind!="IMAGE")continue
+            try {photos.prefetch(row)}
+            catch(c: CancellationException){throw c}
+            catch(_: Exception){}catch(_: OutOfMemoryError){}
+        }
+    }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(
         usePlatformDefaultWidth = false, decorFitsSystemWindows = false,
         securePolicy = SecureFlagPolicy.Inherit)) {
@@ -137,6 +147,7 @@ private fun PrivateZoomablePhoto(
     val uri = item.id
     var decoded by remember(uri) { mutableStateOf<DecodedPhoto?>(null) }
     var detail by remember(uri) {mutableStateOf<PhotoDetail?>(null)}
+    var animation by remember(uri) {mutableStateOf<PhotoAnimation?>(null)}
     var failureCode by remember(uri) { mutableStateOf<String?>(null) }
     var scale by remember(uri) { mutableFloatStateOf(1f) }
     var offset by remember(uri) { mutableStateOf(Offset.Zero) }
@@ -145,7 +156,10 @@ private fun PrivateZoomablePhoto(
     LaunchedEffect(rotation) { scale = 1f; offset = Offset.Zero }
 
     LaunchedEffect(uri, item.sha256, photos) {
-        try { decoded = photos.photo(item) }
+        try {
+            animation=photos.animation(item)
+            decoded=photos.photo(item)
+        }
         catch (cancelled: CancellationException) { throw cancelled }
         catch (e: Exception) { failureCode = viewerFailureCode(e, "PHOTO_DECODE_FAILED") }
         catch (e: OutOfMemoryError) { failureCode = viewerFailureCode(e, "PHOTO_DECODE_FAILED") }
@@ -154,10 +168,10 @@ private fun PrivateZoomablePhoto(
     LaunchedEffect(scale) {
         onZoomedChanged(scale > 1.01f)
     }
-    LaunchedEffect(uri,scale,offset,containerSize,rotation,decoded) {
+    LaunchedEffect(uri,scale,offset,containerSize,rotation,decoded,animation) {
         detail=null
         val image=decoded
-        if(image!=null && scale>1.3f && rotation==0 && containerSize.width>0 && containerSize.height>0) {
+        if(image!=null && animation?.isAnimated!=true && scale>1.3f && rotation==0 && containerSize.width>0 && containerSize.height>0) {
             delay(180)
             val fit=min(containerSize.width.toFloat()/image.sourceWidth,containerSize.height.toFloat()/image.sourceHeight)
             val w=image.sourceWidth*fit*scale;val h=image.sourceHeight*fit*scale
@@ -237,13 +251,7 @@ private fun PrivateZoomablePhoto(
         when {
             decoded != null -> {
                 val image = requireNotNull(decoded)
-                Image(
-                    bitmap = image.bitmap.asImageBitmap(),
-                    contentDescription = stringResource(R.string.photo_content_description, item.title),
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxSize().testTag("photo_viewer_image")
-                        .graphicsLayer {
+                val transformed=Modifier.fillMaxSize().testTag("photo_viewer_image").graphicsLayer {
                             val turned = rotation % 180 != 0
                             val correction = if (turned && containerSize.width > 0 && containerSize.height > 0) {
                                 val originalFit = min(containerSize.width.toFloat() / image.sourceWidth,
@@ -257,10 +265,19 @@ private fun PrivateZoomablePhoto(
                             scaleY = scale * correction
                             translationX = offset.x
                             translationY = offset.y
-                        },
-                )
+                        }
+                val description=stringResource(R.string.photo_content_description,item.title)
+                val drawable=animation?.drawable
+                if(drawable!=null) AnimatedPhotoView(drawable,description,photos,transformed)
+                else Image(bitmap=image.bitmap.asImageBitmap(),contentDescription=description,
+                    contentScale=ContentScale.Fit,modifier=transformed)
+                animation?.warning?.let {warning->
+                    Text(warning,modifier=Modifier.align(Alignment.Center).padding(12.dp)
+                        .background(Color.Black.copy(alpha=.65f)).padding(6.dp),
+                        color=Color.White,style=MaterialTheme.typography.bodySmall)
+                }
 
-                detail?.takeIf {rotation==0 && scale>1.3f}?.let {tile->
+                detail?.takeIf {rotation==0 && scale>1.3f && animation?.isAnimated!=true}?.let {tile->
                     Canvas(Modifier.fillMaxSize()) {
                         val fit=min(size.width/image.sourceWidth,size.height/image.sourceHeight)
                         val w=image.sourceWidth*fit*scale;val h=image.sourceHeight*fit*scale

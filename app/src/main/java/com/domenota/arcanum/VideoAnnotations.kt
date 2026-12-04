@@ -215,6 +215,9 @@ internal fun VideoMarkerEditor(catalog: CatalogDatabase,marker: VideoMarkerEntit
     var people by remember {mutableStateOf(emptySet<String>())};var oldPeople by remember {mutableStateOf(emptySet<String>())}
     var ready by remember {mutableStateOf(false)};var busy by remember {mutableStateOf(false)}
     var error by remember {mutableStateOf(false)};val scope=rememberCoroutineScope()
+    var dirty by remember(marker.id) {mutableStateOf(false)}
+    var discard by remember(marker.id) {mutableStateOf(false)}
+    fun close() {if(!busy){if(dirty)discard=true else onClose()}}
     LaunchedEffect(marker.id) {
         try {requireCatalogAccess(authorized);oldTags=catalog.annotationDao().markerTagIds(marker.id).toSet()
         tags=oldTags.mapNotNull {catalog.relationsDao().tag(it)?.name}.joinToString("\n")
@@ -223,14 +226,14 @@ internal fun VideoMarkerEditor(catalog: CatalogDatabase,marker: VideoMarkerEntit
     }
     val from=parseSeconds(start);val to=if(end.isBlank())null else parseSeconds(end)
     val valid=from!=null && from in 0..duration && (end.isBlank() || to!=null && to>from && to<=duration)
-    AlertDialog(onDismissRequest={if(!busy)onClose()},title={Text("Метка видео")},text={
+    AlertDialog(onDismissRequest=::close,title={Text("Метка видео")},text={
         Column(Modifier.heightIn(max=500.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-            OutlinedTextField(name,{name=it.take(250)},label={Text("Название")},singleLine=true,enabled=!busy)
-            OutlinedTextField(start,{start=it.take(24)},label={Text("Начало, секунды · до 3 знаков после запятой")},singleLine=true,enabled=!busy)
-            OutlinedTextField(end,{end=it.take(24)},label={Text("Конец, секунды · пусто для момента")},singleLine=true,enabled=!busy)
-            OutlinedTextField(description,{description=it.take(8000)},label={Text("Описание метки")},minLines=2,maxLines=4,enabled=!busy)
-            OutlinedTextField(tags,{tags=it.take(12100)},label={Text("Теги, каждый с новой строки")},minLines=2,maxLines=4,enabled=ready && !busy)
-            MaterialLinkChoices(catalog,"PERSON",people,authorized,!busy) {people=it}
+            OutlinedTextField(name,{name=it.take(250);dirty=true},label={Text("Название")},singleLine=true,enabled=!busy)
+            OutlinedTextField(start,{start=it.take(24);dirty=true},label={Text("Начало, секунды · до 3 знаков после запятой")},singleLine=true,enabled=!busy)
+            OutlinedTextField(end,{end=it.take(24);dirty=true},label={Text("Конец, секунды · пусто для момента")},singleLine=true,enabled=!busy)
+            OutlinedTextField(description,{description=it.take(8000);dirty=true},label={Text("Описание метки")},minLines=2,maxLines=4,enabled=!busy)
+            OutlinedTextField(tags,{tags=it.take(12100);dirty=true},label={Text("Теги, каждый с новой строки")},minLines=2,maxLines=4,enabled=ready && !busy)
+            MaterialLinkChoices(catalog,"PERSON",people,authorized,!busy) {people=it;dirty=true}
             if(!valid)Text("Проверьте границы: конец фрагмента должен быть позже начала и не выходить за длительность.",color=MaterialTheme.colorScheme.error)
             if(error)Text("Не удалось сохранить метку",color=MaterialTheme.colorScheme.error)
         }
@@ -245,7 +248,8 @@ internal fun VideoMarkerEditor(catalog: CatalogDatabase,marker: VideoMarkerEntit
             (oldPeople-people).forEach {catalog.annotationDao().removeMarkerPerson(marker.id,it)}
             requireCatalogAccess(authorized)
         };onClose()}catch(c: CancellationException){throw c}catch(_: Exception){error=true}finally{busy=false}}
-    }) {Text("Сохранить")}},dismissButton={TextButton(enabled=!busy,onClick=onClose) {Text("Отмена")}})
+    }) {Text("Сохранить")}},dismissButton={TextButton(enabled=!busy,onClick=::close) {Text("Отмена")}})
+    if(discard)DiscardAnnotationDialog(onDiscard=onClose,onContinue={discard=false})
 }
 internal fun secondsLabel(ms: Long)=BigDecimal.valueOf(ms,3).stripTrailingZeros().toPlainString()
 internal fun parseSeconds(text: String): Long?=runCatching {text.trim().replace(',','.').toBigDecimal().multiply(BigDecimal(1000)).longValueExact()}.getOrNull()

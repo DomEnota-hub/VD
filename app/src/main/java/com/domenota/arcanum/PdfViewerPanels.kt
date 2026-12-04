@@ -140,16 +140,19 @@ internal fun PdfBookmarkEditor(catalog: CatalogDatabase,bookmark: PdfBookmarkEnt
     var tags by remember(bookmark.id) {mutableStateOf("")};var knownTags by remember {mutableStateOf(emptySet<String>())}
     var ready by remember {mutableStateOf(false)};var saving by remember {mutableStateOf(false)};var error by remember {mutableStateOf(false)}
     val scope=rememberCoroutineScope()
+    var dirty by remember(bookmark.id) {mutableStateOf(false)}
+    var discard by remember(bookmark.id) {mutableStateOf(false)}
+    fun close() {if(!saving){if(dirty)discard=true else onClose()}}
     LaunchedEffect(bookmark.id) {
         try {requireCatalogAccess(authorized);knownTags=catalog.annotationDao().bookmarkTagIds(bookmark.id).toSet()
         tags=knownTags.mapNotNull {catalog.relationsDao().tag(it)?.name}.joinToString("\n");ready=true
         }catch(c: CancellationException){throw c}catch(_: Exception){error=true}
     }
-    AlertDialog(onDismissRequest={if(!saving)onClose()},title={Text("Закладка · страница ${bookmark.page+1}")},
+    AlertDialog(onDismissRequest=::close,title={Text("Закладка · страница ${bookmark.page+1}")},
         text={Column(Modifier.heightIn(max=400.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-            OutlinedTextField(name,{name=it.take(250)},label={Text("Название")},enabled=!saving,singleLine=true)
-            OutlinedTextField(description,{description=it.take(8000)},label={Text("Описание")},enabled=!saving,minLines=2,maxLines=5)
-            OutlinedTextField(tags,{tags=it.take(12100)},label={Text("Теги, каждый с новой строки")},enabled=ready && !saving,minLines=2,maxLines=5)
+            OutlinedTextField(name,{name=it.take(250);dirty=true},label={Text("Название")},enabled=!saving,singleLine=true)
+            OutlinedTextField(description,{description=it.take(8000);dirty=true},label={Text("Описание")},enabled=!saving,minLines=2,maxLines=5)
+            OutlinedTextField(tags,{tags=it.take(12100);dirty=true},label={Text("Теги, каждый с новой строки")},enabled=ready && !saving,minLines=2,maxLines=5)
             if(error)Text("Не удалось сохранить. Проверьте поля и совпадения тегов.",color=MaterialTheme.colorScheme.error)
         }},confirmButton={TextButton(enabled=ready && !saving && name.isNotBlank(),onClick={
             saving=true;scope.launch {try {
@@ -162,5 +165,13 @@ internal fun PdfBookmarkEditor(catalog: CatalogDatabase,bookmark: PdfBookmarkEnt
                     requireCatalogAccess(authorized)
                 };onClose()
             }catch(c: CancellationException){throw c}catch(_: Exception){error=true}finally{saving=false}}
-        }) {Text("Сохранить")}},dismissButton={TextButton(enabled=!saving,onClick=onClose) {Text("Отмена")}})
+        }) {Text("Сохранить")}},dismissButton={TextButton(enabled=!saving,onClick=::close) {Text("Отмена")}})
+    if(discard)DiscardAnnotationDialog(onDiscard=onClose,onContinue={discard=false})
+}
+@Composable
+internal fun DiscardAnnotationDialog(onDiscard: ()->Unit,onContinue: ()->Unit) {
+    AlertDialog(onDismissRequest=onContinue,title={Text("Не сохранять изменения?")},
+        text={Text("Изменения метки или закладки будут потеряны. Исходный материал не изменится.")},
+        confirmButton={TextButton(onClick=onDiscard){Text("Не сохранять")}},
+        dismissButton={TextButton(onClick=onContinue){Text("Продолжить редактирование")}})
 }
