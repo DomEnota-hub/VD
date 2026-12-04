@@ -64,12 +64,17 @@ class GallerySelectionTest {
     @Test fun pagingSkipsEmptyFilteredPagesAndRetainsPreviousCursor() = runBlocking<Unit> {
         val pages = mapOf(null to GalleryPage(listOf(source("a")), 10L), 10L to GalleryPage(emptyList(), 5L),
             5L to GalleryPage(listOf(source("b")), null))
+        var allowed = true
+        var revokeOnRead = false
+        var reads = 0
         val provider = object : GalleryPickerData {
             override fun permissions() = GalleryPermissions(GalleryAccess.FULL, GalleryAccess.FULL)
             override suspend fun scopes() = listOf(scope)
             override suspend fun albums(scope: GalleryScope) = emptyList<GalleryAlbum>()
             override suspend fun page(scope: GalleryScope, beforeId: Long?, limit: Int): GalleryPage {
                 assertEquals(100, limit)
+                reads++
+                if (revokeOnRead) allowed = false
                 return requireNotNull(pages[beforeId])
             }
         }
@@ -82,9 +87,27 @@ class GallerySelectionTest {
         assertEquals(listOf(source("b")), second.data)
         assertEquals(-1L, second.prevKey)
         assertNull(second.nextKey)
-        val blocked = GalleryPagingSource(provider, scope) { false }
-            .load(androidx.paging.PagingSource.LoadParams.Refresh(null,100,false))
-        assertTrue(blocked is androidx.paging.PagingSource.LoadResult.Error)
+        assertEquals(3, reads)
+        // Authorization loss is cancellation, deliberately not a retryable paging error.
+        // Confirm no provider access when already locked, and no data publication if
+        // access is lost during a provider read.
+        allowed = false
+        val deniedBeforeRead = runCatching {
+            GalleryPagingSource(provider, scope) { allowed }
+                .load(androidx.paging.PagingSource.LoadParams.Refresh(null,100,false))
+        }.exceptionOrNull()
+        assertTrue(deniedBeforeRead is ImportAccessDenied)
+        assertEquals(3, reads)
+
+        allowed = true
+        revokeOnRead = true
+        val deniedAfterRead = runCatching {
+            GalleryPagingSource(provider, scope) { allowed }
+                .load(androidx.paging.PagingSource.LoadParams.Refresh(null,100,false))
+        }.exceptionOrNull()
+        assertTrue(deniedAfterRead is ImportAccessDenied)
+        assertEquals(4, reads)
+        assertFalse(allowed)
     }
 
     @Test fun authorizationLossDoesNotReturnPartialAlbum() = runBlocking<Unit> {
