@@ -1,3 +1,9 @@
+# 05.12.2026 — recovery plan preflight
+
+Run 47434371807: mandatory UI/Python PASS; resume guard correctly rejected extra change to legacy tools/ci_verify.sh, no Android jobs allocated. Restored exact legacy script from base; v4 uses ci_stage.sh. No scope weakening, no repeated Android builds. Retry only recovery selection.
+
+---
+
 # 05.12.2026 — CI v4 и устранение ошибки конфигурации
 
 Run 47430829006 exact 5e955d7: UI-001/generateThirdPartyNotices/Debug Kotlin/assembleDebug/Release Kotlin+Java прошли; generateReleaseLintVitalReportModel FAILED (implicit dependency на generated/thirdPartyNotices); release APK acceptance, Lint, Core/App/UI не завершены. Исправлен task-backed asset source и явные dependencies всех Lint consumers на generator. По решению владельца Full без emulator, пять независимых jobs с fail-fast=false; native scripts сохраняются для ручного Visual. Разовый resume guard на точный base + allowlist CI/build/docs. Запуск только assembleRelease, Lint, Core, App, UI; assembleDebug не запрашивается повторно. Gradle на новых runner всё равно может компилировать зависимости при cache miss. Kotlin/app/database sources не изменены. Предыдущий failed run не объявляется принятым. После успеха автоматических checks подписать точный новый release и проверить системные операции на телефоне с одноразовыми файлами. Полнота native upstream notices остаётся отдельной сверкой.
