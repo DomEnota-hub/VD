@@ -1,3 +1,9 @@
+# Full: первая фото-вертикаль
+
+04.12.2026: Full сохраняет Full40 security sequence и добавляет actual SAF→explicit COPY→queue→thumbnail→private photo viewer→SECURE/HOME/source hash. CI-only generated MediaStore Downloads fixture, без Room/auth injection. Python26/26. До результата native QA не считается пройденным. Подробности PROGRESS.md/PHOTO_VERTICAL.md.
+
+---
+
 # Исправление собственного permission departure:247 локально
 
 Полный локальный testDebugUnitTest+core:model:test+lintDebug+assembleDebug+assembleRelease: BUILD SUCCESSFUL3m23s,482 задачи (28 выполнены/454 up-to-date).247/247,0 failures/errors/skipped. Lint0 ошибок/22 предупреждения; actual unsigned release/private dataSync/no INTERNET/backup/package проверка passed. Python22/22 и syntax warnings-as-errors PASS. Debug временно подписан стандартным test сертификатом, release без подписи. Service/activity-ingress UI всё ещё не подключены.

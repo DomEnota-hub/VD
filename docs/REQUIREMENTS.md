@@ -15,7 +15,7 @@
 | 09 | Справочник тегов/псевдонимы/объединение | Базовые Room сущности и связи | Частично: UI/aliases/merge/подсказки/массовые действия |
 | 10 | Люди/портреты/связи через метки | Требования сохранены | Не реализовано |
 | 11 | Видео/метки/фрагменты | Проверенный ML выбран донором, без переноса лишнего загрузчика | Не реализовано: Media3 viewer/жесты/метки/прогресс/следующая серия |
-| 12 | Фото/GIF/WebP/жесты | ML ZoomablePhoto/PhotoPager выбран донором | Не реализовано: реальный просмотрщик/декодирование/контекст/жесты |
+| 12 | Фото/GIF/WebP/жесты | ML ZoomablePhoto adapted: real private bitmap/Fit/zoom/pan/tap/secure dialog, thumbnail320;6 native-graphics+1 UI/Room/service host tests | Частично: actual picker/устройство/визуальная приёмка ожидаются; multi-photo context/GIF/WebP animation/details/temporary rotation ещё не завершены |
 | 13 | PDF/текст/закладки | PDF принимается как оригинальный файл импорта | Частично: локальный движок/просмотр/поиск/TOC/закладки ещё не реализованы |
 | 14 | Избранное/продолжение | Избранное и начальный CONTINUE SQL/маршрут | Частично: позиции viewer,95%/ручной статус/эпизоды/PDF context не реализованы |
 | 15 | Корзина/экспорт | Logical trash/restore/links/retention preview и copy-export integrity foundation; host tests в341/361 | Частично: stale undo generation, destination/queue/UI экспорта и политика конфликтов; physical purge и destructive MOVE выключены |

@@ -1,0 +1,9 @@
+<resources>
+    <string name="photo_back">Назад к медиатеке</string>
+    <string name="photo_info">Информация о фото</string>
+    <string name="photo_open_failed">Не удалось открыть изображение. Запись в медиатеке сохранена.</string>
+    <string name="photo_thumbnail">Миниатюра: %1$s</string>
+    <string name="photo_thumbnail_failed">Миниатюра недоступна</string>
+    <string name="photo_actions">Действия: %1$s</string>
+    <string name="photo_content_description">Фото: %1$s</string>
+</resources>

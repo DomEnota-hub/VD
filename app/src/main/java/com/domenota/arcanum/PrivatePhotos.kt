@@ -1,0 +1,181 @@
+package com.domenota.arcanum
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.net.Uri
+import android.util.LruCache
+import androidx.exifinterface.media.ExifInterface
+import com.domenota.arcanum.database.MediaEntity
+import com.domenota.arcanum.storage.PrivateFileStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.security.MessageDigest
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+internal data class DecodedPhoto(val bitmap: Bitmap, val sourceWidth: Int, val sourceHeight: Int)
+
+/** ML decodeSampledUri/scaleThumbnail pattern, restricted to owned files and bounded work. */
+internal class PrivatePhotos(context: Context, private val isAuthorized: () -> Boolean) {
+    private val app = context.applicationContext
+    private val store = PrivateFileStore(app)
+    private val memory = object : LruCache<String, Bitmap>(12 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
+    }
+    private suspend fun requireAccess() {
+        currentCoroutineContext().ensureActive()
+        if (!isAuthorized()) throw ImportAccessDenied()
+    }
+    private fun source(media: MediaEntity): File {
+        require(media.kind == "IMAGE")
+        return store.file(Uri.fromFile(File(File(app.filesDir, "private-media"), media.storageName)).toString())
+    }
+    private fun key(media: MediaEntity) = MessageDigest.getInstance("SHA-256")
+        .digest("photo-v1|${media.id}|${media.storageName}|${media.sha256}|${media.sizeBytes}".toByteArray())
+        .joinToString("") { "%02x".format(it.toInt() and 255) }
+    private fun cacheDirectory(): File {
+        val root = File(app.cacheDir.canonicalFile, "photo-thumbnails")
+        check(root.isDirectory || root.mkdirs())
+        check(root.canonicalFile == root.absoluteFile)
+        return root
+    }
+
+    suspend fun thumbnail(media: MediaEntity): Bitmap = withContext(Dispatchers.IO) {
+        requireAccess()
+        val file = source(media) // Validate ownership even on a memory-cache hit.
+        val key = key(media)
+        memory.get(key)?.let { requireAccess(); return@withContext it }
+        decoding.withPermit {
+            requireAccess()
+            memory.get(key)?.let { return@withPermit it }
+            val root = cacheDirectory()
+            val cached = File(root, "$key.jpg")
+            var bitmap: Bitmap? = null
+            try {
+                if (Files.isRegularFile(cached.toPath(), NOFOLLOW_LINKS)) {
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(cached.path, bounds)
+                    if (bounds.outWidth in 1..320 && bounds.outHeight in 1..320)
+                        bitmap = BitmapFactory.decodeFile(cached.path)
+                }
+                if (bitmap == null) {
+                    bitmap = decode(file, 320).bitmap
+                    val decoded = requireNotNull(bitmap)
+                    val longest = max(decoded.width, decoded.height)
+                    if (longest > 320) {
+                        val factor = 320f / longest
+                        bitmap = Bitmap.createScaledBitmap(decoded,
+                            (decoded.width * factor).roundToInt().coerceAtLeast(1),
+                            (decoded.height * factor).roundToInt().coerceAtLeast(1), true)
+                        if (bitmap !== decoded) decoded.recycle()
+                    }
+                    requireAccess()
+                    // Cache is expendable; failures must not prevent viewing or touch originals.
+                    cacheWrites.withLock {
+                        runCatching {
+                            val temp = File.createTempFile("photo-", ".tmp", root)
+                            try {
+                                FileOutputStream(temp).use { check(requireNotNull(bitmap).compress(Bitmap.CompressFormat.JPEG, 88, it)) }
+                                requireAccess()
+                                if (!temp.renameTo(cached)) temp.delete()
+                            } finally { temp.delete() }
+                            prune(root)
+                        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+                    }
+                }
+                requireAccess()
+                val ready = requireNotNull(bitmap)
+                memory.put(key, ready)
+                ready
+            } catch (failure: Throwable) {
+                bitmap?.recycle()
+                throw failure
+            }
+        }
+    }
+
+    suspend fun photo(media: MediaEntity): DecodedPhoto = withContext(Dispatchers.IO) {
+        requireAccess()
+        val file = source(media)
+        decoding.withPermit {
+            requireAccess()
+            val image = decode(file, 2048)
+            try { requireAccess(); image }
+            catch (failure: Throwable) { image.bitmap.recycle(); throw failure }
+        }
+    }
+
+    /** Read-only. ML bounds/sample/decode, plus EXIF orientation without rewriting the source. */
+    private fun decode(file: File, maxSide: Int): DecodedPhoto {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.path, bounds)
+        check(bounds.outWidth > 0 && bounds.outHeight > 0) { "PHOTO_UNSUPPORTED" }
+        val sample = photoSampleSize(bounds.outWidth, bounds.outHeight, maxSide)
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        var bitmap = requireNotNull(BitmapFactory.decodeFile(file.path, options)) { "PHOTO_DECODE_FAILED" }
+        try {
+            val exif = ExifInterface(file)
+            val degrees = exif.rotationDegrees
+            if (exif.isFlipped || degrees != 0) {
+                val matrix = Matrix().apply {
+                    if (exif.isFlipped) postScale(-1f, 1f)
+                    if (degrees != 0) postRotate(degrees.toFloat())
+                }
+                val oriented = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+                if (oriented !== bitmap) bitmap.recycle()
+                bitmap = oriented
+            }
+            val swap = degrees % 180 != 0
+            return DecodedPhoto(bitmap, if (swap) bounds.outHeight else bounds.outWidth,
+                if (swap) bounds.outWidth else bounds.outHeight)
+        } catch (failure: Throwable) { bitmap.recycle(); throw failure }
+    }
+
+    /** Only this owned reconstructible cache. Never traverse private-media or catalog. */
+    private fun prune(root: File) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now >= lastPrune && now - lastPrune < 60_000) return
+        lastPrune = now
+        val entries = root.listFiles()?.filter {
+            it.name.matches(Regex("[0-9a-f]{64}\\.jpg")) && Files.isRegularFile(it.toPath(), NOFOLLOW_LINKS)
+        }.orEmpty()
+        var total = entries.sumOf { it.length() }
+        if (total <= 80L * 1024 * 1024) return
+        for (entry in entries.sortedBy { it.lastModified() }) {
+            if (total <= 64L * 1024 * 1024) break
+            if (entry.delete()) total -= entry.length()
+        }
+    }
+    fun clearMemory() = memory.evictAll()
+
+    companion object {
+        private val decoding = Semaphore(2)
+        private val cacheWrites = Mutex()
+        private var lastPrune = -60_000L
+    }
+}
+
+internal fun photoSampleSize(width: Int, height: Int, maxSide: Int): Int {
+    require(width > 0 && height > 0 && maxSide in 1..4096)
+    var sample = 1
+    while ((max(width, height).toLong() + sample - 1L) / sample > maxSide) {
+        check(sample <= (1 shl 29)) { "PHOTO_DIMENSIONS_UNSUPPORTED" }
+        sample *= 2
+    }
+    return sample
+}

@@ -2,12 +2,14 @@ package com.domenota.arcanum
 
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material3.*
@@ -15,6 +17,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -37,12 +43,16 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     var kind by remember(section) { mutableStateOf(LibraryKind.ALL) }
     var sort by remember(section) { mutableStateOf(LibrarySort.NEWEST) }
     var columns by remember(section) { mutableIntStateOf(3) }
+    var viewing by remember(section) { mutableStateOf<MediaEntity?>(null) }
     var selected by remember(section) { mutableStateOf<MediaEntity?>(null) }
     var undo by remember(section) { mutableStateOf<List<TrashStamp>>(emptyList()) }
     var error by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val photos = remember(catalog) { PrivatePhotos(context, isAuthorized) }
+    DisposableEffect(photos) { onDispose { photos.clearMemory() } }
     LaunchedEffect(typed) { delay(250); applied = typed }
     val query = remember(section, kind, applied, sort) { LibraryQuery(section, kind, applied, sort) }
     val flow = remember(catalog, query) {
@@ -131,16 +141,23 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
             items(media.itemCount, key = media.itemKey { it.id }) { index ->
                 val item = media[index]
                 if (item != null) {
-                    Card(onClick = { if (isAuthorized()) selected = item }) {
+                    Card(onClick = { if (isAuthorized()) {
+                        keyboard?.hide()
+                        if (item.kind == "IMAGE") viewing = item else selected = item
+                    } }) {
                         Column(Modifier.fillMaxWidth()) {
                             Box(Modifier.fillMaxWidth().aspectRatio(1f),
                                 contentAlignment = Alignment.Center) {
-                                Icon(when (item.kind) {
-                                    "IMAGE" -> Icons.Default.Image
+                                if (item.kind == "IMAGE") PrivatePhotoThumbnail(item, photos)
+                                else Icon(when (item.kind) {
                                     "VIDEO" -> Icons.Default.VideoLibrary
                                     else -> Icons.Default.PictureAsPdf
                                 }, contentDescription = null, modifier = Modifier.size(36.dp),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                IconButton(onClick = { if (isAuthorized()) selected = item },
+                                    modifier = Modifier.align(Alignment.TopEnd)) {
+                                    Icon(Icons.Default.MoreVert, stringResource(R.string.photo_actions, item.title))
+                                }
                             }
                             Text(item.title, modifier = Modifier.padding(horizontal = 8.dp), maxLines = 2,
                                 overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
@@ -152,6 +169,15 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
             }
         }
     }
+    viewing?.let { photo ->
+        PhotoViewer(photo, photos, onClose = { viewing = null }, onInfo = { selected = photo },
+            onFavorite = {
+                action {
+                    if (catalog.mediaDao().setActiveFavorite(photo.id, !photo.favorite) == 1)
+                        viewing = viewing?.takeIf { it.id == photo.id }?.copy(favorite = !photo.favorite)
+                }
+            })
+    }
     val item = selected
     if (item != null) AlertDialog(onDismissRequest = { selected = null },
         title = { Text(item.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
@@ -160,7 +186,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 Text(item.originalName)
                 Text(Formatter.formatFileSize(context, item.sizeBytes))
                 if (item.description.isNotBlank()) Text(item.description)
-                Text(stringResource(R.string.library_viewer_pending), style = MaterialTheme.typography.bodySmall)
+                if (item.kind != "IMAGE") Text(stringResource(R.string.library_viewer_pending), style = MaterialTheme.typography.bodySmall)
                 if (section != LibraryScope.TRASH) {
                     TextButton(enabled = !busy, onClick = {
                         action {
@@ -173,6 +199,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                             val result = catalog.trashDao().moveToTrash(listOf(item.id), System.currentTimeMillis())
                             if (result.changed.isEmpty()) error = true
                             undo = result.changed
+                            viewing = null
                             selected = null
                         }
                     }) { Text(stringResource(R.string.library_to_trash)) }
@@ -195,4 +222,22 @@ private fun sortLabel(sort: LibrarySort): Int = when (sort) {
     LibrarySort.OLDEST -> R.string.library_oldest
     LibrarySort.TITLE -> R.string.library_by_title
     LibrarySort.SIZE -> R.string.library_by_size
+}
+
+/** Async owned-file decode; no resolver or original-file mutation from a lazy card. */
+@Composable
+private fun PrivatePhotoThumbnail(item: MediaEntity, photos: PrivatePhotos) {
+    var bitmap by remember(item.id, item.sha256) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var failed by remember(item.id, item.sha256) { mutableStateOf(false) }
+    LaunchedEffect(item.id, item.sha256, photos) {
+        try { bitmap = photos.thumbnail(item) }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { failed = true }
+        catch (_: OutOfMemoryError) { failed = true }
+    }
+    val ready = bitmap
+    if (ready != null) Image(ready.asImageBitmap(), stringResource(R.string.photo_thumbnail, item.title),
+        modifier = Modifier.fillMaxSize().testTag("photo_thumbnail_${item.id}"), contentScale = ContentScale.Crop)
+    else Icon(Icons.Default.Image, contentDescription = if (failed) stringResource(R.string.photo_thumbnail_failed) else null,
+        modifier = Modifier.size(36.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
 }

@@ -1,0 +1,46 @@
+{
+  "baseSha": "60745ba31bb335b8ca75c7c743d57b5678897af6",
+  "local": {
+    "PrivatePhotosTest": {
+      "tests": 6,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "graphics": "native Android35 via Robolectric"
+    },
+    "PhotoImportFlowTest": {
+      "tests": 1,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "scope": "registered callback + visible COPY + actual service/Room/bitmap/secure viewer; synthetic provider"
+    },
+    "Python": {
+      "tests": 26,
+      "failures": 0
+    },
+    "build": "app lintDebug+assembleDebug+assembleRelease BUILD SUCCESSFUL2m24s;392 tasks64executed",
+    "lint": {
+      "errors": 0,
+      "warnings": 24
+    },
+    "releasePrivacy": "PASS actual merged manifest/no INTERNET/backup disabled/release ID/non-exported dataSync service/unsigned",
+    "finalApkPackaging": "After error wording clarification: in 46s\n310 actionable tasks: 19 executed, 291 up-to-date"
+  },
+  "fullExpectedTests": 378,
+  "nativeAndroidPicker": "pending CI",
+  "visualAcceptance": "not performed",
+  "physicalDevice": "not performed",
+  "apk": {
+    "debug": {
+      "bytes": 20165832,
+      "sha256": "a3820c6ed0326f1a486ccc115e322f689ed212d638b2fa804491fd9e15eade60",
+      "signature": "temporary standard debug certificate; installable test"
+    },
+    "release": {
+      "bytes": 13668745,
+      "sha256": "fc76aaefc9592daf7bb21e2645ba806b47dcfa65bcca14b314fb80bd432904dd",
+      "signature": "unsigned; future local signing only"
+    }
+  }
+}

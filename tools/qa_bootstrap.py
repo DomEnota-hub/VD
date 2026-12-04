@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the real launcher in one process/network namespace with the emulator."""
 import os
+import hashlib
 from pathlib import Path
 import re
 import subprocess
@@ -9,6 +10,7 @@ import sys
 import time
 import xml.etree.ElementTree as ET
 from qa_ui import find_label, password_field, permission_deny_button
+from qa_photo import fixture_png, document_control, secure_focused_dialog, DOCUMENT_PACKAGES
 
 repo = Path(__file__).resolve().parents[1]
 sdk = Path(sys.argv[1]).resolve()
@@ -345,6 +347,142 @@ def native_pin_flow(package):
         "SAF/Share/provider lifecycle, imports or performance. No visual acceptance.\n")
 
 
+def native_photo_flow(package):
+    # This writes only one generated fixture to a fresh disposable CI emulator.
+    # The app receives it only through its visible ACTION_OPEN_DOCUMENT picker.
+    if (not existing or os.environ.get("GITHUB_ACTIONS") != "true" or
+            os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"):
+        raise RuntimeError("Photo acceptance requires a disposable GitHub-hosted emulator")
+    deadline = time.monotonic() + 60
+    while True:
+        tree = dump("photo-pin-ready.xml")
+        if password_field(tree, package, "Введите PIN-код") is not None:
+            break
+        if time.monotonic() >= deadline:
+            raise AssertionError("PIN throttle did not expire normally; no bypass allowed")
+        time.sleep(1)
+    fill_pin(package, "Введите PIN-код", "246810", "photo-unlock-after-security")
+    wait_app_node(package, lambda n: n.get("content-desc") == "Открыть меню", "photo-unlocked")
+    navigate_visual(package, "Все материалы")
+    wait_label(package, "0 материалов", "photo-empty-before-import")
+
+    filename = "arcanum-qa-photo.png"
+    png = fixture_png()
+    (out / "photo-fixture-source.png").write_bytes(png)
+    created = run("-s", "emulator-5554", "shell", "content", "insert", "--uri",
+        "content://media/external_primary/downloads", "--bind", "_display_name:s:" + filename,
+        "--bind", "mime_type:s:image/png", "--bind", "relative_path:s:Download/", "--bind", "is_pending:i:1")
+    (out / "photo-source-create.txt").write_text(created)
+    match = re.search(r"Inserted (content://media/external_primary/downloads/\d+)", created)
+    if not match:
+        raise AssertionError("Synthetic MediaStore Downloads row was not created")
+    source_uri = match.group(1)
+    written = subprocess.run([adb, "-s", "emulator-5554", "shell", "content", "write", "--uri", source_uri],
+        input=png, env=env, check=True, capture_output=True, timeout=30)
+    (out / "photo-source-write.txt").write_bytes(written.stdout + written.stderr)
+    run("-s", "emulator-5554", "shell", "content", "update", "--uri", source_uri, "--bind", "is_pending:i:0")
+    def source_bytes():
+        return subprocess.run([adb, "-s", "emulator-5554", "exec-out", "content", "read", "--uri", source_uri],
+            env=env, check=True, capture_output=True, timeout=30).stdout
+    original_hash = hashlib.sha256(png).hexdigest()
+    if hashlib.sha256(source_bytes()).hexdigest() != original_hash:
+        raise AssertionError("Synthetic source write/read integrity failed before app import")
+
+    tap(wait_app_node(package, lambda n: n.get("content-desc") == "Из файлов", "photo-import-fab"))
+    tap_wizard_label(package, "Из файлов", "photo-source-files")
+    tree = dump("photo-system-picker.xml")
+    target = document_control(tree, labels=(filename,))
+    if target is None:
+        roots = document_control(tree, descriptions=("Show roots", "Показать корневые папки", "Показать корневые каталоги"),
+                                 resources=("android:id/home",))
+        if roots is None:
+            raise AssertionError("System document picker roots control not observed")
+        tap(roots)
+        tree = dump("photo-picker-roots.xml")
+        downloads = document_control(tree, labels=("Downloads", "Загрузки", "Скачанные файлы"))
+        if downloads is None:
+            raise AssertionError("Downloads root not observed in actual system picker")
+        tap(downloads)
+        for attempt in range(12):
+            tree = dump(f"photo-picker-downloads-{attempt:02d}.xml")
+            target = document_control(tree, labels=(filename,))
+            if target is not None:
+                break
+            candidates = [node for node in tree.iter("node") if node.get("package") in DOCUMENT_PACKAGES and
+                          node.get("scrollable") == "true" and node.get("bounds")]
+            if candidates:
+                x1,y1,x2,y2 = bounds(max(candidates, key=lambda n:
+                    (bounds(n)[2]-bounds(n)[0])*(bounds(n)[3]-bounds(n)[1])))
+                run("-s", "emulator-5554", "shell", "input", "swipe", str((x1+x2)//2),
+                    str(y1+(y2-y1)*8//10), str(y1+(y2-y1)*2//10), "350")
+            time.sleep(1)
+        if target is None:
+            raise AssertionError("Generated photo not visible in actual Downloads picker")
+    tap(target)
+    assert_locked(package, "photo-picker-return-locked")
+    tree = dump("photo-selection-hidden-before-pin.xml")
+    if any(filename in n.get("text", "") or filename in n.get("content-desc", "")
+           for n in tree.iter("node") if n.get("package") == package):
+        raise AssertionError("Selected photo metadata leaked before PIN")
+    fill_pin(package, "Введите PIN-код", "246810", "photo-picker-return-pin")
+    wait_label(package, filename, "photo-confirmed-source-name")
+    tap_wizard_label(package, "Продолжить", "photo-continue")
+    wait_label(package, "Добавление материалов", "photo-confirmation-dialog")
+    tap_wizard_label(package, "Копировать", "photo-explicit-copy")
+    wait_label(package, "Исходники останутся на прежнем месте.", "photo-copy-mode-confirmed")
+    tap_wizard_label(package, "Добавить в очередь", "photo-enqueue")
+    wait_label(package, "Очередь импорта", "photo-queue")
+    wait_label(package, "Скопировано", "photo-queue-copy-completed")
+    for attempt in range(4):
+        tree = dump(f"photo-return-library-{attempt:02d}.xml")
+        if find_label(tree, package, "1 материал") is not None:
+            break
+        if find_label(tree, package, "Очередь импорта") is None:
+            raise AssertionError("Unexpected screen while closing import queue")
+        run("-s", "emulator-5554", "shell", "input", "keyevent", "4")
+    else:
+        raise AssertionError("Queue did not return to actual one-item library")
+    thumb = wait_app_node(package, lambda n: n.get("content-desc", "").startswith("Миниатюра: " + filename),
+                          "photo-real-thumbnail")
+    tap(thumb)
+    wait_app_node(package, lambda n: n.get("content-desc") == "Фото: " + filename, "photo-real-viewer-image")
+    wait_app_node(package, lambda n: n.get("text", "").startswith("960 × 640"), "photo-decoded-source-dimensions")
+    for attempt in range(6):
+        windows = run("-s", "emulator-5554", "shell", "dumpsys", "window")
+        (out / f"photo-protected-window-{attempt:02d}.txt").write_text(windows)
+        if secure_focused_dialog(windows, package):
+            break
+        time.sleep(1)
+    else:
+        raise AssertionError("Focused photo dialog did not retain FLAG_SECURE")
+    if hashlib.sha256(source_bytes()).hexdigest() != original_hash:
+        raise AssertionError("COPY modified or removed the source photo")
+    run("-s", "emulator-5554", "shell", "input", "keyevent", "3")
+    for attempt in range(12):
+        activities = run("-s", "emulator-5554", "shell", "dumpsys", "activity", "activities")
+        resumed = [line for line in activities.splitlines() if "topResumedActivity=" in line]
+        if resumed and all(package not in line for line in resumed):
+            break
+        time.sleep(1)
+    else:
+        raise AssertionError("Photo viewer did not leave foreground for HOME")
+    run("-s", "emulator-5554", "shell", "am", "start", "-W", "-n", package + "/com.domenota.arcanum.MainActivity")
+    assert_locked(package, "photo-home-return-locked")
+    tree = dump("photo-home-private-content-hidden.xml")
+    if any(filename in n.get("text", "") or filename in n.get("content-desc", "")
+           for n in tree.iter("node") if n.get("package") == package):
+        raise AssertionError("Photo or thumbnail metadata leaked after HOME lock")
+    (out / "photo-result.txt").write_text(
+        "PASS: actual API35 APK; ordinary system document picker selected generated PNG; "
+        "fresh PIN after picker; explicit COPY through visible confirmation; private foreground import; "
+        "queue completed as copied; real Room one-item library; decoded thumbnail; photo viewer960x640; "
+        "focused viewer dialog FLAG_SECURE; HOME/return hides photo and metadata; "
+        f"original retained SHA256={original_hash},bytes={len(png)}. Airplane mode.\n"
+        "No Room injection, unlock injection, internal-service permit injection, source deletion or release signing.\n"
+        "No screenshots: screenshot protection stayed enabled. XML/window/log evidence is not visual acceptance.\n"
+        "Not tested here: physical device, sensor, Share temporary-grant lifetime, >4GiB or large library/performance/update.\n")
+
+
 with (out / "emulator.log").open("w") as log:
     emulator = None if existing else subprocess.Popen([
         str(sdk / "emulator/emulator"), "-avd", "arcanum-workspace35",
@@ -476,6 +614,7 @@ with (out / "emulator.log").open("w") as log:
                 "Review all PNGs for visible app content, clipping, spacing, colors and reference match.\n")
         if not visual:
             native_pin_flow(package)
+            native_photo_flow(package)
         crash = run("-s", "emulator-5554", "logcat", "-b", "crash", "-d")
         (out / "crash.log").write_text(crash)
         assert "Process: " + package not in crash, crash
@@ -483,8 +622,10 @@ with (out / "emulator.log").open("w") as log:
             ("PASS: API35 existing CI emulator; " if existing else "PASS: API35 software emulator; ") + "debug install; real resolved launcher; airplane mode; " +
             ("explicit NONE onboarding, optional permissions skipped; " if visual else
              "PIN6 onboarding, actual OS permissions denied; ") +
-            "empty Room catalog 0 материалов; menu and About show actual version; no app crash.\n"
-            "Not a physical-device test. No import/viewer/performance/update scenario tested.\n"
+            "empty Room catalog 0 материалов; menu and About show actual version; no app crash.\n" +
+            ("Visual tier: no import/viewer scenario.\n" if visual else
+             "Actual photo picker/COPY/thumbnail/viewer/privacy evidence: photo-result.txt.\n") +
+            "Not a physical-device, load/performance or update test.\n"
         )
         print("PASS: real launcher, empty catalog, menu, About, airplane mode; no app crash", flush=True)
     finally:
