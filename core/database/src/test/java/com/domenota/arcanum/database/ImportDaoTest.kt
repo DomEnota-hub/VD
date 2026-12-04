@@ -28,6 +28,39 @@ class ImportDaoTest {
     private fun row(id: String = "i", batch: String = "b", ordinal: Int = 0, size: Long? = 5_000_000_000L) =
         ImportItemEntity(id, batch, ordinal, "content://test/$id", "$id.mp4", "video/mp4", "VIDEO", size)
 
+    @Test fun directSeasonImportUsesCommittedOrdinalAndPreservesConcurrentOccupant() = runBlocking<Unit> {
+        val relations=db.relationsDao()
+        relations.saveCollection(CollectionEntity("series","Series",kind="SERIES")){true}
+        val planned=batch(mode=ImportMode.COPY).copy(seriesId="series",season=2,firstEpisode=5)
+        dao.enqueue(planned,listOf(row("one",size=9),row("two",ordinal=1,size=9)))
+        dao.claimNext("b");dao.markVerified("one",9,hash);dao.commitVerified("one",2);dao.finishCopy("one")
+        val link=relations.memberships("one").single()
+        assertEquals(2,link.season);assertEquals(5,link.episode)
+        db.mediaDao().insert(MediaEntity("other","VIDEO","other.bin","Other","other.mp4","video/mp4",9,3,sha256=hash))
+        relations.applyEpisodeNumbering("series",listOf("other"),2,6,"",2,false){true}
+        dao.claimNext("b");dao.markVerified("two",9,hash);dao.commitVerified("two",4);dao.finishCopy("two")
+        assertNotNull(db.mediaDao().find("two"))
+        assertTrue(relations.memberships("two").isEmpty())
+        assertEquals("EPISODE_CONFLICT",dao.item("two")?.seriesIssue)
+        assertEquals(6,relations.memberships("other").single().episode)
+    }
+
+    @Test fun cancelQueuedAndVerifiedDuplicateSkipNeverReportMoveSuccess() = runBlocking<Unit> {
+        dao.enqueue(batch(),listOf(row("duplicate",size=9),row("queued",ordinal=1,size=9)))
+        dao.claimNext("b");dao.markVerified("duplicate",9,hash)
+        dao.markDuplicatePending("duplicate","DUPLICATE_ACTIVE")
+        assertEquals(1,dao.beginDuplicateSkip("duplicate"))
+        assertNull(dao.claimNext("b"))
+        assertEquals(1,dao.finishDuplicateSkip("duplicate"))
+        assertEquals("SKIPPED",dao.item("duplicate")?.state)
+        assertEquals(0,dao.cancelQueued("b"))
+        dao.pauseBatch("b")
+        assertEquals(1,dao.cancelQueued("b"))
+        assertEquals("BATCH_CANCELLED",dao.item("queued")?.errorCode)
+        assertEquals("SKIPPED",dao.item("queued")?.state)
+        assertEquals(0,dao.finishCopy("duplicate"))
+    }
+
     @Test fun onlyOneConsumerClaimsAndOrderIsStable() = runBlocking<Unit> {
         dao.enqueue(batch(), listOf(row("second", ordinal = 1), row("first")))
         val a = async { dao.claimNext() }

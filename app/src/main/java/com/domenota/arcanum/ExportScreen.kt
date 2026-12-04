@@ -115,7 +115,7 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
                 if(session!=null)dao.enqueueSelection(draft.id,tree.toString(),if(draft.copyOnly)"COPY" else mode,naming,layout,session,System.currentTimeMillis(),authorized,conflictPolicy,::name)
                 else {
                     val names=draft.mediaIds.map {name(requireNotNull(catalog.mediaDao().find(it)))}
-                    dao.enqueue(draft.id,tree.toString(),if(draft.copyOnly)"COPY" else mode,naming,layout,draft.mediaIds,names,System.currentTimeMillis(),authorized,conflictPolicy)
+                    dao.enqueue(draft.id,tree.toString(),if(draft.copyOnly)"COPY" else mode,naming,layout,draft.mediaIds,names,System.currentTimeMillis(),conflictPolicy,authorized)
                 }
                 selected=draft.id;added=true
             } }) { Text("Добавить в очередь") }

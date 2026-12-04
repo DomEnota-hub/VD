@@ -50,7 +50,9 @@ class PrivateRemovalMigrationTest {
                 .addMigrations(MIGRATION_4_5).build()
             try {
                 val exports=migrated.exportDao()
+                assertEquals("KEEP_BOTH",exports.batch("b")?.conflictPolicy)
                 val before=requireNotNull(exports.item("e"))
+                assertNull(before.backupUri)
                 assertEquals(5_000_000_000L,before.verifiedSize)
                 assertEquals(hash,before.verifiedSha256)
                 val journal=migrated.privateRemovalDao()

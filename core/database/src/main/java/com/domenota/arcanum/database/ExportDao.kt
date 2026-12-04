@@ -52,7 +52,7 @@ abstract class ExportDao {
 
     @Transaction
     open suspend fun enqueue(id: String,tree: String,mode: String,naming: String,layout: String,
-        materialIds: List<String>, names: List<String>,now: Long,authorized: () -> Boolean, conflictPolicy: String="KEEP_BOTH") {
+        materialIds: List<String>, names: List<String>,now: Long,conflictPolicy: String="KEEP_BOTH",authorized: () -> Boolean) {
         requireCatalogAccess(authorized)
         require(mode in setOf("MOVE","COPY") && naming in setOf("ORIGINAL","CATALOG") && layout in setOf("FLAT","KIND","CATEGORY","COLLECTION","SERIES") &&
             conflictPolicy in setOf("KEEP_BOTH","SKIP","REPLACE_BACKUP"))
