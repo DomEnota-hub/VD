@@ -82,8 +82,7 @@ data class ExportBatchEntity(@PrimaryKey val id: String, val treeUri: String, va
     val naming: String, val layout: String, val createdAt: Long, val state: String = "PAUSED")
 
 @Entity(tableName = "export_items", foreignKeys = [
-    ForeignKey(entity = ExportBatchEntity::class, parentColumns = ["id"], childColumns = ["batchId"], onDelete = ForeignKey.CASCADE),
-    ForeignKey(entity = MediaEntity::class, parentColumns = ["id"], childColumns = ["mediaId"], onDelete = ForeignKey.RESTRICT)
+    ForeignKey(entity = ExportBatchEntity::class, parentColumns = ["id"], childColumns = ["batchId"], onDelete = ForeignKey.CASCADE)
 ], indices = [Index(value = ["batchId", "ordinal"], unique = true), Index(value = ["batchId", "mediaId"], unique = true), Index("mediaId"), Index("state")])
 data class ExportItemEntity(@PrimaryKey val id: String, val batchId: String, val mediaId: String,
     val ordinal: Int, val name: String, val state: String = "QUEUED", val destinationUri: String? = null,

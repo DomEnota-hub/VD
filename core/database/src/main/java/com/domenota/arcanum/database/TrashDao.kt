@@ -25,6 +25,7 @@ abstract class TrashDao {
     protected abstract suspend fun markTrashed(id: String, now: Long): Int
 
     @Query("""UPDATE media SET trashedAt = NULL WHERE id = :id AND trashedAt = :expected
+        AND NOT EXISTS (SELECT 1 FROM private_removals r WHERE r.mediaId=media.id AND r.state='PENDING')
         AND NOT EXISTS (SELECT 1 FROM source_removal_attempts a WHERE a.itemId = media.id
             AND a.state IN ('REQUESTED', 'EXECUTING', 'UNKNOWN'))""")
     protected abstract suspend fun restoreStamped(id: String, expected: Long): Int

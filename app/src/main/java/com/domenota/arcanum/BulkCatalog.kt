@@ -51,6 +51,7 @@ internal class BulkCatalog(private val db: CatalogDatabase,private val authorize
         val stamp=if(undo)"AND s.expectedTrashAt=m.trashedAt" else ""
         db.openHelper.writableDatabase.execSQL("""UPDATE media SET trashedAt=NULL WHERE id IN
             (SELECT m.id FROM media m JOIN selection_entries s ON s.mediaId=m.id WHERE s.sessionId=? AND m.trashedAt IS NOT NULL $stamp
+            AND NOT EXISTS(SELECT 1 FROM private_removals r WHERE r.mediaId=m.id AND r.state='PENDING')
             AND NOT EXISTS(SELECT 1 FROM source_removal_attempts a WHERE a.itemId=m.id AND a.state IN ('REQUESTED','EXECUTING','UNKNOWN')))""",arrayOf(session))
     }
 }
