@@ -2,13 +2,14 @@ package com.domenota.arcanum.database
 
 import androidx.room.Dao
 import androidx.room.Query
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
 data class OperationJournalRow(val kind: String,val id: String,val batchId: String?,val name: String,
     val startedAt: Long,val state: String,val error: String?,val bytes: Long,val unfinished: Boolean)
 
 @Dao
-interface OperationJournalDao {
+abstract class OperationJournalDao {
     /** Actual durable state, not an independent log that can claim a false completion.
      * Terminal evidence remains in the underlying tables even when hidden from history. */
     @Query("""SELECT * FROM (
@@ -30,5 +31,61 @@ interface OperationJournalDao {
         WHERE (unfinished=1 OR startedAt>=:since) AND (:kind='ALL' OR kind=:kind)
         AND (:errors=0 OR error IS NOT NULL OR state IN ('FAILED','REVIEW_REQUIRED','UNKNOWN','PENDING'))
         ORDER BY startedAt DESC,kind,id LIMIT :limit OFFSET :offset""")
-    fun observe(since: Long,kind: String,errors: Boolean,limit: Int=50,offset: Int=0): Flow<List<OperationJournalRow>>
+    abstract fun observe(since: Long,kind: String,errors: Boolean,limit: Int=50,offset: Int=0): Flow<List<OperationJournalRow>>
+
+    // A whole batch must be resolved. Retain cancelled-copy stages, failed/retryable
+    // items, unknown source outcomes and any pending private removal evidence.
+    @Query("""SELECT b.id FROM import_batches b WHERE b.createdAt<:before
+        AND NOT EXISTS(SELECT 1 FROM import_items i WHERE i.batchId=b.id AND
+            NOT (i.state='COMPLETED' OR (i.state='SKIPPED' AND COALESCE(i.errorCode,'')='DUPLICATE_SKIPPED') OR
+            (i.state='SOURCE_RETAINED' AND COALESCE(i.errorCode,'') IN ('MOVE_SOURCE_SKIPPED','DUPLICATE_KEEP_BOTH_SOURCE_RETAINED'))))
+        AND NOT EXISTS(SELECT 1 FROM import_items i JOIN source_removal_attempts a ON a.itemId=i.id
+            WHERE i.batchId=b.id AND (a.state NOT IN ('REMOVED','RETAINED') OR a.finishedAt IS NULL OR a.finishedAt>=:before))
+        AND NOT EXISTS(SELECT 1 FROM import_items i JOIN media m ON m.id=i.id
+            WHERE i.batchId=b.id AND m.addedAt>=:before)
+        ORDER BY b.createdAt,b.id LIMIT 100""")
+    protected abstract suspend fun resolvedImports(before: Long): List<String>
+    @Query("""DELETE FROM source_removal_attempts WHERE state IN ('REMOVED','RETAINED')
+        AND itemId IN (SELECT id FROM import_items WHERE batchId IN (:batches))""")
+    protected abstract suspend fun eraseTerminalAttempts(batches: List<String>): Int
+    @Query("DELETE FROM import_batches WHERE id IN (:batches)")
+    protected abstract suspend fun eraseImports(batches: List<String>): Int
+    @Query("""SELECT b.id FROM export_batches b WHERE b.createdAt<:before AND b.state IN ('FINISHED','CANCELLED')
+        AND NOT EXISTS(SELECT 1 FROM export_items i WHERE i.batchId=b.id AND
+            NOT (i.state IN ('COPIED','MOVED') OR (i.state='SKIPPED' AND i.destinationUri IS NULL)
+                 OR (b.state='CANCELLED' AND i.state='QUEUED' AND i.destinationUri IS NULL)))
+        AND NOT EXISTS(SELECT 1 FROM private_removals r JOIN export_items i ON i.id=r.exportItemId
+            WHERE i.batchId=b.id AND (r.state!='DONE' OR r.createdAt>=:before))
+        ORDER BY b.createdAt,b.id LIMIT 100""")
+    protected abstract suspend fun resolvedExports(before: Long): List<String>
+    @Query("""DELETE FROM private_removals WHERE state='DONE' AND exportItemId IN
+        (SELECT id FROM export_items WHERE batchId IN (:batches))""")
+    protected abstract suspend fun eraseExportRemovalEvidence(batches: List<String>): Int
+    @Query("DELETE FROM export_batches WHERE id IN (:batches)")
+    protected abstract suspend fun eraseExports(batches: List<String>): Int
+    @Query("""DELETE FROM private_removals WHERE mediaId IN
+        (SELECT r.mediaId FROM private_removals r WHERE r.purpose='PURGE' AND r.state='DONE'
+        AND r.createdAt<:before AND NOT EXISTS(SELECT 1 FROM media m WHERE m.id=r.mediaId)
+        ORDER BY r.createdAt,r.mediaId LIMIT 100)""")
+    protected abstract suspend fun erasePurges(before: Long): Int
+
+    /** Metadata only, bounded per transaction. Caller serializes against transfer workers. */
+    @Transaction
+    open suspend fun pruneResolved(before: Long,authorized: ()->Boolean): Int {
+        require(before>=0);requireCatalogAccess(authorized)
+        val imports=resolvedImports(before)
+        val exports=resolvedExports(before)
+        var removed=0
+        if(imports.isNotEmpty()){
+            eraseTerminalAttempts(imports)
+            removed+=eraseImports(imports)
+        }
+        if(exports.isNotEmpty()){
+            eraseExportRemovalEvidence(exports)
+            removed+=eraseExports(exports)
+        }
+        removed+=erasePurges(before)
+        requireCatalogAccess(authorized)
+        return removed
+    }
 }

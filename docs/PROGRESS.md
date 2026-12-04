@@ -1,3 +1,9 @@
+# 04.12.2026 — физическая очистка истории
+
+Журнал теперь физически удаляет завершённые import/export batches и terminal purge records, по 100 записей каждого типа за транзакцию, с проверкой auth и shared transfer mutex. 30-дневная очистка при открытии журнала, ручная по подтверждённому cutoff; не трогаются файлы, незавершённые/неопределённые операции, частичные/cancelled staging, недавние catalog commit и pending private removal. Отдельные записи смешанных/неразрешённых очередей сохраняются. Убрано прежнее скрытие через hidden_before. Добавлена Room регрессия old/recent/unfinished/partial/authorization. Android не компилирован, Full не запущен.
+
+---
+
 # 04.12.2026 — фоновый экспорт
 
 Добавлена внутренняя non-exported dataSync ExportService: отдельный одноразовый batch nonce через фактический foreground security gate, generic SECRET notification без имён, ограниченный wake lease, START_NOT_STICKY, один активный экспорт. Принятая явно COPY/MOVE очередь продолжается при сворачивании и блокировке, без разблокировки UI. После смерти процесса восстановление только явным продолжением. UI наблюдает runtime, выход из экрана не отменяет работу; пауза/отмена инвалидируют разрешение до выхода worker, повтор не стартует поверх завершающегося run. start/pause transitions не переписывают FINISHED/CANCELLED. Добавлены runtime regression и проверка merged manifest для нового service. Без новых permissions. Код не компилирован, Full не запущен. Нативная QA фонового MOVE и системных уведомлений требуется.
