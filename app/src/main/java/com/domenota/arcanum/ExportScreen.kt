@@ -22,12 +22,13 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
     onChooseFolder: () -> Unit,onClose: () -> Unit) {
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
-    var mode by rememberSaveable(draft.id) { mutableStateOf(if(draft.copyOnly || !TransferAcceptance.PRIVATE_SOURCE_REMOVAL) "COPY" else "MOVE") }
-    var naming by rememberSaveable(draft.id) { mutableStateOf("ORIGINAL") }
-    var layout by rememberSaveable(draft.id) { mutableStateOf("FLAT") }
-    var conflictPolicy by rememberSaveable(draft.id) { mutableStateOf("KEEP_BOTH") }
+    val defaults=remember(context){transferPrefs(context)}
+    var mode by rememberSaveable(draft.id) { mutableStateOf(if(draft.copyOnly || !TransferAcceptance.PRIVATE_SOURCE_REMOVAL) "COPY" else defaults.getString("export_mode","MOVE").takeIf {it in setOf("COPY","MOVE")} ?: "MOVE") }
+    var naming by rememberSaveable(draft.id) { mutableStateOf(defaults.getString("export_naming","ORIGINAL").takeIf {it in setOf("ORIGINAL","CATALOG")} ?: "ORIGINAL") }
+    var layout by rememberSaveable(draft.id) { mutableStateOf(defaults.getString("export_layout","FLAT").takeIf {it in setOf("FLAT","KIND","CATEGORY","COLLECTION","SERIES")} ?: "FLAT") }
+    var conflictPolicy by rememberSaveable(draft.id) { mutableStateOf(defaults.getString("export_conflict","KEEP_BOTH").takeIf {it in setOf("KEEP_BOTH","SKIP")} ?: "KEEP_BOTH") }
     var added by rememberSaveable(draft.id) { mutableStateOf(false) }
-    var selected by rememberSaveable(draft.id) { mutableStateOf<String?>(null) }
+    var selected by rememberSaveable(draft.id) { mutableStateOf(draft.initialBatch) }
     var batchRows by remember { mutableStateOf(emptyList<ExportBatchEntity>()) }
     var rows by remember(selected) { mutableStateOf(emptyList<ExportItemEntity>()) }
     var page by remember(selected) { mutableIntStateOf(0) }

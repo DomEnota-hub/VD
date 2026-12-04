@@ -29,4 +29,5 @@
     <string name="import_notification_channel">Импорт</string>
     <string name="import_notification_title">Импорт материалов</string>
     <string name="import_notification_running">Операция выполняется в фоне. Откройте Arcanum для просмотра прогресса.</string>
+    <string name="operations_journal">Журнал операций</string>
 </resources>

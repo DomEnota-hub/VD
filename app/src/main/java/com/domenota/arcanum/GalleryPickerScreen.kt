@@ -316,7 +316,8 @@ private fun GalleryTile(source: ImportSource, selected: Boolean, enabled: Boolea
 @Composable
 internal fun ImportConfirmationDialog(summary: SourceSummary, busy: Boolean,
                                       onDismiss: () -> Unit, onConfirm: (ImportMode) -> Unit) {
-    var mode by remember { mutableStateOf(ImportMode.MOVE) }
+    val context=androidx.compose.ui.platform.LocalContext.current
+    var mode by remember { mutableStateOf(if(transferPrefs(context).getString("import_mode","MOVE")=="COPY")ImportMode.COPY else ImportMode.MOVE) }
     AlertDialog(onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(stringResource(R.string.import_confirmation)) },
         text = {

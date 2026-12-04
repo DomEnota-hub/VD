@@ -25,6 +25,7 @@ abstract class CatalogDatabase : RoomDatabase() {
     abstract fun selectionDao(): SelectionDao
     abstract fun exportDao(): ExportDao
     abstract fun privateRemovalDao(): PrivateRemovalDao
+    abstract fun operationJournalDao(): OperationJournalDao
 
     companion object {
         private const val DATABASE_NAME = "arcanum-catalog.db"

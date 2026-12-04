@@ -30,7 +30,7 @@ private enum class Destination(val title: Int) {
     LIBRARY(R.string.library), FAVORITES(R.string.favorites), CONTINUE(R.string.continue_watching),
     CATEGORIES(R.string.categories), COLLECTIONS(R.string.collections), TAGS(R.string.tags),
     PEOPLE(R.string.people), MARKERS(R.string.markers), TRASH(R.string.trash),
-    SETTINGS(R.string.settings), ABOUT(R.string.about)
+    JOURNAL(R.string.operations_journal), SETTINGS(R.string.settings), ABOUT(R.string.about)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -45,7 +45,9 @@ fun ArcanumRoot(
     onExportSelection: ((String,Boolean)->Unit)?=null,
     importNotice: Int? = null,
     importPanel: (@Composable () -> Unit)? = null,
-    libraryAuthorized: (() -> Boolean)? = null
+    libraryAuthorized: (() -> Boolean)? = null,
+    onOpenImportBatch: ((String)->Unit)?=null,
+    onOpenExportBatch: ((String)->Unit)?=null
 ) {
     var destination by rememberSaveable { mutableStateOf(Destination.LIBRARY) }
     val drawer = rememberDrawerState(DrawerValue.Closed)
@@ -84,10 +86,7 @@ fun ArcanumRoot(
                         }
                     }
                     HorizontalDivider(Modifier.padding(vertical = 6.dp), color = foreground.copy(alpha = .24f))
-                    if (onExport != null) NavigationDrawerItem(label = { Text("Журнал экспорта") },
-                        selected = false, onClick = { scope.launch { drawer.close() }; onExport(emptyList()) },
-                        icon = { Icon(Icons.Default.FileUpload, null) })
-                    Destination.entries.forEach { item ->
+                     Destination.entries.forEach { item ->
                         if (item in listOf(Destination.CATEGORIES, Destination.TRASH, Destination.SETTINGS)) {
                             HorizontalDivider(Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                                 color = foreground.copy(alpha = .24f))
@@ -106,6 +105,7 @@ fun ArcanumRoot(
                                 Destination.PEOPLE -> Icons.Default.People
                                 Destination.MARKERS -> Icons.Default.BookmarkBorder
                                 Destination.TRASH -> Icons.Default.DeleteOutline
+                                Destination.JOURNAL -> Icons.Default.History
                                 Destination.SETTINGS -> Icons.Default.Settings
                                 Destination.ABOUT -> Icons.Default.Info
                             }, null) },
@@ -184,6 +184,11 @@ fun ArcanumRoot(
                         val gate=libraryAuthorized
                         if(gate!=null && gate())AnnotationHub(catalog,gate,Modifier.weight(1f),onShare=onShare)
                     }
+                    Destination.JOURNAL -> {
+                        val gate=libraryAuthorized
+                        if(gate!=null && gate())OperationJournal(catalog,gate,onOpenImportBatch,onOpenExportBatch,onExport,
+                            Modifier.weight(1f))
+                    }
                     Destination.SETTINGS -> {
                         val gate=libraryAuthorized
                         if(gate!=null && gate())CatalogSettings(catalog,gate,securitySettings)
@@ -194,6 +199,7 @@ fun ArcanumRoot(
                         Text(stringResource(R.string.version, BuildConfig.VERSION_NAME))
                         Text(stringResource(R.string.offline_description))
                         Text(stringResource(R.string.development_status), style = MaterialTheme.typography.bodySmall)
+                        ComponentVersions()
                     }
                 }
             }

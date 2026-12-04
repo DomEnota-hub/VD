@@ -61,9 +61,12 @@ internal fun PhotoViewer(item: MediaEntity, photos: PrivatePhotos, onClose: () -
     var controls by remember(item.id) { mutableStateOf(true) }
     var revision by remember(item.id) { mutableIntStateOf(0) }
     var rotation by remember(item.id) { mutableIntStateOf(0) }
-    var strip by remember {mutableStateOf(false)}
+    val photoContext=LocalContext.current
+    val options=remember(photoContext){photoPrefs(photoContext)}
+    var strip by remember {mutableStateOf(options.getBoolean("strip",false))}
     var jump by remember {mutableStateOf<String?>(null)}
     LaunchedEffect(item.id,contextItems,photos) {
+        if(!options.getBoolean("prefetch",true))return@LaunchedEffect
         delay(180)
         val index=contextItems.indexOfFirst {it.id==item.id}
         if(index>=0)for(row in listOfNotNull(contextItems.getOrNull(index+1),contextItems.getOrNull(index-1))) {
@@ -157,7 +160,7 @@ private fun PrivateZoomablePhoto(
 
     LaunchedEffect(uri, item.sha256, photos) {
         try {
-            animation=photos.animation(item)
+            animation=if(photoPrefs(context).getBoolean("animation",true))photos.animation(item) else null
             decoded=photos.photo(item)
         }
         catch (cancelled: CancellationException) { throw cancelled }
