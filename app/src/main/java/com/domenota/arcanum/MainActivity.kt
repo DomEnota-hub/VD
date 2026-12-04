@@ -267,7 +267,8 @@ class MainActivity : FragmentActivity() {
                                     onCancel = { gallerySession = null },
                                     onConfirm = { sources, mode -> confirmGalleryImport(session, sources, mode) },
                                     thumbnailLoader = thumbnails, permissionRevision = galleryPermissionRevision,
-                                    catalog=arcanum.catalog,onConfirmSeries={sources,mode,plan->confirmGalleryImport(session,sources,mode,plan)})
+                                    catalog=arcanum.catalog,onConfirmSeries={sources,mode,plan->confirmGalleryImport(session,sources,mode,plan)},
+                                    onRequestOriginal=::requestOriginalMedia)
                             }
                         } else if (canUseImportUi() && exportInbox.draft != null) {
                             ExportScreen(requireNotNull(exportInbox.draft), arcanum.catalog, ::canUseImportUi,
@@ -434,6 +435,13 @@ class MainActivity : FragmentActivity() {
             queueOpen = false
         }
         setIntent(Intent(this, MainActivity::class.java))
+    }
+
+    private fun requestOriginalMedia() {
+        if(!canUseImportUi() || Build.VERSION.SDK_INT<29)return
+        expectedPermissionDeparture=true
+        try {galleryPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_MEDIA_LOCATION))}
+        catch(_: Exception){expectedPermissionDeparture=false;importNotice=R.string.import_picker_failed}
     }
 
     private fun requestGalleryPermissions() {

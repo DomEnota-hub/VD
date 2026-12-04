@@ -85,6 +85,7 @@ internal fun photoPrefs(context: Context)=context.getSharedPreferences("photo_op
                 add(Manifest.permission.POST_NOTIFICATIONS to "Уведомления")
                 if(Build.VERSION.SDK_INT>=34)add(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED to "Выбранные фото и видео")
             }else add(Manifest.permission.READ_EXTERNAL_STORAGE to "Чтение файлов")
+            if(Build.VERSION.SDK_INT>=29)add(Manifest.permission.ACCESS_MEDIA_LOCATION to "Исходные метаданные фото (для переноса)")
         }
     }
     val rows=remember(revision){permissions.map {(permission,label)->label to (ContextCompat.checkSelfPermission(context,permission)==PackageManager.PERMISSION_GRANTED)}}

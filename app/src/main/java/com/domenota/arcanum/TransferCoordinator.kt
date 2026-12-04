@@ -26,9 +26,10 @@ internal interface ImportFileAccess {
     suspend fun verifyCandidate(media: MediaEntity): Boolean
 }
 
-internal class PrivateImportFiles(private val store: PrivateFileStore) : ImportFileAccess {
+internal class PrivateImportFiles(private val store: PrivateFileStore,
+    private val sourceUri: (ImportItemEntity)->String = {it.sourceUri}) : ImportFileAccess {
     override suspend fun copy(row: ImportItemEntity, progress: suspend (Long) -> Unit): VerifiedFile =
-        store.importUri(row.id, row.sourceUri, row.expectedSize, progress)
+        store.importUri(row.id, sourceUri(row), row.expectedSize, progress)
 
     override suspend fun verify(row: ImportItemEntity): Boolean =
         store.verifyPublished(row.id, requireNotNull(row.verifiedSize), requireNotNull(row.verifiedSha256))

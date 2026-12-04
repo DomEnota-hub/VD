@@ -61,7 +61,8 @@ internal fun GalleryPickerScreen(
     thumbnailLoader: GalleryThumbnailLoader? = null,
     permissionRevision: Int = 0,
     catalog: CatalogDatabase?=null,
-    onConfirmSeries: (suspend (List<ImportSource>,ImportMode,ImportSeriesPlan)->Unit)?=null
+    onConfirmSeries: (suspend (List<ImportSource>,ImportMode,ImportSeriesPlan)->Unit)?=null,
+    onRequestOriginal: (()->Unit)?=null
 ) {
     val selection = remember(data) { GallerySelection() }
     val coroutineScope = rememberCoroutineScope()
@@ -162,6 +163,12 @@ internal fun GalleryPickerScreen(
             OutlinedButton(onClick = onRequestPermissions, enabled = !busy) {
                 Text(stringResource(R.string.import_permissions))
             }
+        }
+        val originalContext=androidx.compose.ui.platform.LocalContext.current
+        if(onRequestOriginal!=null && android.os.Build.VERSION.SDK_INT>=29 &&
+            !remember(permissionRevision){hasOriginalMediaAccess(originalContext)}) {
+            OutlinedButton(onClick=onRequestOriginal,enabled=!busy) {Text("Доступ к оригиналам")}
+            Text("Для точного переноса из галереи Android запрашивает доступ к исходным метаданным фото. Разрешение необязательно; без него оригинал может остаться на месте. После изменения прав выберите файлы заново.",style=MaterialTheme.typography.bodySmall)
         }
         if (scopes.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),

@@ -107,7 +107,9 @@ class ImportService : Service() {
     }
 
     private suspend fun execute(command: Command) = coroutineScope {
-        val coordinator = TransferCoordinator(app.catalog.importDao(), PrivateImportFiles(PrivateFileStore(app)),
+        val coordinator = TransferCoordinator(app.catalog.importDao(), PrivateImportFiles(PrivateFileStore(app)) { row ->
+                originalImportUri(app,row.sourceUri)
+            },
             { app.importRuntime.isActive(command.runId) })
         val observer = launch { coordinator.progress.collect { app.importRuntime.progress(command.runId, it) } }
         try {
