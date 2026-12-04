@@ -147,6 +147,10 @@ class PhotoImportFlowTest {
             compose.onAllNodesWithContentDescription("Фото: $title").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithTag("photo_viewer_image").assertExists()
+        compose.onNodeWithTag("viewer_action_bar").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Ещё").assertIsDisplayed()
+        compose.onNodeWithContentDescription("В избранное").assertIsDisplayed()
+        compose.onNodeWithContentDescription("В корзину").assertIsDisplayed()
         val dialog=requireNotNull(ShadowDialog.getLatestDialog())
         assertTrue(dialog.window!!.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE!=0)
         activity!!.userLeaving()
