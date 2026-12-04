@@ -1,6 +1,6 @@
 # Контрольная точка остановки — 04.12.2026
 
-Ветка arcanum/security-ui-prep; исходная база84f8680626e164f8ce379430a29de701a24b3e0b. Точный новый SHA — HEAD этой контрольной точки и актуальная «Сводка.md». Full52 run47308582695 FAILED:258 XML,1 failure (app163: warmShare... API26, DrawerState density). Native пикер/фото не выполнялся. Подробный stack trace/границы: docs/audits/2026-12-04-full52-failure.json и 2026-12-04-full52-stabilization.md.
+Ветка arcanum/security-ui-prep; исходная база84f8680626e164f8ce379430a29de701a24b3e0b. Функциональный checkpoint:2648c9481d20ecbf1190ec94b512abaf4f552ec5; последующий docs-коммит фиксирует только этот SHA. Точный HEAD — актуальная «Сводка.md». Full52 run47308582695 FAILED:258 XML,1 failure (app163: warmShare... API26, DrawerState density). Native пикер/фото не выполнялся. Подробный stack trace/границы: docs/audits/2026-12-04-full52-failure.json и 2026-12-04-full52-stabilization.md.
 
 Исправлена преждевременная композиция каталога между unlocked и завершением busy; активный changeStage оставлен. Изолированная controlled-busy регрессия2/2 и inbox/reauth control2/2 GREEN. В совместной группе прежние6 Share/PIN SUCCESS, затем controlled-busy API26 без прогресса; локальный запуск остановлен по лимиту, lint/debug не достигнуты. Тесты не исключены; стабилизация не закончена. APK84f8680 остаются debug-test и release-unsigned, они без этого fix и без принятого native QA.
 
