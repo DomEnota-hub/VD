@@ -258,6 +258,86 @@ class PrivateFileStore(
             actual.size == expectedSize && hex(actual.hash) == expectedSha256
         }
 
+    /**
+     * Prepared copy-only export boundary. Destination is an exclusive new target
+     * reserved by a future authorized adapter, never a caller-controlled raw path.
+     * Adapter must not overwrite, alias the source, or expose a completed file
+     * before verification. No production destination adapter is wired yet.
+     */
+    suspend fun copyToNewExport(name: String, expectedSize: Long, expectedSha256: String,
+                                destination: ExportCopyTarget, isAuthorized: () -> Boolean,
+                                onProgress: suspend (Long) -> Unit = {}): ExportCopyReceipt =
+        withContext(Dispatchers.IO) {
+            importMutex.withLock {
+                require(BASENAME.matches(name))
+                require(expectedSize >= 0L && Regex("[0-9a-f]{64}").matches(expectedSha256))
+                val coroutineContext = currentCoroutineContext()
+                fun checkAccess() {
+                    coroutineContext.ensureActive()
+                    if (!isAuthorized()) throw kotlinx.coroutines.CancellationException("Export authorization revoked")
+                }
+                checkAccess()
+                val target = file(Uri.fromFile(File(directory(), name)).toString())
+                if (!target.isFile || target.length() != expectedSize) throw IOException("Private source unavailable")
+                val before = target.inputStream().use { fingerprint(it, coroutineContext, ::checkAccess) }
+                if (before.size != expectedSize || hex(before.hash) != expectedSha256) {
+                    throw IOException("Private source verification failed")
+                }
+                checkAccess()
+                val available = destination.availableBytes()
+                checkAccess()
+                // Null is unknown, not zero or proof of sufficient capacity.
+                if (available != null && available < expectedSize) {
+                    throw InsufficientStorageException(available.coerceAtLeast(0L), expectedSize)
+                }
+                val digest = MessageDigest.getInstance("SHA-256")
+                var copied = 0L
+                var reported = 0L
+                var opened = false
+                checkAccess()
+                destination.writeNewAndSync { output ->
+                    check(!opened) { "Destination requested more than one write" }
+                    opened = true
+                    checkAccess()
+                    require(file(Uri.fromFile(target).toString()) == target)
+                    target.inputStream().use { input ->
+                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                        while (true) {
+                            checkAccess()
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            if (count == 0) continue
+                            checkAccess()
+                            val next = Math.addExact(copied, count.toLong())
+                            if (next > expectedSize) throw IOException("Private source changed")
+                            output.write(buffer, 0, count)
+                            digest.update(buffer, 0, count)
+                            copied = next
+                            if (copied - reported >= PROGRESS_STEP) {
+                                onProgress(copied)
+                                reported = copied
+                            }
+                        }
+                    }
+                    checkAccess()
+                    if (copied != expectedSize || hex(digest.digest()) != expectedSha256) {
+                        throw IOException("Private source changed during export")
+                    }
+                    if (reported != copied || copied == 0L) onProgress(copied)
+                    checkAccess()
+                    output.flush()
+                }
+                checkAccess()
+                check(opened) { "Destination did not execute its write" }
+                val actual = destination.openReadBack().use { fingerprint(it, coroutineContext, ::checkAccess) }
+                checkAccess()
+                if (actual.size != expectedSize || hex(actual.hash) != expectedSha256) {
+                    throw IOException("Export destination verification failed")
+                }
+                ExportCopyReceipt(actual.size, hex(actual.hash))
+            }
+        }
+
     fun owns(uri: String): Boolean = try { file(uri); true } catch (_: Exception) { false }
 
     /** Includes missing targets for idempotent crash recovery; rejects traversal and links. */
@@ -295,15 +375,18 @@ class PrivateFileStore(
 
     private data class Fingerprint(val size: Long, val hash: ByteArray)
 
-    private fun fingerprint(input: InputStream, coroutineContext: CoroutineContext): Fingerprint {
+    private fun fingerprint(input: InputStream, coroutineContext: CoroutineContext,
+                            checkAccess: () -> Unit = {}): Fingerprint {
         val digest = MessageDigest.getInstance("SHA-256")
         var size = 0L
         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
         while (true) {
             coroutineContext.ensureActive()
+            checkAccess()
             val count = input.read(buffer)
             if (count < 0) break
             if (count == 0) continue
+            checkAccess()
             digest.update(buffer, 0, count)
             size = Math.addExact(size, count.toLong())
         }
