@@ -1,3 +1,15 @@
+# Исправление собственного permission departure:247 локально
+
+Полный локальный testDebugUnitTest+core:model:test+lintDebug+assembleDebug+assembleRelease: BUILD SUCCESSFUL3m23s,482 задачи (28 выполнены/454 up-to-date).247/247,0 failures/errors/skipped. Lint0 ошибок/22 предупреждения; actual unsigned release/private dataSync/no INTERNET/backup/package проверка passed. Python22/22 и syntax warnings-as-errors PASS. Debug временно подписан стандартным test сертификатом, release без подписи. Service/activity-ingress UI всё ещё не подключены.
+
+Full33 attempt2 реально показал userLeaving=true для собственного GrantPermissionsActivity и ложный lock после двух отказов. MainActivity теперь ожидает только один hint непосредственно перед фактическим RequestMultiplePermissions launch. Он потребляется один раз; очищается на callback/resume/stop/ошибке/пустом запросе. Обычный HOME, onStop, screen-off/manual gate сохранены. Политика screenshot/recents не менялась, никакого blanket-ignore пока permissionInFlight.
+
+Регрессия собственного hint API26/35 сначала RED (после корректировки host AndroidX signature permission fixture), затем GREEN. Отдельный MainActivityPermissionGateTest создаёт настоящий unfinished SetupStore через acceptWelcome/protectionConfigured;4 case own-hint/no-hint + следующий обычный HOME. Не меняет prefs завершённого live store, как первая нестабильная фикстура. Все старые5 MainActivityGate и6 default ApplicationSession также проходят;15 targeted, затем общий247. Native устройство это не заменяет.
+
+В native QA добавлена отдельная реальная OS boundary проверка: shell start-foreground-service обязан получить именно not-exported, а не просто отказ недействительного nonce. stdout+stderr/exit сохраняются; действительный permit/файлы не вводятся. Подготовлено, ещё не выполнено. Форма отказа сверена с Android15 AOSP ActivityManagerShellCommand/ActiveServices. Новый Full один раз на проверенной группе service+gate. Не считать прежние failed runs успешными.
+
+---
+
 # Service не является разблокировкой UI
 
 ImportService получает только one-use batch run permit, non-exported и non-sticky. После consumption продолжает подтверждённую операцию при закрытом UI по A18; новый start выдаётся через foreground VM gate. Host actual-bytes test с настоящим PIN оставляет UI locked. Closure/timeout отзывает execution registry до позднего provider response; private source не удаляется. Runtime memory-bound, notification SECRET/no names/URI, release merged manifest проверяет закрытую service поверхность. Настоящая OS/permission/lifecycle приёмка service ещё открыта, Activity UI start не подключён.

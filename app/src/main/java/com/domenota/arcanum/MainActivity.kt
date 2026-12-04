@@ -33,8 +33,10 @@ class MainActivity : FragmentActivity() {
     private lateinit var security: SecurityViewModel
     private lateinit var prompt: BiometricPrompt
     private var receiverRegistered = false
+    private var expectedPermissionDeparture = false
 
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        expectedPermissionDeparture = false
         security.permissionsEnded()
     }
     private val screenOffReceiver = object : BroadcastReceiver() {
@@ -142,15 +144,20 @@ class MainActivity : FragmentActivity() {
 
     override fun onResume() {
         super.onResume()
+        expectedPermissionDeparture = false
         refreshForeground()
         if (security.requestBiometric(automatic = true)) showPrompt()
     }
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        // HOME can be followed by resume before Android delivers onStop.
-        // This callback denotes a user-chosen departure, unlike ordinary
-        // pauses caused by our own permission or biometric dialogs.
+        // Android also sets userLeaving for our own permission Activity.
+        // Consume only its expected launch; a later HOME still follows the gate.
+        if (expectedPermissionDeparture) {
+            expectedPermissionDeparture = false
+            return
+        }
+        // HOME can resume before Android delivers onStop.
         leaveForeground()
     }
 
@@ -165,6 +172,7 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onStop() {
+        expectedPermissionDeparture = false
         // Rotation retains the VM. A prior user-leave hint keeps the original
         // deadline: leaveForeground is idempotent until the next resume.
         if (!isChangingConfigurations) leaveForeground()
@@ -212,8 +220,16 @@ class MainActivity : FragmentActivity() {
                 add(Manifest.permission.POST_NOTIFICATIONS)
             } else add(Manifest.permission.READ_EXTERNAL_STORAGE)
         }.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
-        if (requested.isEmpty()) security.permissionsEnded()
-        else try { permissionLauncher.launch(requested.toTypedArray()) }
-        catch (_: Exception) { security.permissionsEnded(failed = true) }
+        if (requested.isEmpty()) {
+            expectedPermissionDeparture = false
+            security.permissionsEnded()
+        } else {
+            expectedPermissionDeparture = true
+            try { permissionLauncher.launch(requested.toTypedArray()) }
+            catch (_: Exception) {
+                expectedPermissionDeparture = false
+                security.permissionsEnded(failed = true)
+            }
+        }
     }
 }

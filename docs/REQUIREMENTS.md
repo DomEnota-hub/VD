@@ -1,12 +1,12 @@
 # Матрица требований 1.0
 
-Состояние ночного продолжения2/2:226 локальных проверок, native gate ещё открыт: реализация частичная. «Согласовано» описывает спецификацию, а не готовность кода. Пустые разделы не считаются реализацией функций. Подробные критерии — docs/reference/Требования к продукту.md.
+Состояние ночного продолжения2/2:247 локальных проверок, native gate ещё открыт: реализация частичная. «Согласовано» описывает спецификацию, а не готовность кода. Пустые разделы не считаются реализацией функций. Подробные критерии — docs/reference/Требования к продукту.md.
 
 | FR | Сценарий | Этап реализации | Автоматически / устройство | Статус |
 |---|---|---|---|---|
 | 01 | галерея/SAF/share, массовый выбор | 3,4 | CI23: source/picker/Inbox tests; реальные entry points, providers и regrant ещё не подключены | Частично: адаптеры/Compose picker и подтверждение, без установленного ingress |
 | 02 | move default, copy, отказ удаления | 3 | Диалог MOVE default/COPY, MOVE заканчивается SOURCE_RETAINED; docs/SOURCE_REMOVAL.md | Частично: безопасное сохранение исходника; delete не активирован, Full/provider QA предстоит |
-| 03 | bytes, поток, восстановление очереди | 3 | Storage36/database35/coordinator32 в локальном226; выбранная партия/LOW_SPACE и parent durability; реальные interruption/provider/>4GiB предстоят | Частично: store, Room v2/миграция, coordinator/recovery; worker/progress и подключение UI предстоят |
+| 03 | bytes, поток, восстановление очереди | 3 | Storage36/database35/coordinator32 в локальном226; выбранная партия/LOW_SPACE и parent durability; реальные interruption/provider/>4GiB предстоят | Частично: store, Room v2/миграция, coordinator/recovery; внутренний foreground service проверен host, UI/progress/regrant и process-death staging предстоят |
 | 04 | сетка/лента/PDF, сохранение контекста | 4,7,8 | query/state / pinch, rotation | Не реализовано |
 | 05 | боковое меню A04 | 2,10 | Full29 реальный launcher/drawer/About пройдены; HOME gate failure исправлен локально, ожидает Full | Частично: drawer/маршруты/Settings/About; многие разделы пока пустые |
 | 06 | поиск по всем полям, filters/sort | 4 | AND/OR/NOT, е/ё / 50000 записей | Не реализовано |
@@ -19,7 +19,7 @@
 | 13 | PDF/text/search/outline/bookmarks | 8 | document fixtures / large/password/scanned | Не реализовано |
 | 14 | favourites/resume/next episode | 5–8 | progress/ordering / lifecycle | Не реализовано |
 | 15 | trash/restore/export | 9 | cutoff/hash/fault injection / SAF | Не реализовано |
-| 16 | четыре режима защиты/изоляция | 3,10 | Ядро/VM/Compose +5 MainActivity/Room/PIN host tests; CI32:220 tests, native до установки APK остановлен harness timeout; биометрия/OEM не приняты | Частично: UI-интеграция есть, native/device/fallback/privacy приёмка открыта |
+| 16 | четыре режима защиты/изоляция | 3,10 | Ядро/VM/Compose,5 MainActivity+4 permission Activity+6 default session host cases; Full33:226 tests, actual own-permission false lock исправлен локально; native/биометрия/OEM не приняты | Частично: UI-интеграция есть, native/device/fallback/privacy приёмка открыта |
 | 17 | storage/cache | 9 | unique counts/prune / ENOSPC | Не реализовано |
 | 18 | onboarding/errors/queue states | 10 | SetupStore/SecuritySurface, SQL progress/pages и LOW_SPACE pause tests; реальные UI/queue сценарии предстоят | Частично: мастер/защита, остальные error/progress сценарии не завершены |
 | 19 | русские словоформы | сквозное | Границы счётчиков/локаль тестируются, импортные ресурсы RU; font scale и полная визуальная приёмка предстоят | Частично: реализованные экраны на русском; весь продукт не завершён |

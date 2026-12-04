@@ -89,6 +89,18 @@ def dump(name):
         tap(wait)
         time.sleep(3)
 
+def assert_import_service_private(package):
+    # Exercise the OS component boundary as shell UID, never inject an app run permit.
+    result = subprocess.run([adb, "-s", "emulator-5554", "shell", "am", "start-foreground-service",
+        "-n", package + "/com.domenota.arcanum.ImportService",
+        "--es", "import_batch", "qa-denied-batch", "--es", "import_run_permit", "not-issued"],
+        env=env, capture_output=True, text=True, timeout=30)
+    evidence = f"exit={result.returncode}\n" + result.stdout + result.stderr
+    (out / "service-external-denial.txt").write_text(evidence)
+    if "not exported" not in evidence.lower() or "com.domenota.arcanum.ImportService" not in evidence:
+        raise AssertionError("OS did not reject the internal import service as not exported")
+
+
 def tap_wizard_label(package, label, name):
     # Use the actual UI; no preferences injection or authentication bypass.
     for attempt in range(10):
@@ -362,6 +374,7 @@ with (out / "emulator.log").open("w") as log:
         install = run("-s", "emulator-5554", "install", "-r", str(apk), timeout=120)
         assert "Success" in install, install
         package = "com.domenota.arcanum.debug"
+        assert_import_service_private(package)
         resolved = run("-s", "emulator-5554", "shell", "cmd", "package", "resolve-activity", "--brief", package)
         (out / "resolved-activity.txt").write_text(resolved)
         assert "com.domenota.arcanum.MainActivity" in resolved, resolved

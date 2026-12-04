@@ -21,3 +21,5 @@
 Промежуточный шаг3: nonce helper и VM foreground gate готовы,14 targeted tests/debug green56s; process restart доказан только новой memory-instance в unit test, не Android death. App singleton/service не подключены. Следующее: non-exported service/operation lifecycle, затем gate/ingress/progress integration и полный набор/Full.
 
 Шаг4 внутренний service подготовлен:243 полный локальный набор/lint/debug/unsigned/privacy PASS4m21s. UI entry ещё не подключён, OS FGS/type/timeout/grants не приняты. Перед UI: исправить подтверждённую ложную блокировку собственного permission dialog из Full33 attempt2; отдельная regression/Full. Orphan staging после process death остаётся следующим storage acceptance item, обычная timeout/cancel cleanup проверена.
+
+Own-permission dependency: confirmed Full33 false-lock исправлен one-shot launch marker; old2 RED→GREEN, итоговые4 API26/35 permission cases с отдельным unfinished fixture. Полный247/lint/debug/unsigned/private manifest green3m23s. Следующий Full должен подтвердить service OS boundary + wizard/gate, затем storage process-death/ingress UI.
