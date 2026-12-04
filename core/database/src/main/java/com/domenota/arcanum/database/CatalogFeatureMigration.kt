@@ -1,0 +1,91 @@
+package com.domenota.arcanum.database
+
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+
+/** Additive upgrade. No replacement of originals, existing rows or schema identity. */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        createFeatureTables(db)
+        installCatalogSearch(db, rebuild = true)
+    }
+}
+
+private fun createFeatureTables(db: SupportSQLiteDatabase) {
+    val definitions = listOf(
+        "collections" to "`id` TEXT NOT NULL, `name` TEXT NOT NULL, `kind` TEXT NOT NULL, `description` TEXT NOT NULL, `parentId` TEXT, `coverMediaId` TEXT, `sortOrder` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`parentId`) REFERENCES `collections`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL",
+        "media_collections" to "`mediaId` TEXT NOT NULL, `collectionId` TEXT NOT NULL, `ordinal` INTEGER NOT NULL, `season` INTEGER, `episode` INTEGER, PRIMARY KEY(`mediaId`,`collectionId`), FOREIGN KEY(`mediaId`) REFERENCES `media`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE, FOREIGN KEY(`collectionId`) REFERENCES `collections`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE",
+        "people" to "`id` TEXT NOT NULL, `name` TEXT NOT NULL, `normalizedName` TEXT NOT NULL, `description` TEXT NOT NULL, `portraitStorageName` TEXT, PRIMARY KEY(`id`)",
+        "media_people" to "`mediaId` TEXT NOT NULL, `personId` TEXT NOT NULL, PRIMARY KEY(`mediaId`,`personId`), FOREIGN KEY(`mediaId`) REFERENCES `media`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE, FOREIGN KEY(`personId`) REFERENCES `people`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE",
+        "tag_aliases" to "`tagId` TEXT NOT NULL, `normalizedName` TEXT NOT NULL, `name` TEXT NOT NULL, PRIMARY KEY(`tagId`,`normalizedName`), FOREIGN KEY(`tagId`) REFERENCES `tags`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE",
+        "person_aliases" to "`personId` TEXT NOT NULL, `normalizedName` TEXT NOT NULL, `name` TEXT NOT NULL, PRIMARY KEY(`personId`,`normalizedName`), FOREIGN KEY(`personId`) REFERENCES `people`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE",
+        "video_markers" to "`id` TEXT NOT NULL, `mediaId` TEXT NOT NULL, `name` TEXT NOT NULL, `startMs` INTEGER NOT NULL, `endMs` INTEGER, `description` TEXT NOT NULL, `favorite` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`mediaId`) REFERENCES `media`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE",
+        "marker_tags" to "`markerId` TEXT NOT NULL, `tagId` TEXT NOT NULL, PRIMARY KEY(`markerId`,`tagId`), FOREIGN KEY(`markerId`) REFERENCES `video_markers`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE, FOREIGN KEY(`tagId`) REFERENCES `tags`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE",
+        "marker_people" to "`markerId` TEXT NOT NULL, `personId` TEXT NOT NULL, PRIMARY KEY(`markerId`,`personId`), FOREIGN KEY(`markerId`) REFERENCES `video_markers`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE, FOREIGN KEY(`personId`) REFERENCES `people`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE",
+        "pdf_bookmarks" to "`id` TEXT NOT NULL, `mediaId` TEXT NOT NULL, `name` TEXT NOT NULL, `page` INTEGER NOT NULL, `offset` REAL NOT NULL, `zoom` REAL NOT NULL, `description` TEXT NOT NULL, `favorite` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`mediaId`) REFERENCES `media`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE",
+        "bookmark_tags" to "`bookmarkId` TEXT NOT NULL, `tagId` TEXT NOT NULL, PRIMARY KEY(`bookmarkId`,`tagId`), FOREIGN KEY(`bookmarkId`) REFERENCES `pdf_bookmarks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE, FOREIGN KEY(`tagId`) REFERENCES `tags`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE",
+        "view_states" to "`mediaId` TEXT NOT NULL, `watched` INTEGER NOT NULL, `viewedMillis` INTEGER NOT NULL, `lastViewedAt` INTEGER NOT NULL, `modifiedAt` INTEGER NOT NULL, `pdfPage` INTEGER NOT NULL, `pdfOffset` REAL NOT NULL, `pdfZoom` REAL NOT NULL, PRIMARY KEY(`mediaId`), FOREIGN KEY(`mediaId`) REFERENCES `media`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE",
+        "export_batches" to "`id` TEXT NOT NULL, `treeUri` TEXT NOT NULL, `mode` TEXT NOT NULL, `naming` TEXT NOT NULL, `layout` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `state` TEXT NOT NULL, PRIMARY KEY(`id`)",
+        "export_items" to "`id` TEXT NOT NULL, `batchId` TEXT NOT NULL, `mediaId` TEXT NOT NULL, `ordinal` INTEGER NOT NULL, `name` TEXT NOT NULL, `state` TEXT NOT NULL, `destinationUri` TEXT, `verifiedSize` INTEGER, `verifiedSha256` TEXT, `copiedBytes` INTEGER NOT NULL, `errorCode` TEXT, PRIMARY KEY(`id`), FOREIGN KEY(`batchId`) REFERENCES `export_batches`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE, FOREIGN KEY(`mediaId`) REFERENCES `media`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT"
+    )
+    definitions.forEach { (table, sql) -> db.execSQL("CREATE TABLE IF NOT EXISTS `$table` ($sql)") }
+    val indexes = mapOf(
+        "collections" to listOf("parentId"), "media_collections" to listOf("collectionId"),
+        "people" to listOf("normalizedName"), "media_people" to listOf("personId"),
+        "tag_aliases" to listOf("normalizedName"), "person_aliases" to listOf("normalizedName"),
+        "video_markers" to listOf("mediaId"), "marker_tags" to listOf("tagId"), "marker_people" to listOf("personId"),
+        "pdf_bookmarks" to listOf("mediaId"), "bookmark_tags" to listOf("tagId"),
+        "export_batches" to listOf("state"), "export_items" to listOf("mediaId", "state")
+    )
+    indexes.forEach { (table, columns) -> columns.forEach { column ->
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_${table}_$column` ON `$table` (`$column`)")
+    } }
+    db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_export_items_batchId_ordinal` ON `export_items` (`batchId`,`ordinal`)")
+    db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_export_items_batchId_mediaId` ON `export_items` (`batchId`,`mediaId`)")
+    db.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS `media_search` USING FTS4(`mediaId` TEXT NOT NULL, `body` TEXT NOT NULL, tokenize=unicode61, notindexed=`mediaId`)")
+}
+
+/** FTS rowid is the stable SQLite media rowid; updates touch only affected items. */
+fun installCatalogSearch(db: SupportSQLiteDatabase, rebuild: Boolean = false) {
+    val fields = listOf("m.title", "m.originalName", "m.description",
+        "(SELECT name FROM categories WHERE id=m.categoryId)",
+        "(SELECT group_concat(c.name || ' ' || c.description,' ') FROM collections c JOIN media_collections l ON l.collectionId=c.id WHERE l.mediaId=m.id)",
+        "(SELECT group_concat(t.name,' ') FROM tags t JOIN media_tags l ON l.tagId=t.id WHERE l.mediaId=m.id)",
+        "(SELECT group_concat(a.name,' ') FROM tag_aliases a JOIN media_tags l ON l.tagId=a.tagId WHERE l.mediaId=m.id)",
+        "(SELECT group_concat(p.name || ' ' || p.description,' ') FROM people p JOIN media_people l ON l.personId=p.id WHERE l.mediaId=m.id)",
+        "(SELECT group_concat(a.name,' ') FROM person_aliases a JOIN media_people l ON l.personId=a.personId WHERE l.mediaId=m.id)",
+        "(SELECT group_concat(v.name || ' ' || v.description,' ') FROM video_markers v WHERE v.mediaId=m.id)",
+        "(SELECT group_concat(p.name,' ') FROM marker_people l JOIN people p ON p.id=l.personId JOIN video_markers v ON v.id=l.markerId WHERE v.mediaId=m.id)",
+        "(SELECT group_concat(t.name,' ') FROM marker_tags l JOIN tags t ON t.id=l.tagId JOIN video_markers v ON v.id=l.markerId WHERE v.mediaId=m.id)",
+        "(SELECT group_concat(b.name || ' ' || b.description,' ') FROM pdf_bookmarks b WHERE b.mediaId=m.id)",
+        "(SELECT group_concat(t.name,' ') FROM bookmark_tags l JOIN tags t ON t.id=l.tagId JOIN pdf_bookmarks b ON b.id=l.bookmarkId WHERE b.mediaId=m.id)")
+    val body = "replace(replace(" + fields.joinToString(" || ' ' || ") { "coalesce($it,'')" } + ", 'ё','е'), 'Ё','Е')"
+    fun insert(where: String) = "INSERT INTO media_search(rowid,mediaId,body) SELECT m.rowid,m.id,$body FROM media m WHERE $where;"
+    fun refresh(ids: String) = "DELETE FROM media_search WHERE rowid IN (SELECT rowid FROM media WHERE id IN ($ids));" + insert("m.id IN ($ids)")
+    db.execSQL("CREATE TRIGGER IF NOT EXISTS catalog_search_media_insert AFTER INSERT ON media BEGIN " + insert("m.rowid=NEW.rowid") + " END")
+    db.execSQL("CREATE TRIGGER IF NOT EXISTS catalog_search_media_update AFTER UPDATE OF title,originalName,description,categoryId ON media BEGIN DELETE FROM media_search WHERE rowid=OLD.rowid;" + insert("m.rowid=NEW.rowid") + " END")
+    db.execSQL("CREATE TRIGGER IF NOT EXISTS catalog_search_media_delete AFTER DELETE ON media BEGIN DELETE FROM media_search WHERE rowid=OLD.rowid; END")
+    val sources = mapOf(
+        "media_tags" to "SELECT @.mediaId", "media_people" to "SELECT @.mediaId", "media_collections" to "SELECT @.mediaId",
+        "categories" to "SELECT id FROM media WHERE categoryId=@.id",
+        "collections" to "SELECT mediaId FROM media_collections WHERE collectionId=@.id",
+        "tags" to "SELECT mediaId FROM media_tags WHERE tagId=@.id UNION SELECT v.mediaId FROM marker_tags l JOIN video_markers v ON v.id=l.markerId WHERE l.tagId=@.id UNION SELECT b.mediaId FROM bookmark_tags l JOIN pdf_bookmarks b ON b.id=l.bookmarkId WHERE l.tagId=@.id",
+        "people" to "SELECT mediaId FROM media_people WHERE personId=@.id UNION SELECT v.mediaId FROM marker_people l JOIN video_markers v ON v.id=l.markerId WHERE l.personId=@.id",
+        "tag_aliases" to "SELECT mediaId FROM media_tags WHERE tagId=@.tagId",
+        "person_aliases" to "SELECT mediaId FROM media_people WHERE personId=@.personId",
+        "video_markers" to "SELECT @.mediaId", "pdf_bookmarks" to "SELECT @.mediaId",
+        "marker_tags" to "SELECT mediaId FROM video_markers WHERE id=@.markerId",
+        "marker_people" to "SELECT mediaId FROM video_markers WHERE id=@.markerId",
+        "bookmark_tags" to "SELECT mediaId FROM pdf_bookmarks WHERE id=@.bookmarkId")
+    sources.forEach { (table, ids) ->
+        for (operation in listOf("INSERT", "UPDATE", "DELETE")) {
+            val targets = when (operation) {
+                "INSERT" -> ids.replace("@", "NEW")
+                "DELETE" -> ids.replace("@", "OLD")
+                else -> ids.replace("@", "OLD") + " UNION " + ids.replace("@", "NEW")
+            }
+            db.execSQL("CREATE TRIGGER IF NOT EXISTS catalog_search_${table}_${operation.lowercase()} AFTER $operation ON `$table` BEGIN " + refresh(targets) + " END")
+        }
+    }
+    if (rebuild) { db.execSQL("DELETE FROM media_search"); db.execSQL(insert("1")) }
+}

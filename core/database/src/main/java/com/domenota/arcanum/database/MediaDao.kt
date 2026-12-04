@@ -18,7 +18,9 @@ interface MediaDao {
     @Query("SELECT COUNT(*) FROM media WHERE trashedAt IS NULL") fun observeActiveCount(): Flow<Int>
 
     /** Only generated bound queries from LibraryQuery; never accept SQL from intents or UI. */
-    @RawQuery(observedEntities = [MediaEntity::class, CategoryEntity::class, TagEntity::class, MediaTagEntity::class])
+    @RawQuery(observedEntities = [MediaEntity::class, CategoryEntity::class, TagEntity::class, MediaTagEntity::class,
+        CollectionEntity::class, MediaCollectionEntity::class, PersonEntity::class, MediaPersonEntity::class,
+        VideoMarkerEntity::class, PdfBookmarkEntity::class, ViewStateEntity::class, MediaSearchEntity::class])
     fun libraryPages(query: SupportSQLiteQuery): PagingSource<Int, MediaEntity>
 
     @RawQuery

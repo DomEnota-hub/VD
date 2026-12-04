@@ -1,0 +1,164 @@
+package com.domenota.arcanum.database
+
+import androidx.room.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import java.text.Normalizer
+import java.util.Locale
+import java.util.UUID
+
+fun catalogName(value: String): String = Normalizer.normalize(value.trim().replace(Regex("\\s+"), " "), Normalizer.Form.NFKC)
+fun catalogKey(value: String): String = catalogName(value).lowercase(Locale.ROOT).replace('ё', 'е')
+fun requireCatalogAccess(authorized: () -> Boolean) { if (!authorized()) throw CancellationException("Catalog access revoked") }
+
+data class DirectoryRow(val id: String, val name: String, val count: Int, val kind: String = "", val description: String = "")
+data class MaterialRelations(val collections: List<CollectionEntity>, val people: List<PersonEntity>)
+
+@Dao
+abstract class CatalogRelationsDao {
+    @Insert protected abstract suspend fun insertCollection(row: CollectionEntity)
+    @Update protected abstract suspend fun updateCollection(row: CollectionEntity): Int
+    @Query("SELECT * FROM collections WHERE id=:id") abstract suspend fun collection(id: String): CollectionEntity?
+    @Query("SELECT * FROM people WHERE id=:id") abstract suspend fun person(id: String): PersonEntity?
+    @Query("SELECT c.* FROM collections c JOIN media_collections l ON l.collectionId=c.id WHERE l.mediaId=:id ORDER BY c.sortOrder,c.name,c.id")
+    abstract suspend fun materialCollections(id: String): List<CollectionEntity>
+    @Query("SELECT p.* FROM people p JOIN media_people l ON l.personId=p.id WHERE l.mediaId=:id ORDER BY p.normalizedName,p.id")
+    abstract suspend fun materialPeople(id: String): List<PersonEntity>
+    @Query("SELECT * FROM media_collections WHERE mediaId=:id ORDER BY collectionId")
+    abstract suspend fun memberships(id: String): List<MediaCollectionEntity>
+    @Query("SELECT * FROM person_aliases WHERE personId=:id ORDER BY normalizedName") abstract suspend fun personAliases(id: String): List<PersonAliasEntity>
+    @Query("SELECT * FROM tag_aliases WHERE tagId=:id ORDER BY normalizedName") abstract suspend fun tagAliases(id: String): List<TagAliasEntity>
+    @Insert(onConflict = OnConflictStrategy.IGNORE) abstract suspend fun addCollection(link: MediaCollectionEntity)
+    @Insert(onConflict = OnConflictStrategy.IGNORE) abstract suspend fun addPerson(link: MediaPersonEntity)
+    @Query("DELETE FROM media_collections WHERE mediaId=:media AND collectionId=:collection")
+    abstract suspend fun removeCollectionLink(media: String, collection: String): Int
+    @Query("DELETE FROM media_people WHERE mediaId=:media AND personId=:person")
+    abstract suspend fun removePersonLink(media: String, person: String): Int
+    @Query("SELECT COUNT(*) FROM media WHERE id=:id AND trashedAt IS NULL") protected abstract suspend fun active(id: String): Int
+    @Query("""SELECT c.id,c.name,COUNT(m.id) AS count,c.kind,c.description FROM collections c
+        LEFT JOIN media_collections l ON l.collectionId=c.id LEFT JOIN media m ON m.id=l.mediaId AND m.trashedAt IS NULL
+        WHERE :term='' OR instr(lower(c.name),lower(:term))>0 GROUP BY c.id
+        ORDER BY c.sortOrder,c.name COLLATE NOCASE,c.id LIMIT :limit OFFSET :offset""")
+    abstract fun collections(term: String, limit: Int = 200, offset: Int = 0): Flow<List<DirectoryRow>>
+    @Query("""SELECT p.id,p.name,COUNT(DISTINCT m.id) AS count,'' AS kind,p.description FROM people p
+        LEFT JOIN media_people l ON l.personId=p.id LEFT JOIN media m ON m.id=l.mediaId AND m.trashedAt IS NULL
+        WHERE :term='' OR instr(p.normalizedName,:term)>0 OR EXISTS(SELECT 1 FROM person_aliases a WHERE a.personId=p.id AND instr(a.normalizedName,:term)>0)
+        GROUP BY p.id ORDER BY p.normalizedName,p.id LIMIT :limit OFFSET :offset""")
+    abstract fun people(term: String, limit: Int = 200, offset: Int = 0): Flow<List<DirectoryRow>>
+    @Insert protected abstract suspend fun insertPerson(row: PersonEntity)
+    @Update protected abstract suspend fun updatePerson(row: PersonEntity): Int
+    @Insert(onConflict = OnConflictStrategy.IGNORE) protected abstract suspend fun insertPersonAlias(row: PersonAliasEntity)
+    @Insert(onConflict = OnConflictStrategy.IGNORE) protected abstract suspend fun insertTagAlias(row: TagAliasEntity)
+    @Query("DELETE FROM person_aliases WHERE personId=:id AND normalizedName=:key") protected abstract suspend fun removePersonAlias(id: String, key: String)
+    @Query("DELETE FROM tag_aliases WHERE tagId=:id AND normalizedName=:key") protected abstract suspend fun removeTagAlias(id: String, key: String)
+    @Query("DELETE FROM collections WHERE id=:id") protected abstract suspend fun deleteCollectionRow(id: String): Int
+    @Query("DELETE FROM people WHERE id=:id") protected abstract suspend fun deletePersonRow(id: String): Int
+    @Query("DELETE FROM tags WHERE id=:id") protected abstract suspend fun deleteTagRow(id: String): Int
+    @Query("SELECT * FROM tags WHERE id=:id") abstract suspend fun tag(id: String): TagEntity?
+    @Update protected abstract suspend fun updateTag(row: TagEntity): Int
+    @Insert protected abstract suspend fun insertTag(row: TagEntity)
+
+    @Transaction
+    open suspend fun saveCollection(row: CollectionEntity, authorized: () -> Boolean) {
+        requireCatalogAccess(authorized)
+        require(catalogName(row.name).length in 1..120 && row.description.length <= 8000 && row.kind in setOf("PLAIN","SERIES"))
+        require(row.parentId != row.id)
+        var parent = row.parentId
+        val seen = mutableSetOf(row.id)
+        while (parent != null) {
+            check(seen.add(parent)) { "COLLECTION_CYCLE" }
+            val value = requireNotNull(collection(parent))
+            require(value.kind == "PLAIN" && row.kind == "PLAIN") { "SERIES_NESTING_UNSUPPORTED" }
+            parent = value.parentId
+        }
+        val clean = row.copy(name = catalogName(row.name))
+        if (collection(row.id) == null) insertCollection(clean) else check(updateCollection(clean) == 1)
+        requireCatalogAccess(authorized)
+    }
+    @Transaction
+    open suspend fun savePerson(row: PersonEntity, addAliases: List<String>, removeAliases: List<String>, authorized: () -> Boolean) {
+        requireCatalogAccess(authorized)
+        val name = catalogName(row.name)
+        require(name.length in 1..120 && row.description.length <= 8000)
+        require(addAliases.size <= 100 && addAliases.all { catalogName(it).length in 1..120 })
+        val clean = row.copy(name=name, normalizedName=catalogKey(name))
+        if (person(row.id) == null) insertPerson(clean) else check(updatePerson(clean)==1)
+        addAliases.forEach { insertPersonAlias(PersonAliasEntity(row.id,catalogKey(it),catalogName(it))) }
+        removeAliases.forEach { removePersonAlias(row.id,catalogKey(it)) }
+        requireCatalogAccess(authorized)
+    }
+    @Transaction
+    open suspend fun saveTag(id: String, name: String, addAliases: List<String>, removeAliases: List<String>, authorized: () -> Boolean) {
+        requireCatalogAccess(authorized)
+        val value = catalogName(name); require(value.length in 1..120)
+        require(addAliases.size <= 100 && addAliases.all { catalogName(it).length in 1..120 })
+        val clean = TagEntity(id,value,catalogKey(value))
+        if (tag(id)==null) insertTag(clean) else check(updateTag(clean)==1)
+        addAliases.forEach { insertTagAlias(TagAliasEntity(id,catalogKey(it),catalogName(it))) }
+        removeAliases.forEach { removeTagAlias(id,catalogKey(it)) }
+        requireCatalogAccess(authorized)
+    }
+    @Transaction
+    open suspend fun applyLinks(mediaIds: List<String>, addCollections: Set<String>, removeCollections: Set<String>,
+        addPeople: Set<String>, removePeople: Set<String>, authorized: () -> Boolean) {
+        require(mediaIds.size in 1..500 && addCollections.intersect(removeCollections).isEmpty() && addPeople.intersect(removePeople).isEmpty())
+        for (id in mediaIds.distinct()) {
+            requireCatalogAccess(authorized); check(active(id)==1)
+            addCollections.forEach { check(collection(it)!=null); addCollection(MediaCollectionEntity(id,it)) }
+            removeCollections.forEach { removeCollectionLink(id,it) }
+            addPeople.forEach { check(person(it)!=null); addPerson(MediaPersonEntity(id,it)) }
+            removePeople.forEach { removePersonLink(id,it) }
+        }
+        requireCatalogAccess(authorized)
+    }
+    @Transaction
+    open suspend fun deleteDirectory(kind: String, id: String, authorized: () -> Boolean) {
+        requireCatalogAccess(authorized)
+        when(kind) { "COLLECTION" -> deleteCollectionRow(id); "PERSON" -> deletePersonRow(id); "TAG" -> deleteTagRow(id); else -> error("Unknown directory") }
+        // Only relations/metadata are removed. No private or external file API here.
+        requireCatalogAccess(authorized)
+    }
+    @Query("INSERT OR IGNORE INTO media_people(mediaId,personId) SELECT mediaId,:target FROM media_people WHERE personId=:source")
+    protected abstract suspend fun copyPersonLinks(source: String,target: String)
+    @Query("INSERT OR IGNORE INTO marker_people(markerId,personId) SELECT markerId,:target FROM marker_people WHERE personId=:source")
+    protected abstract suspend fun copyPersonMarkerLinks(source: String,target: String)
+    @Query("INSERT OR IGNORE INTO media_tags(mediaId,tagId) SELECT mediaId,:target FROM media_tags WHERE tagId=:source")
+    protected abstract suspend fun copyTagLinks(source: String,target: String)
+    @Query("INSERT OR IGNORE INTO marker_tags(markerId,tagId) SELECT markerId,:target FROM marker_tags WHERE tagId=:source")
+    protected abstract suspend fun copyTagMarkerLinks(source: String,target: String)
+    @Query("INSERT OR IGNORE INTO bookmark_tags(bookmarkId,tagId) SELECT bookmarkId,:target FROM bookmark_tags WHERE tagId=:source")
+    protected abstract suspend fun copyTagBookmarkLinks(source: String,target: String)
+
+    @Transaction
+    open suspend fun mergeTags(source: String,target: String, authorized: () -> Boolean) {
+        requireCatalogAccess(authorized); require(source != target)
+        val from=requireNotNull(tag(source)); requireNotNull(tag(target))
+        copyTagLinks(source,target); copyTagMarkerLinks(source,target); copyTagBookmarkLinks(source,target)
+        (tagAliases(source).map { it.name } + from.name).forEach { insertTagAlias(TagAliasEntity(target,catalogKey(it),it)) }
+        deleteTagRow(source); requireCatalogAccess(authorized)
+    }
+    @Transaction
+    open suspend fun mergePeople(source: String,target: String, authorized: () -> Boolean) {
+        requireCatalogAccess(authorized); require(source != target)
+        val from=requireNotNull(person(source)); val to=requireNotNull(person(target))
+        copyPersonLinks(source,target); copyPersonMarkerLinks(source,target)
+        (personAliases(source).map { it.name } + from.name).forEach { insertPersonAlias(PersonAliasEntity(target,catalogKey(it),it)) }
+        val notes=listOf(to.description,from.description).filter { it.isNotBlank() }.distinct().joinToString("\n\n")
+        check(notes.length<=16000) { "MERGE_DESCRIPTION_TOO_LONG" }
+        updatePerson(to.copy(description=notes,portraitStorageName=to.portraitStorageName ?: from.portraitStorageName))
+        deletePersonRow(source); requireCatalogAccess(authorized)
+    }
+    @Query("UPDATE media_collections SET season=:season,episode=:episode,ordinal=:ordinal WHERE collectionId=:collection AND mediaId=:media")
+    protected abstract suspend fun episodeRow(collection: String,media: String,season: Int,episode: Int,ordinal: Long): Int
+    @Transaction
+    open suspend fun numberEpisodes(collection: String, ids: List<String>, season: Int, start: Int, authorized: () -> Boolean) {
+        require(ids.size in 1..500 && season>=0 && start>=0 && start.toLong()+ids.size<=Int.MAX_VALUE)
+        require(collection(collection)?.kind=="SERIES")
+        ids.distinct().forEachIndexed { index,id ->
+            requireCatalogAccess(authorized); check(active(id)==1)
+            addCollection(MediaCollectionEntity(id,collection))
+            check(episodeRow(collection,id,season,start+index,index.toLong())==1)
+        }
+        requireCatalogAccess(authorized)
+    }
+}

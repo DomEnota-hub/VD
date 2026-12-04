@@ -19,4 +19,10 @@
     <string name="library_grid">Сетка: %1$d в ряд</string>
     <string name="library_feed">Крупная лента</string>
     <string name="library_labels">Названия и размер в сетке</string>
+    <string name="library_by_created">Дата создания</string>
+    <string name="library_by_duration">Длительность</string>
+    <string name="library_by_last_viewed">Последний просмотр</string>
+    <string name="library_by_modified">Изменение сведений</string>
+    <string name="library_by_season">Сезон</string>
+    <string name="library_by_episode">Серия</string>
 </resources>

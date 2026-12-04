@@ -1,0 +1,59 @@
+package com.domenota.arcanum.database
+
+import androidx.room.*
+import kotlinx.coroutines.flow.Flow
+import java.util.UUID
+
+@Dao
+abstract class ExportDao {
+    @Insert protected abstract suspend fun insertBatch(row: ExportBatchEntity)
+    @Insert protected abstract suspend fun insertItems(rows: List<ExportItemEntity>)
+    @Query("SELECT * FROM export_batches WHERE id=:id") abstract suspend fun batch(id: String): ExportBatchEntity?
+    @Query("SELECT * FROM export_items WHERE id=:id") abstract suspend fun item(id: String): ExportItemEntity?
+    @Query("SELECT * FROM media WHERE id=:id AND trashedAt IS NULL") protected abstract suspend fun active(id: String): MediaEntity?
+    @Query("SELECT * FROM export_batches ORDER BY createdAt DESC,id DESC LIMIT 50") abstract fun batches(): Flow<List<ExportBatchEntity>>
+    @Query("SELECT * FROM export_items WHERE batchId=:id ORDER BY ordinal LIMIT :limit OFFSET :offset")
+    abstract fun items(id: String,limit: Int = 50,offset: Int = 0): Flow<List<ExportItemEntity>>
+    @Query("SELECT * FROM export_items WHERE batchId=:id AND state IN ('QUEUED','RESERVED','COPYING','VERIFIED') ORDER BY ordinal LIMIT 1")
+    abstract suspend fun next(id: String): ExportItemEntity?
+    @Query("UPDATE export_batches SET state=:state WHERE id=:id AND state!='CANCELLED'")
+    abstract suspend fun setState(id: String,state: String): Int
+    @Query("UPDATE export_items SET state='CREATING',errorCode=NULL WHERE id=:id AND state='QUEUED'")
+    abstract suspend fun beginCreate(id: String): Int
+    @Query("UPDATE export_items SET destinationUri=:uri,state='RESERVED' WHERE id=:id AND state='CREATING' AND destinationUri IS NULL")
+    abstract suspend fun reserve(id: String,uri: String): Int
+    @Query("UPDATE export_items SET state='COPYING',errorCode=NULL WHERE id=:id AND state IN ('RESERVED','COPYING') AND destinationUri IS NOT NULL")
+    abstract suspend fun beginCopy(id: String): Int
+    @Query("UPDATE export_items SET copiedBytes=:bytes WHERE id=:id AND state='COPYING' AND :bytes>=copiedBytes")
+    abstract suspend fun progress(id: String,bytes: Long): Int
+    @Query("UPDATE export_items SET state='VERIFIED',verifiedSize=:size,verifiedSha256=:sha,copiedBytes=:size WHERE id=:id AND state='COPYING'")
+    abstract suspend fun verified(id: String,size: Long,sha: String): Int
+    @Query("UPDATE export_items SET state='PUBLISHING',name=:name WHERE id=:id AND state='VERIFIED'")
+    abstract suspend fun beginPublish(id: String,name: String): Int
+    @Query("UPDATE export_items SET state=:state,destinationUri=:uri,errorCode=:reason WHERE id=:id AND state='PUBLISHING'")
+    abstract suspend fun published(id: String,uri: String,state: String,reason: String?): Int
+    @Query("UPDATE export_items SET errorCode=:reason WHERE id=:id AND state IN ('RESERVED','COPYING','VERIFIED')")
+    abstract suspend fun pausedItem(id: String,reason: String): Int
+    @Query("UPDATE export_items SET state='REVIEW_REQUIRED',errorCode=:reason WHERE id=:id AND state NOT IN ('COPIED','SOURCE_RETAINED')")
+    abstract suspend fun review(id: String,reason: String): Int
+    @Query("UPDATE export_items SET state='REVIEW_REQUIRED',errorCode='DESTINATION_CREATE_OUTCOME_UNKNOWN' WHERE batchId=:batch AND state IN ('CREATING','PUBLISHING')")
+    abstract suspend fun reconcileCreating(batch: String): Int
+    @Query("UPDATE export_items SET state='SKIPPED',errorCode='USER_SKIPPED' WHERE id=:id AND state='QUEUED'")
+    abstract suspend fun skip(id: String): Int
+
+    @Transaction
+    open suspend fun enqueue(id: String,tree: String,mode: String,naming: String,layout: String,
+        materialIds: List<String>, names: List<String>,now: Long,authorized: () -> Boolean) {
+        requireCatalogAccess(authorized)
+        require(mode in setOf("MOVE","COPY") && naming in setOf("ORIGINAL","CATALOG") && layout in setOf("FLAT","KIND","CATEGORY"))
+        require(materialIds.size in 1..500 && materialIds.distinct().size==materialIds.size && materialIds.size==names.size)
+        if(batch(id)!=null) return
+        val rows=materialIds.mapIndexed { ordinal,media ->
+            val item=requireNotNull(active(media));require(item.sizeBytes>=0 && item.sha256?.matches(Regex("[0-9a-f]{64}"))==true)
+            val name=names[ordinal];require(name.isNotBlank() && name.length<=250 && '/' !in name && '\\' !in name)
+            ExportItemEntity(UUID.nameUUIDFromBytes("$id:$media".toByteArray(Charsets.UTF_8)).toString(),id,media,ordinal,name)
+        }
+        insertBatch(ExportBatchEntity(id,tree,mode,naming,layout,now))
+        insertItems(rows);requireCatalogAccess(authorized)
+    }
+}

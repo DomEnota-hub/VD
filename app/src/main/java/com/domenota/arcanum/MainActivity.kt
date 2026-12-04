@@ -51,6 +51,7 @@ class MainActivity : FragmentActivity() {
     private lateinit var security: SecurityViewModel
     private lateinit var importInbox: ImportInbox
     private lateinit var regrantInbox: ImportRegrantInbox
+    private lateinit var exportInbox: ExportInbox
     private var importNotice by mutableStateOf<Int?>(null)
     private var gallerySession by mutableStateOf<String?>(null)
     private var galleryPermissionRevision by mutableIntStateOf(0)
@@ -76,6 +77,9 @@ class MainActivity : FragmentActivity() {
     }
     private val regrantLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         regrantInbox.receive(if (result.resultCode == Activity.RESULT_OK) result.data else null)
+    }
+    private val exportFolderLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) exportInbox.receive(result.data)
     }
     private val documentLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         // Only store an opaque result; no source query, file read or enqueue before unlock.
@@ -113,6 +117,7 @@ class MainActivity : FragmentActivity() {
         security = ViewModelProvider(this)[SecurityViewModel::class.java]
         importInbox = ViewModelProvider(this)[ImportInbox::class.java]
         regrantInbox = ViewModelProvider(this)[ImportRegrantInbox::class.java]
+        exportInbox = ViewModelProvider(this)[ExportInbox::class.java]
         if (savedInstanceState == null) receiveShare(intent)
         // Recreate prompt callback after rotation, preserving the FragmentActivity prompt session.
         prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this),
@@ -220,6 +225,14 @@ class MainActivity : FragmentActivity() {
                                     onConfirm = { sources, mode -> confirmGalleryImport(session, sources, mode) },
                                     thumbnailLoader = thumbnails, permissionRevision = galleryPermissionRevision)
                             }
+                        } else if (canUseImportUi() && exportInbox.draft != null) {
+                            ExportScreen(requireNotNull(exportInbox.draft), arcanum.catalog, ::canUseImportUi,
+                                onChooseFolder = {
+                                    if (canUseImportUi()) exportFolderLauncher.launch(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                                            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)
+                                    })
+                                }, onClose = { exportInbox.clear() })
                         } else if (canUseImportUi() && queueOpen) {
                             Box(Modifier.fillMaxSize().safeDrawingPadding()) {
                                 ImportQueueScreen(arcanum.catalog.importDao(), arcanum.importRuntime,
@@ -238,6 +251,7 @@ class MainActivity : FragmentActivity() {
                                 onImportFiles = if (canUseImportUi()) { { chooseSource = true } } else null,
                                 importNotice = importNotice,
                                 libraryAuthorized = ::canUseImportUi,
+                                onExport = { ids -> if (canUseImportUi()) exportInbox.offer(ids) },
                                 importPanel = if (canUseImportUi()) { {
                                     ImportCompactPanel(arcanum.catalog.importDao(), arcanum.importRuntime) {
                                         queueBatch = it; queueOpen = true

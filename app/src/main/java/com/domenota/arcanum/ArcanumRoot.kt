@@ -40,6 +40,7 @@ fun ArcanumRoot(
     securitySettings: (@Composable () -> Unit)? = null,
     onLock: (() -> Unit)? = null,
     onImportFiles: (() -> Unit)? = null,
+    onExport: ((List<String>) -> Unit)? = null,
     importNotice: Int? = null,
     importPanel: (@Composable () -> Unit)? = null,
     libraryAuthorized: (() -> Boolean)? = null
@@ -81,6 +82,9 @@ fun ArcanumRoot(
                         }
                     }
                     HorizontalDivider(Modifier.padding(vertical = 6.dp), color = foreground.copy(alpha = .24f))
+                    if (onExport != null) NavigationDrawerItem(label = { Text("Журнал экспорта") },
+                        selected = false, onClick = { scope.launch { drawer.close() }; onExport(emptyList()) },
+                        icon = { Icon(Icons.Default.FileUpload, null) })
                     Destination.entries.forEach { item ->
                         if (item in listOf(Destination.CATEGORIES, Destination.TRASH, Destination.SETTINGS)) {
                             HorizontalDivider(Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
@@ -152,7 +156,7 @@ fun ArcanumRoot(
                                 style = MaterialTheme.typography.bodySmall)
                             val gate = libraryAuthorized
                             if (gate != null && gate()) {
-                                LibraryBrowser(catalog, LibraryScope.ALL, gate, Modifier.weight(1f))
+                                LibraryBrowser(catalog, LibraryScope.ALL, gate, Modifier.weight(1f), onExport = onExport)
                             } else if (count == 0) EmptyState(stringResource(R.string.empty_library))
                         }
                     }
@@ -164,7 +168,7 @@ fun ArcanumRoot(
                                 Destination.CONTINUE -> LibraryScope.CONTINUE
                                 else -> LibraryScope.TRASH
                             }
-                            LibraryBrowser(catalog, section, gate, Modifier.weight(1f))
+                            LibraryBrowser(catalog, section, gate, Modifier.weight(1f), onExport = onExport)
                         } else EmptyState(stringResource(R.string.empty_section))
                     }
                     Destination.CATEGORIES, Destination.TAGS -> {

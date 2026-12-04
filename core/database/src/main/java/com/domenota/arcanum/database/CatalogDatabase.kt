@@ -9,14 +9,20 @@ import java.nio.channels.FileChannel
 import java.nio.file.StandardOpenOption
 
 @Database(entities = [MediaEntity::class, CategoryEntity::class, TagEntity::class, MediaTagEntity::class,
-    ImportBatchEntity::class, ImportItemEntity::class, SourceRemovalAttemptEntity::class],
-    version = 3, exportSchema = true)
+    ImportBatchEntity::class, ImportItemEntity::class, SourceRemovalAttemptEntity::class, CollectionEntity::class, MediaCollectionEntity::class,
+    PersonEntity::class, MediaPersonEntity::class, TagAliasEntity::class, PersonAliasEntity::class,
+    VideoMarkerEntity::class, MarkerTagEntity::class, MarkerPersonEntity::class, PdfBookmarkEntity::class,
+    BookmarkTagEntity::class, ViewStateEntity::class, MediaSearchEntity::class, ExportBatchEntity::class, ExportItemEntity::class],
+    version = 4, exportSchema = true)
 abstract class CatalogDatabase : RoomDatabase() {
     abstract fun mediaDao(): MediaDao
     abstract fun trashDao(): TrashDao
     abstract fun organizationDao(): OrganizationDao
     abstract fun importDao(): ImportDao
     abstract fun sourceRemovalDao(): SourceRemovalDao
+    abstract fun relationsDao(): CatalogRelationsDao
+    abstract fun annotationDao(): AnnotationDao
+    abstract fun exportDao(): ExportDao
 
     companion object {
         private const val DATABASE_NAME = "arcanum-catalog.db"
@@ -24,13 +30,15 @@ abstract class CatalogDatabase : RoomDatabase() {
         fun open(context: Context): CatalogDatabase {
             val app = context.applicationContext
             return Room.databaseBuilder(app, CatalogDatabase::class.java, DATABASE_NAME)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 // One connection makes synchronous policy apply to every reader/writer.
                 // EXTRA also syncs rollback-journal directory changes on supported storage.
                 // Durability is preferred over concurrent reads during short writes.
                 .setJournalMode(JournalMode.TRUNCATE)
                 .addCallback(object : Callback() {
+                    override fun onCreate(db: SupportSQLiteDatabase) { installCatalogSearch(db) }
                     override fun onOpen(db: SupportSQLiteDatabase) {
+                        installCatalogSearch(db)
                         db.execSQL("PRAGMA synchronous = EXTRA")
                         val sync = db.query("PRAGMA synchronous").use {
                             check(it.moveToFirst()) { "Missing SQLite synchronous setting" }

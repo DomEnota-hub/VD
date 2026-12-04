@@ -46,7 +46,8 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                             isAuthorized: () -> Boolean, modifier: Modifier = Modifier,
-                            categoryId: String? = null, tagId: String? = null) {
+                            categoryId: String? = null, tagId: String? = null,
+                            onExport: ((List<String>) -> Unit)? = null) {
     var typed by remember(section) { mutableStateOf("") }
     var applied by remember(section) { mutableStateOf("") }
     var kind by remember(section) { mutableStateOf(LibraryKind.ALL) }
@@ -284,6 +285,9 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 if (item.description.isNotBlank()) Text(item.description)
                 if (item.kind !in setOf("IMAGE", "VIDEO", "PDF")) Text(stringResource(R.string.library_viewer_pending), style = MaterialTheme.typography.bodySmall)
                 if (section != LibraryScope.TRASH) {
+                    if (onExport != null) TextButton(enabled = !busy, onClick = {
+                        if (isAuthorized()) { selected = null; onExport(listOf(item.id)) }
+                    }) { Text("Экспорт") }
                     TextButton(enabled = !busy, onClick = { selected = null; editingField = ViewerMetadataField.ALL; editing = item }) {
                         Text("Изменить сведения")
                     }
@@ -321,6 +325,12 @@ private fun sortLabel(sort: LibrarySort): Int = when (sort) {
     LibrarySort.OLDEST -> R.string.library_oldest
     LibrarySort.TITLE -> R.string.library_by_title
     LibrarySort.SIZE -> R.string.library_by_size
+    LibrarySort.CREATED -> R.string.library_by_created
+    LibrarySort.DURATION -> R.string.library_by_duration
+    LibrarySort.LAST_VIEWED -> R.string.library_by_last_viewed
+    LibrarySort.MODIFIED -> R.string.library_by_modified
+    LibrarySort.SEASON -> R.string.library_by_season
+    LibrarySort.EPISODE -> R.string.library_by_episode
 }
 
 /** Async owned-file decode; no resolver or original-file mutation from a lazy card. */
