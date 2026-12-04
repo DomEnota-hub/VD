@@ -220,21 +220,33 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
         }
     }
     viewing?.takeIf { isAuthorized() }?.let { item ->
+        val active = section != LibraryScope.TRASH && item.trashedAt == null
+        val onFavorite: (() -> Unit)? = if (!active) null else ({
+            action {
+                if (catalog.mediaDao().setActiveFavorite(item.id, !item.favorite) == 1)
+                    viewing = viewing?.takeIf { it.id == item.id }?.copy(favorite = !item.favorite)
+            }
+        })
+        val onTrash: (() -> Unit)? = if (!active) null else ({ selected = item })
+        val onMetadata: (() -> Unit)? = if (!active) null else ({ editing = item })
+        val index = media.itemSnapshotList.items.indexOfFirst { it.id == item.id }
+        fun navigate(delta: Int) {
+            if (!isAuthorized() || index < 0) return
+            val target = index + delta
+            if (target in 0 until media.itemCount) media[target]?.let { viewing = it }
+        }
         when (item.kind) {
             "IMAGE" -> PhotoViewer(item, photos, onClose = { viewing = null }, onInfo = { selected = item },
-                onFavorite = {
-                    action {
-                        if (catalog.mediaDao().setActiveFavorite(item.id, !item.favorite) == 1)
-                            viewing = viewing?.takeIf { it.id == item.id }?.copy(favorite = !item.favorite)
-                    }
-                })
+                onFavorite = onFavorite, onTrash = onTrash, onMetadata = onMetadata,
+                onNavigate = ::navigate)
             "VIDEO" -> PrivateVideoViewer(item, isAuthorized, onClose = { viewing = null },
                 onInfo = { selected = item }, onPosition = { position, duration ->
-                    // Periodic persistence while the foreground session is live.
                     if (section != LibraryScope.TRASH && isAuthorized()) scope.launch {
                         if (isAuthorized()) catalog.mediaDao().saveVideoPosition(item.id, position, duration)
                     }
-                })
+                }, onFavorite = onFavorite, onTrash = onTrash, onMetadata = onMetadata,
+                onPrevious = if (index > 0) ({ navigate(-1) }) else null,
+                onNext = if (index >= 0 && index < media.itemCount - 1) ({ navigate(1) }) else null)
             "PDF" -> PrivatePdfViewer(item, isAuthorized, onClose = { viewing = null },
                 onInfo = { selected = item })
         }

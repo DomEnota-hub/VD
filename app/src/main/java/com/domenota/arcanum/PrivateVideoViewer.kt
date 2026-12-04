@@ -2,6 +2,18 @@ package com.domenota.arcanum
 
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.media3.common.TrackSelectionOverride
+import java.util.Locale
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -48,7 +60,10 @@ import java.io.File
 @Composable
 internal fun PrivateVideoViewer(item: MediaEntity, isAuthorized: () -> Boolean,
                                 onClose: () -> Unit, onInfo: () -> Unit,
-                                onPosition: (Long, Long) -> Unit) {
+                                onPosition: (Long, Long) -> Unit,
+                                onFavorite: (() -> Unit)? = null, onTrash: (() -> Unit)? = null,
+                                onMetadata: (() -> Unit)? = null, onPrevious: (() -> Unit)? = null,
+                                onNext: (() -> Unit)? = null) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val save by rememberUpdatedState(onPosition)
@@ -65,21 +80,19 @@ internal fun PrivateVideoViewer(item: MediaEntity, isAuthorized: () -> Boolean,
         catch (e: Exception) { failureCode = viewerFailureCode(e, "VIDEO_OPEN_FAILED") }
     }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false,
-        securePolicy = SecureFlagPolicy.Inherit)) {
-        Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack,
-                    stringResource(R.string.photo_back)) }
-                Text(item.title, Modifier.weight(1f), maxLines = 2)
-                IconButton(onClick = onInfo) { Icon(Icons.Default.Info, stringResource(R.string.photo_info)) }
-            }
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+        decorFitsSystemWindows = false, securePolicy = SecureFlagPolicy.Inherit)) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 val local = file
                 if (failureCode != null) Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    TextButton(onClick = onClose) { Text("Назад") }
                     Text(stringResource(R.string.video_open_failed), color = MaterialTheme.colorScheme.error)
                     Text(requireNotNull(failureCode), style = MaterialTheme.typography.bodySmall)
                     TextButton(onClick = { revision++ }) { Text(stringResource(R.string.import_retry)) }
-                } else if (local == null) Text(stringResource(R.string.loading))
+                } else if (local == null) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(stringResource(R.string.loading), color = Color.White)
+                    TextButton(onClick = onClose) { Text("Назад") }
+                }
                 else key(item.id, revision) {
                     var player by remember { mutableStateOf<ExoPlayer?>(null) }
                     DisposableEffect(local, owner) {
@@ -139,18 +152,221 @@ internal fun PrivateVideoViewer(item: MediaEntity, isAuthorized: () -> Boolean,
                                 delay(5_000)
                             }
                         }
-                        AndroidView(factory = { viewContext ->
-                            PlayerView(viewContext).apply {
-                                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                useController = true
-                                controllerShowTimeoutMs = 3_000
-                                this.player = p
-                            }
-                        }, modifier = Modifier.fillMaxSize(),
-                            update = { it.player = p }, onRelease = { it.player = null })
+                        MLVideoControls(item, p, onClose, onInfo, onFavorite, onTrash, onMetadata,
+                            onPrevious, onNext, isAuthorized)
                     }
                 }
             }
         }
     }
+}
+
+
+/** ML player chrome, adapted to a file-only ExoPlayer and secure Dialog.
+ * Only one player is mounted. No overlays, external intents or editor dependencies.
+ */
+@androidx.annotation.OptIn(UnstableApi::class)
+@Composable
+private fun MLVideoControls(item: MediaEntity, player: ExoPlayer,
+                            onClose: () -> Unit, onInfo: () -> Unit,
+                            onFavorite: (() -> Unit)?, onTrash: (() -> Unit)?,
+                            onMetadata: (() -> Unit)?, onPrevious: (() -> Unit)?,
+                            onNext: (() -> Unit)?, authorized: () -> Boolean) {
+    var chrome by remember(item.id) { mutableStateOf(true) }
+    var locked by remember(item.id) { mutableStateOf(false) }
+    var fullscreen by remember(item.id) { mutableStateOf(false) }
+    var playing by remember(item.id) { mutableStateOf(player.isPlaying) }
+    var duration by remember(item.id) { mutableLongStateOf(0L) }
+    var position by remember(item.id) { mutableLongStateOf(0L) }
+    var scrub by remember(item.id) { mutableStateOf<Float?>(null) }
+    var resize by remember(item.id) { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
+    var settings by remember(item.id) { mutableStateOf<String?>(null) }
+    var repeat by remember(item.id) { mutableStateOf(false) }
+    var speed by remember(item.id) { mutableFloatStateOf(1f) }
+    var touch by remember(item.id) { mutableIntStateOf(0) }
+    val view = LocalView.current
+    val window = (view.parent as? DialogWindowProvider)?.window
+    DisposableEffect(window, fullscreen, chrome, locked) {
+        val bars = window?.let { WindowInsetsControllerCompat(it, view) }
+        if (fullscreen || !chrome || locked) {
+            bars?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            bars?.hide(WindowInsetsCompat.Type.systemBars())
+        } else bars?.show(WindowInsetsCompat.Type.systemBars())
+        onDispose { bars?.show(WindowInsetsCompat.Type.systemBars()) }
+    }
+    BackHandler(enabled = fullscreen || locked) {
+        if (locked) { locked = false; chrome = true } else fullscreen = false
+    }
+    LaunchedEffect(player) {
+        while (true) {
+            if (!authorized()) { player.pause(); break }
+            playing = player.isPlaying
+            duration = player.duration.coerceAtLeast(0L)
+            position = player.currentPosition.coerceAtLeast(0L)
+            delay(200)
+        }
+    }
+    LaunchedEffect(playing, chrome, touch, settings, scrub, locked) {
+        if (playing && chrome && settings == null && scrub == null && !locked) {
+            delay(3000)
+            chrome = false
+        }
+    }
+    fun seek(delta: Long) {
+        if (authorized() && duration > 0L) player.seekTo((player.currentPosition + delta).coerceIn(0L, duration))
+        touch++
+    }
+    fun togglePlayback() {
+        if (!authorized()) return
+        if (player.isPlaying) player.pause() else {
+            if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
+            player.play()
+        }
+        touch++
+    }
+    val visible = chrome && !locked
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        AndroidView(factory = { context ->
+            PlayerView(context).apply {
+                resizeMode = resize
+                useController = false
+                this.player = player
+            }
+        }, modifier = Modifier.fillMaxSize(),
+            update = { it.player = player; it.resizeMode = resize }, onRelease = { it.player = null })
+        Box(Modifier.fillMaxSize().pointerInput(locked, duration) {
+            detectTapGestures(onTap = { chrome = !chrome; touch++ },
+                onDoubleTap = {
+                    if (!locked) when {
+                        it.x < size.width * .42f -> seek(-10000L)
+                        it.x > size.width * .58f -> seek(10000L)
+                        else -> togglePlayback()
+                    }
+                })
+        })
+        if (visible) {
+            ViewerHeader(item, onClose, Modifier.align(Alignment.TopCenter)
+                .background(Color.Black.copy(alpha = .58f)).statusBarsPadding()) {
+                IconButton(onClick = { fullscreen = !fullscreen; touch++ }) {
+                    Icon(if (fullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                        if (fullscreen) "Обычный режим" else "На весь экран", tint = Color.White)
+                }
+                IconButton(onClick = { settings = "Пропорции видео"; touch++ }) {
+                    Icon(Icons.Rounded.AspectRatio, "Пропорции видео", tint = Color.White)
+                }
+            }
+            Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                IconButton(onClick = { onPrevious?.invoke() }, enabled = onPrevious != null) {
+                    Icon(Icons.Rounded.SkipPrevious, "Предыдущий материал",
+                        tint = if (onPrevious != null) Color.White else Color.Gray)
+                }
+                IconButton(onClick = ::togglePlayback, modifier = Modifier.size(64.dp)) {
+                    Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        if (playing) "Пауза" else "Воспроизвести", Modifier.size(36.dp), tint = Color.White)
+                }
+                IconButton(onClick = { onNext?.invoke() }, enabled = onNext != null) {
+                    Icon(Icons.Rounded.SkipNext, "Следующий материал",
+                        tint = if (onNext != null) Color.White else Color.Gray)
+                }
+            }
+            IconButton(onClick = { locked = true; chrome = false },
+                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 12.dp)) {
+                Icon(Icons.Rounded.LockOpen, "Заблокировать управление", tint = Color.White)
+            }
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .background(Color.Black.copy(alpha = .65f)).navigationBarsPadding()) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(formatViewerTime(scrub?.let { (it * duration).toLong() } ?: position), color = Color.White)
+                    Slider(value = scrub ?: if (duration > 0) (position.toDouble()/duration).toFloat().coerceIn(0f,1f) else 0f,
+                        onValueChange = { scrub = it; touch++ }, enabled = duration > 0,
+                        onValueChangeFinished = {
+                            if (authorized() && duration > 0) scrub?.let { player.seekTo((it.toDouble()*duration).toLong().coerceIn(0,duration)) }
+                            scrub = null; touch++
+                        }, modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
+                        colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.White,
+                            inactiveTrackColor = Color(0xFF777777)))
+                    Text(formatViewerTime(duration), color = Color.White)
+                }
+                if (!fullscreen) ViewerFooter(item, onInfo, onFavorite, onTrash, onMetadata) {
+                    HorizontalDivider(color = Color(0xFF555555))
+                    ViewerMenuItem("Скорость воспроизведения", Icons.Rounded.Speed) { settings = "Скорость воспроизведения" }
+                    ViewerMenuItem("Пропорции видео", Icons.Rounded.AspectRatio) { settings = "Пропорции видео" }
+                    ViewerMenuItem("Звуковые дорожки", Icons.Rounded.MusicNote) { settings = "Звуковые дорожки" }
+                    ViewerMenuItem("Перейти ко времени", Icons.Rounded.AccessTime) { settings = "Перейти ко времени" }
+                    ViewerMenuItem(if (repeat) "Отключить повтор" else "Зациклить видео", Icons.Rounded.Repeat) {
+                        if (authorized()) {
+                            repeat = !repeat
+                            player.repeatMode = if (repeat) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+                        }
+                    }
+                }
+            }
+        } else if (locked && chrome) IconButton(onClick = { locked = false; touch++ },
+            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 12.dp)) {
+            Icon(Icons.Rounded.Lock, "Разблокировать управление", tint = Color.White)
+        }
+    }
+    settings?.let { option ->
+        MaterialTheme(colorScheme = darkColorScheme(primary = Color.White, surface = Color(0xFF2C2C2C), onSurface = Color.White)) {
+            var time by remember(option) { mutableStateOf(formatViewerTime(position)) }
+            AlertDialog(onDismissRequest = { settings = null; touch++ }, title = { Text(option) },
+                text = { Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                    when (option) {
+                        "Скорость воспроизведения" -> listOf(.5f,.75f,1f,1.25f,1.5f,2f).forEach { value ->
+                            TextButton(onClick = {
+                                if (authorized()) { speed = value; player.setPlaybackSpeed(value) }
+                                settings = null; touch++
+                            }) { Text((if (speed == value) "✓  " else "") + value.toString() + "×") }
+                        }
+                        "Пропорции видео" -> listOf("По размеру экрана" to AspectRatioFrameLayout.RESIZE_MODE_FIT,
+                            "Заполнить с обрезкой" to AspectRatioFrameLayout.RESIZE_MODE_ZOOM,
+                            "Растянуть" to AspectRatioFrameLayout.RESIZE_MODE_FILL).forEach { (name, value) ->
+                            TextButton(onClick = { resize = value; settings = null; touch++ }) {
+                                Text((if (resize == value) "✓  " else "") + name)
+                            }
+                        }
+                        "Звуковые дорожки" -> {
+                            val groups = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+                            if (groups.isEmpty()) Text("Звуковые дорожки недоступны")
+                            groups.forEach { group ->
+                                for (i in 0 until group.length) {
+                                    val format = group.getTrackFormat(i)
+                                    TextButton(enabled = group.isTrackSupported(i), onClick = {
+                                        if (authorized()) player.trackSelectionParameters = player.trackSelectionParameters
+                                            .buildUpon().setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, i)).build()
+                                        settings = null; touch++
+                                    }) { Text((if (group.isTrackSelected(i)) "✓  " else "") +
+                                        (format.label ?: format.language ?: "Дорожка " + (i + 1))) }
+                                }
+                            }
+                        }
+                        "Перейти ко времени" -> OutlinedTextField(time, { time = it.take(12) },
+                            label = { Text("ЧЧ:ММ:СС") }, singleLine = true)
+                    }
+                } },
+                confirmButton = {
+                    if (option == "Перейти ко времени") TextButton(enabled = parseViewerTime(time)?.let { it <= duration } == true,
+                        onClick = {
+                            if (authorized()) parseViewerTime(time)?.let { player.seekTo(it.coerceIn(0,duration)) }
+                            settings = null; touch++
+                        }) { Text("Перейти") }
+                    else TextButton(onClick = { settings = null; touch++ }) { Text("Закрыть") }
+                }, dismissButton = { TextButton(onClick = { settings = null; touch++ }) { Text("Отмена") } })
+        }
+    }
+}
+
+private fun formatViewerTime(ms: Long): String {
+    val seconds = ms.coerceAtLeast(0L) / 1000
+    return if (seconds >= 3600) String.format(Locale.ROOT, "%d:%02d:%02d",seconds/3600,seconds/60%60,seconds%60)
+    else String.format(Locale.ROOT,"%02d:%02d",seconds/60,seconds%60)
+}
+
+private fun parseViewerTime(text: String): Long? {
+    val pieces = text.trim().split(":")
+    if (pieces.size !in 1..3) return null
+    val numbers = pieces.map { it.toLongOrNull() ?: return null }
+    if (numbers.any { it !in 0L..999999L } || numbers.drop(1).any { it >= 60L }) return null
+    return numbers.fold(0L) { total, value -> total*60 + value }*1000
 }

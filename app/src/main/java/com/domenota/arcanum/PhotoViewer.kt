@@ -11,6 +11,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.rounded.RotateRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -43,9 +44,12 @@ import kotlin.math.max
 /** Zoom/pan/tap/clamping adapted from ML MediaViewerScreen at7f72377, read-only private decoder. */
 @Composable
 internal fun PhotoViewer(item: MediaEntity, photos: PrivatePhotos, onClose: () -> Unit,
-                         onInfo: () -> Unit, onFavorite: () -> Unit) {
+                         onInfo: () -> Unit, onFavorite: (() -> Unit)?,
+                         onTrash: (() -> Unit)? = null, onMetadata: (() -> Unit)? = null,
+                         onNavigate: (Int) -> Unit = {}) {
     var controls by remember(item.id) { mutableStateOf(true) }
     var revision by remember(item.id) { mutableIntStateOf(0) }
+    var rotation by remember(item.id) { mutableIntStateOf(0) }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(
         usePlatformDefaultWidth = false, decorFitsSystemWindows = false,
         securePolicy = SecureFlagPolicy.Inherit)) {
@@ -64,19 +68,19 @@ internal fun PhotoViewer(item: MediaEntity, photos: PrivatePhotos, onClose: () -
             key(item.id, revision) {
                 PrivateZoomablePhoto(item, photos, onRetry = { revision++ },
                     position = 1, count = 1, onZoomedChanged = {},
-                    modifier = Modifier.fillMaxSize(), showMetadata = controls,
-                    onTap = { controls = !controls })
+                    modifier = Modifier.fillMaxSize(), showMetadata = false,
+                    onTap = { controls = !controls }, rotation = rotation, onNavigate = onNavigate)
             }
-            if (controls) Row(Modifier.fillMaxWidth().align(Alignment.TopCenter)
-                .background(Color.Black.copy(alpha = .75f)).statusBarsPadding().padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack,
-                    stringResource(R.string.photo_back)) }
-                Text(item.title, modifier = Modifier.weight(1f), maxLines = 2,
-                    overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-                IconButton(onClick = onFavorite) { Icon(if (item.favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                    stringResource(if (item.favorite) R.string.library_unfavorite else R.string.library_favorite)) }
-                IconButton(onClick = onInfo) { Icon(Icons.Default.Info, stringResource(R.string.photo_info)) }
+            if (controls) {
+                ViewerHeader(item, onClose, Modifier.align(Alignment.TopCenter)
+                    .background(Color.Black.copy(alpha = .58f)).statusBarsPadding()) {
+                    IconButton(onClick = { rotation = (rotation + 90) % 360 }) {
+                        Icon(Icons.Rounded.RotateRight, "Повернуть изображение", tint = Color.White)
+                    }
+                }
+                ViewerFooter(item, onInfo, onFavorite, onTrash, onMetadata,
+                    Modifier.align(Alignment.BottomCenter).background(Color.Black.copy(alpha = .58f))
+                        .navigationBarsPadding())
             }
         }
     }
@@ -93,6 +97,8 @@ private fun PrivateZoomablePhoto(
     modifier: Modifier = Modifier,
     showMetadata: Boolean = true,
     onTap: () -> Unit = {},
+    rotation: Int = 0,
+    onNavigate: (Int) -> Unit = {},
 ) {
     val context = LocalContext.current
     val uri = item.id
@@ -101,6 +107,8 @@ private fun PrivateZoomablePhoto(
     var scale by remember(uri) { mutableFloatStateOf(1f) }
     var offset by remember(uri) { mutableStateOf(Offset.Zero) }
     var containerSize by remember(uri) { mutableStateOf(IntSize.Zero) }
+    val navigate by rememberUpdatedState(onNavigate)
+    LaunchedEffect(rotation) { scale = 1f; offset = Offset.Zero }
 
     LaunchedEffect(uri, item.sha256, photos) {
         try { decoded = photos.photo(item) }
@@ -120,10 +128,10 @@ private fun PrivateZoomablePhoto(
                 containerSize = size
                 val image = decoded
                 if (image != null) {
-                    offset = clampPhotoOffset(offset, scale, size, image)
+                    offset = clampPhotoOffset(offset, scale, size, image, rotation)
                 }
             }
-            .pointerInput(uri, decoded, containerSize) {
+            .pointerInput(uri, decoded, containerSize, rotation) {
                 detectTapGestures(
                     onTap = { onTap() },
                     onDoubleTap = {
@@ -133,19 +141,28 @@ private fun PrivateZoomablePhoto(
                             offset = Offset.Zero
                         } else {
                             scale = 2.5f
-                            offset = clampPhotoOffset(Offset.Zero, scale, containerSize, image)
+                            offset = clampPhotoOffset(Offset.Zero, scale, containerSize, image, rotation)
                         }
                     },
                 )
             }
-            .pointerInput(uri, decoded, containerSize) {
+            .pointerInput(uri, decoded, containerSize, rotation) {
                 awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
+                    val first = awaitFirstDown(requireUnconsumed = false)
+                    var last = first.position
                     var transformActive = scale > 1.01f
                     while (true) {
                         val event = awaitPointerEvent()
+                        event.changes.firstOrNull { it.id == first.id }?.let { last = it.position }
                         val pressed = event.changes.filter { it.pressed }
-                        if (pressed.isEmpty()) break
+                        if (pressed.isEmpty()) {
+                            val delta = last - first.position
+                            if (!transformActive && kotlin.math.abs(delta.x) > 64.dp.toPx() &&
+                                kotlin.math.abs(delta.x) > 1.5f * kotlin.math.abs(delta.y)) {
+                                navigate(if (delta.x < 0f) 1 else -1)
+                            }
+                            break
+                        }
 
                         if (pressed.size >= 2) transformActive = true
                         if (!transformActive) {
@@ -159,7 +176,7 @@ private fun PrivateZoomablePhoto(
                         val nextScale = (scale * zoom).coerceIn(1f, 5f)
                         val proposed = if (nextScale <= 1.01f) Offset.Zero else offset + pan
                         scale = nextScale
-                        offset = clampPhotoOffset(proposed, nextScale, containerSize, image)
+                        offset = clampPhotoOffset(proposed, nextScale, containerSize, image, rotation)
                         event.changes.forEach { change ->
                             if (change.pressed || change.previousPressed) change.consume()
                         }
@@ -178,8 +195,17 @@ private fun PrivateZoomablePhoto(
                     modifier = Modifier
                         .fillMaxSize().testTag("photo_viewer_image")
                         .graphicsLayer {
-                            scaleX = scale
-                            scaleY = scale
+                            val turned = rotation % 180 != 0
+                            val correction = if (turned && containerSize.width > 0 && containerSize.height > 0) {
+                                val originalFit = min(containerSize.width.toFloat() / image.sourceWidth,
+                                    containerSize.height.toFloat() / image.sourceHeight)
+                                val rotatedFit = min(containerSize.width.toFloat() / image.sourceHeight,
+                                    containerSize.height.toFloat() / image.sourceWidth)
+                                rotatedFit / originalFit
+                            } else 1f
+                            rotationZ = rotation.toFloat()
+                            scaleX = scale * correction
+                            scaleY = scale * correction
                             translationX = offset.x
                             translationY = offset.y
                         },
@@ -222,15 +248,16 @@ private fun clampPhotoOffset(
     scale: Float,
     container: IntSize,
     image: DecodedPhoto,
+    rotation: Int = 0,
 ): Offset {
     if (scale <= 1.01f || container.width <= 0 || container.height <= 0) return Offset.Zero
 
-    val fitScale = min(
-        container.width.toFloat() / image.sourceWidth.coerceAtLeast(1),
-        container.height.toFloat() / image.sourceHeight.coerceAtLeast(1),
-    )
-    val displayedWidth = image.sourceWidth * fitScale * scale
-    val displayedHeight = image.sourceHeight * fitScale * scale
+    val w = if (rotation % 180 != 0) image.sourceHeight else image.sourceWidth
+    val h = if (rotation % 180 != 0) image.sourceWidth else image.sourceHeight
+    val fitScale = min(container.width.toFloat() / w.coerceAtLeast(1),
+        container.height.toFloat() / h.coerceAtLeast(1))
+    val displayedWidth = w * fitScale * scale
+    val displayedHeight = h * fitScale * scale
     val maxX = max(0f, (displayedWidth - container.width) / 2f)
     val maxY = max(0f, (displayedHeight - container.height) / 2f)
 
