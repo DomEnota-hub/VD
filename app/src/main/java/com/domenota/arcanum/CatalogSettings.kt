@@ -13,8 +13,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.domenota.arcanum.database.*
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun CatalogSettings(catalog: CatalogDatabase,authorized: ()->Boolean,security: (@Composable ()->Unit)?) {
@@ -73,17 +72,45 @@ internal fun CatalogSettings(catalog: CatalogDatabase,authorized: ()->Boolean,se
     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {Text(label,Modifier.weight(1f));Switch(value,onChange)}
 }
 
-/** Read-only catalog accounting. Does not claim bytes were freed or measure untracked staging files. */
+/** Catalog totals and actual file lengths are separate; cleanup is restricted to generated thumbnails. */
 @Composable
 internal fun CatalogStorage(catalog: CatalogDatabase,authorized: ()->Boolean,modifier: Modifier=Modifier) {
     val context=LocalContext.current
     var rows by remember {mutableStateOf<List<CatalogStorageGroup>?>(null)}
-    var free by remember {mutableStateOf<Long?>(null)}
+    var usage by remember {mutableStateOf<CatalogDiskUsage?>(null)}
+    var cache by remember {mutableStateOf<Long?>(null)}
     var failed by remember {mutableStateOf(false)}
+    var refreshing by remember {mutableStateOf(false)}
+    var confirmClear by remember {mutableStateOf(false)}
+    var message by remember {mutableStateOf<String?>(null)}
+    val scope=rememberCoroutineScope()
+    val photos=remember(context,authorized) {PrivatePhotos(context,authorized)}
+    suspend fun refreshUsage() {
+        requireCatalogAccess(authorized)
+        usage=measureCatalogDiskUsage(context,authorized)
+        cache=photos.diskCacheBytes()
+    }
+    fun refresh(clear: Boolean=false) {
+        if(refreshing || !authorized())return
+        refreshing=true
+        scope.launch {
+            try {
+                if(clear) {
+                    val removed=photos.clearDiskCache()
+                    message="Размер удалённых миниатюр: "+Formatter.formatFileSize(context,removed)
+                }
+                refreshUsage()
+            }catch(c: CancellationException){throw c}
+            catch(_: Exception){message="Не удалось обновить статистику или очистить кэш."}
+            finally{refreshing=false}
+        }
+    }
     LaunchedEffect(catalog) {
         try {
             requireCatalogAccess(authorized)
-            free=withContext(Dispatchers.IO){context.filesDir.usableSpace}
+            try { refreshUsage() }
+            catch(c: CancellationException){throw c}
+            catch(_: Exception){message="Фактический размер хранилища недоступен."}
             catalog.trashDao().observeCatalogStorage().collect {requireCatalogAccess(authorized);rows=it}
         }catch(c: CancellationException){throw c}catch(_: Exception){failed=true}
     }
@@ -102,8 +129,28 @@ internal fun CatalogStorage(catalog: CatalogDatabase,authorized: ()->Boolean,mod
             }
             HorizontalDivider()
             Row(Modifier.fillMaxWidth()) {Text("Корзина",Modifier.weight(1f));Text(size(trash.sumOf {it.bytes}))}
-            free?.let {Row(Modifier.fillMaxWidth()) {Text("Свободно на устройстве",Modifier.weight(1f));Text(size(it))}}
-            Text("По данным каталога. Временные файлы, кэш и служебные данные не включены.",style=MaterialTheme.typography.bodySmall)
+            HorizontalDivider()
+            Text("Фактические размеры файлов",style=MaterialTheme.typography.titleMedium)
+            usage?.let { disk ->
+                listOf("Оригиналы и прочие файлы медиахранилища" to disk.mediaBytes,
+                    "Незавершённый импорт" to disk.stagingBytes,
+                    "База данных и служебные файлы" to disk.serviceBytes,
+                    "Кэш приложения" to disk.cacheBytes,
+                    "Свободно на устройстве" to disk.freeBytes).forEach { (label,bytes) ->
+                    Row(Modifier.fillMaxWidth()) {Text(label,Modifier.weight(1f));Text(size(bytes))}
+                }
+            }
+            cache?.let {Row(Modifier.fillMaxWidth()) {Text("Восстанавливаемые миниатюры",Modifier.weight(1f));Text(size(it))}}
+            Text("Размеры файлов могут отличаться от объёма, занимаемого на диске. Незавершённые переносы и оригиналы при очистке не удаляются.",style=MaterialTheme.typography.bodySmall)
+            OutlinedButton(onClick={refresh()},enabled=!refreshing && authorized(),modifier=Modifier.fillMaxWidth()) {Text("Обновить статистику")}
+            Button(onClick={confirmClear=true},enabled=!refreshing && authorized() && (cache ?: 0L)>0L,modifier=Modifier.fillMaxWidth()) {Text("Очистить кэш миниатюр")}
+            if(refreshing) LinearProgressIndicator(Modifier.fillMaxWidth())
+            message?.let {Text(it,style=MaterialTheme.typography.bodySmall)}
         }
     }
+    if(confirmClear) AlertDialog(onDismissRequest={confirmClear=false},
+        title={Text("Очистить миниатюры?")},
+        text={Text("Превью будут созданы заново при просмотре. Оригиналы, каталог и очередь импорта останутся без изменений.")},
+        confirmButton={TextButton(onClick={confirmClear=false;refresh(clear=true)}) {Text("Очистить")}},
+        dismissButton={TextButton(onClick={confirmClear=false}) {Text("Отмена")}})
 }

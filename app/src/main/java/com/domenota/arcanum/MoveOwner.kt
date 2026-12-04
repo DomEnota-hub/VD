@@ -18,13 +18,13 @@ internal class MoveOwner: ViewModel() {
     var reconciled by mutableStateOf(false)
     var message: String? by mutableStateOf(null)
     fun deliver(code: Int) { if(prepared!=null && resultCode==null) resultCode=code }
-    fun cancelTarget() { if(!busy) {target=null;writeResult=null} }
+    fun cancelTarget() { if(!busy && prepared==null) {target=null;writeResult=null} }
 }
 
 @Composable
 internal fun MoveConfirmation(owner: MoveOwner,onConfirm: () -> Unit,onGrantWrite: () -> Unit) {
     val row=owner.target
-    if(row!=null) AlertDialog(onDismissRequest=owner::cancelTarget,
+    if(row!=null && owner.prepared==null && owner.message==null) AlertDialog(onDismissRequest=owner::cancelTarget,
         title={Text("Завершить перенос?")},
         text={Text(if(owner.busy) "Проверяем сохранённый файл и исходник…" else
             "${row.originalName}\n\nПриложение заново проверит размер и SHA-256 обеих копий. После подтверждения исходник будет удалён, если провайдер и права позволяют это безопасно. При отказе или неопределённости он останется. Может потребоваться системное подтверждение.")},
@@ -33,5 +33,6 @@ internal fun MoveConfirmation(owner: MoveOwner,onConfirm: () -> Unit,onGrantWrit
     owner.message?.let { message -> AlertDialog(onDismissRequest={owner.message=null},
         title={Text("Перенос")},text={Text(message)},
         confirmButton={TextButton(onClick={owner.message=null}) {Text("Понятно")}},
-        dismissButton={if(row!=null && !owner.busy) TextButton(onClick={owner.message=null;onGrantWrite()}) {Text("Выбрать тот же файл с правом записи")}}) }
+        dismissButton={if(row!=null && !owner.busy && owner.prepared==null &&
+            android.net.Uri.parse(row.sourceUri).authority=="com.android.externalstorage.documents") TextButton(onClick={owner.message=null;onGrantWrite()}) {Text("Выбрать тот же файл с правом записи")}}) }
 }

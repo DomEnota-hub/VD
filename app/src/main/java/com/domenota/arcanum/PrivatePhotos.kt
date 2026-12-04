@@ -244,7 +244,8 @@ internal class PrivatePhotos(context: Context, private val isAuthorized: () -> B
         if (total <= 80L * 1024 * 1024) return
         for (entry in entries.sortedBy { it.lastModified() }) {
             if (total <= 64L * 1024 * 1024) break
-            if (entry.delete()) total -= entry.length()
+            val bytes = entry.length()
+            if (entry.delete()) total -= bytes
         }
     }
     suspend fun frame(media: MediaEntity,timeMs: Long,maxSide: Int=320): Bitmap=withContext(Dispatchers.IO) {
@@ -254,6 +255,39 @@ internal class PrivatePhotos(context: Context, private val isAuthorized: () -> B
             try {requireAccess();result} catch(error: Throwable) {result.recycle();throw error}
         }
     }
+    /** Only generated cache entries; no traversal of unknown files or links. */
+    private fun diskEntries(): List<File> {
+        val root = File(app.cacheDir.canonicalFile, "photo-thumbnails")
+        if (Files.notExists(root.toPath(), NOFOLLOW_LINKS)) return emptyList()
+        check(Files.isDirectory(root.toPath(), NOFOLLOW_LINKS) && root.canonicalFile == root.absoluteFile)
+        return root.listFiles()?.filter {
+            (it.name.matches(Regex("[0-9a-f]{64}\\.jpg")) ||
+                it.name.matches(Regex("photo-[0-9]+\\.tmp"))) &&
+                Files.isRegularFile(it.toPath(), NOFOLLOW_LINKS)
+        } ?: throw java.io.IOException("Cannot read thumbnail cache")
+    }
+
+    suspend fun diskCacheBytes(): Long = withContext(Dispatchers.IO) {
+        cacheWrites.withLock {
+            requireAccess()
+            diskEntries().sumOf { it.length() }
+        }
+    }
+
+    suspend fun clearDiskCache(): Long = withContext(Dispatchers.IO) {
+        cacheWrites.withLock {
+            requireAccess()
+            var removed = 0L
+            for (file in diskEntries()) {
+                requireAccess()
+                val bytes = file.length()
+                if (file.delete()) removed = Math.addExact(removed, bytes)
+            }
+            memory.evictAll()
+            removed
+        }
+    }
+
     fun clearMemory() = memory.evictAll()
 
     companion object {

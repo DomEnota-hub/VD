@@ -59,6 +59,29 @@ class PrivatePhotosTest {
         assertArrayEquals(original,File(app.filesDir,"private-media/${row.storageName}").readBytes())
         image.bitmap.recycle()
     }
+    @Test fun cacheCleanupOnlyRemovesDerivedEntriesAndPreservesOriginals() = runBlocking {
+        val original=source()
+        val row=imported("cache-cleanup",original)
+        val photos=PrivatePhotos(app) { true }
+        photos.thumbnail(row)
+        val root=File(app.cacheDir,"photo-thumbnails")
+        val unrelated=File(root,"unrelated.dat").apply {writeText("keep")}
+        val owned=File(app.filesDir,"private-media/${row.storageName}")
+        val link=File(root,"a".repeat(64)+".jpg")
+        java.nio.file.Files.createSymbolicLink(link.toPath(),owned.toPath())
+        try {
+            val bytes=photos.diskCacheBytes()
+            assertTrue(bytes>0)
+            assertEquals(bytes,photos.clearDiskCache())
+            assertEquals(0L,photos.diskCacheBytes())
+            assertTrue(unrelated.isFile)
+            assertTrue(java.nio.file.Files.isSymbolicLink(link.toPath()))
+            assertArrayEquals(original.readBytes(),owned.readBytes())
+            assertTrue(photos.thumbnail(row).width<=320)
+            assertTrue(photos.diskCacheBytes()>0)
+        } finally {java.nio.file.Files.deleteIfExists(link.toPath())}
+    }
+
     @Test fun importedMediaOpensThroughAliasedAndroidFilesDirectory() = runBlocking {
         val alias = File(app.cacheDir, "files-alias")
         java.nio.file.Files.createSymbolicLink(alias.toPath(), app.filesDir.canonicalFile.toPath())
