@@ -1,3 +1,19 @@
+# Подтверждённый READ grant и Activity/Paging регрессии — 04.12.2026
+
+Временный Share READ grant теперь переносится на private ImportService через заново созданный ClipData с пустым label. Только URI явно подтверждённых accepted sources, без incoming nested Intent/имён/WRITE/PREFIX/PERSISTABLE. Nonce и foreground gate не ослаблены. При отказе/слишком большом Binder payload очередь остаётся durable и источник сохраняется; ограничения OS lifetime/реального провайдера ещё требуют native QA. Источник: [Android Service Permissions](https://developer.android.com/reference/android/app/Service#Permissions), [Intent ClipData](https://developer.android.com/reference/android/content/Intent#setClipData(android.content.ClipData)).
+
+MainActivityImportGateTest6/6(API26/35): cold Share+rotation без provider/Room/service до PIN; preview без enqueue; warm/busy inbox не подменяет запрос; ordinary departure скрывает metadata; explicit UI confirm→настоящий Room→nonce→реальный service body→private bytes при закрытом PIN, исходник сохранён. Две проверки READ сначала RED(expected1/actual0), затем GREEN;4 остальных сохранены GREEN. Это host ActivityController/синтетический provider, не Android grant/FGS acceptance. ActivityScenario зависал при холодном Share после deliberate setIntent scrub; использован публичный ActivityController, код scrub/gate не менялся. Первые технические ошибки fixture исправлены; зависший локальный запуск остановлен для диагностики, CI не отменялся.
+
+LibraryPagingTest4/4(API26/35): настоящий Room PagingSource refresh/append, bounded2 records/stable order/no trash; invalidation после favorite и новая выдача после trash. Не только SQL count.
+
+Изменённый app: compile+6 tests BUILD SUCCESSFUL1m3s; затем app lintDebug+assembleDebug BUILD SUCCESSFUL42s,209 задач(13 выполнены). Lint0 ошибок/24 предупреждения в сумме модулей. База361 сохранена отдельно в audit237107a, не повторялась без причины. С добавленными10 ожидаемый полный набор371; целиком на новом коде ещё не запускался. Release/native здесь не выполнялись.
+
+Диалог MOVE теперь прямо сообщает, что в тестовой сборке оригиналы остаются, полное перемещение недоступно. COPY доступно, MOVE default сохранён. Необратимые операции выключены.
+
+**Далее по новому явному приоритету владельца:** docs/PHOTO_VERTICAL.md — системный пикер фото→явный COPY→настоящая thumbnail→фотопросмотрщик из ML→реальный APK/emulator QA. Очередь/ETA/экспорт/прочие типы не полировать до вертикального результата. Следующий Full объединит новый ingress и этот сценарий, сохраняя Full40 защиту. Телефон/>4ГБ/нагрузка/сенсор/визуальная приёмка всё ещё не выполнены.
+
+---
+
 # Внутренний foreground import service: проверенная промежуточная точка
 
 Полный локальный testDebugUnitTest+core:model:test+lintDebug+assembleDebug+assembleRelease: BUILD SUCCESSFUL4m21s,482 задачи (54 выполнены/428 up-to-date).243/243,0 failures/errors/skipped; lint0 ошибок/22 предупреждения. Фактический release проверен: no INTERNET/backup, release ID, unsigned, ImportService exported=false/dataSync/stopWithTask=false и необходимые FGS/dataSync/wake-lock permissions. Debug — временная стандартная test подпись, release — без подписи. Не публикация/не релизная приёмка.

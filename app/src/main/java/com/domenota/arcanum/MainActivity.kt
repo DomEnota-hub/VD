@@ -3,6 +3,9 @@ package com.domenota.arcanum
 import android.Manifest
 import android.app.Activity
 import android.app.KeyguardManager
+import android.content.ClipData
+import android.net.Uri
+import android.content.ContentResolver
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -178,7 +181,7 @@ class MainActivity : FragmentActivity() {
                             Box(Modifier.fillMaxSize().safeDrawingPadding()) {
                                 IncomingImportScreen(request, documents, ::canUseImportUi,
                                     onCancel = { importInbox.consume(request.id) },
-                                    onConfirm = { sources, mode -> confirmDocumentImport(request, sources, mode) })
+                                    onConfirm = { sources, mode, temporaryUris -> confirmDocumentImport(request, sources, mode, temporaryUris) })
                             }
                         } else if (canUseImportUi() && regrantInbox.ready != null) {
                             val pending = requireNotNull(regrantInbox.ready)
@@ -293,7 +296,9 @@ class MainActivity : FragmentActivity() {
     }
 
     private suspend fun confirmDocumentImport(request: IncomingImport, sources: List<ImportSource>,
-                                               mode: com.domenota.arcanum.database.ImportMode) {
+                                               mode: com.domenota.arcanum.database.ImportMode, temporaryUris: Set<String>) {
+        val selectedUris = sources.mapTo(hashSetOf()) { it.uri }
+        require(selectedUris.containsAll(temporaryUris))
         if (importInbox.authorizedRequest(::canUseImportUi)?.id != request.id) throw ImportAccessDenied()
         val app = application as ArcanumApplication
         val batch = ImportSelectionQueue(app.catalog.importDao(), ::canUseImportUi)
@@ -303,7 +308,7 @@ class MainActivity : FragmentActivity() {
         if (!importInbox.consume(request.id)) return
         queueBatch = batch
         queueOpen = true
-        startImport(batch)
+        startImport(batch, temporaryUris)
     }
 
     private suspend fun confirmGalleryImport(session: String, sources: List<ImportSource>,
@@ -381,7 +386,7 @@ class MainActivity : FragmentActivity() {
         queueOpen = true
     }
 
-    private fun startImport(batch: String) {
+    private fun startImport(batch: String, temporaryReadUris: Set<String> = emptySet()) {
         val app = arcanum
         val permit = if (canUseImportUi()) security.authorizeImport(batch, app.importPermits) else null
         if (permit == null) {
@@ -389,10 +394,25 @@ class MainActivity : FragmentActivity() {
             return
         }
         try {
-            ContextCompat.startForegroundService(this, Intent(this, ImportService::class.java)
+            val command = Intent(this, ImportService::class.java)
                 .setAction(ImportService.ACTION_RUN)
                 .putExtra(ImportService.EXTRA_BATCH, batch)
-                .putExtra(ImportService.EXTRA_PERMIT, permit))
+                .putExtra(ImportService.EXTRA_PERMIT, permit)
+            // Give the service its own temporary READ lease. Rebuild from the
+            // explicitly confirmed sources, never forward untrusted nested clips,
+            // source labels or incoming WRITE/PREFIX/PERSISTABLE flags.
+            val uris = temporaryReadUris.map { value ->
+                Uri.parse(value).also {
+                    require(it.scheme == ContentResolver.SCHEME_CONTENT && !it.authority.isNullOrBlank())
+                }
+            }
+            if (uris.isNotEmpty()) {
+                command.clipData = ClipData.newRawUri("", uris.first()).apply {
+                    uris.drop(1).forEach { addItem(ClipData.Item(it)) }
+                }
+                command.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            ContextCompat.startForegroundService(this, command)
             // Delivery is not completion; the service may still reject or fail.
             importNotice = R.string.import_queue_saved
         } catch (_: Exception) {

@@ -23,7 +23,7 @@ internal fun IncomingImportScreen(
     documents: DocumentSources,
     isAuthorized: () -> Boolean,
     onCancel: () -> Unit,
-    onConfirm: suspend (List<ImportSource>, ImportMode) -> Unit
+    onConfirm: suspend (List<ImportSource>, ImportMode, Set<String>) -> Unit
 ) {
     var selection by remember(request.id) { mutableStateOf<DocumentSelection?>(null) }
     var loading by remember(request.id) { mutableStateOf(true) }
@@ -107,7 +107,7 @@ internal fun IncomingImportScreen(
                     try {
                         if (!isAuthorized()) throw ImportAccessDenied()
                         // The caller must consume request.id only after durable enqueue succeeds.
-                        onConfirm(result.accepted, mode)
+                        onConfirm(result.accepted, mode, result.temporaryUris)
                         submitted = true
                         confirming = false
                     } catch (cancelled: CancellationException) { throw cancelled }

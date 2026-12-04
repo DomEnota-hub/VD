@@ -29,7 +29,7 @@
     <string name="import_confirmation">Добавление материалов</string>
     <string name="import_move">Переместить</string>
     <string name="import_copy">Копировать</string>
-    <string name="import_move_notice">Исходники можно удалить только после проверки сохранённых копий и получения необходимых разрешений. Если удаление недоступно, оригиналы останутся.</string>
+    <string name="import_move_notice">В этой тестовой сборке удаление исходников отключено. Проверенная копия будет сохранена в Arcanum, оригинал останется. Полное перемещение пока недоступно.</string>
     <string name="import_copy_notice">Исходники останутся на прежнем месте.</string>
     <string name="import_enqueue">Добавить в очередь</string>
     <string name="import_size_overflow">Общий размер превышает поддерживаемый диапазон.</string>

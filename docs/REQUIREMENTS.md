@@ -1,44 +1,44 @@
-# Матрица требований 1.0
+# Матрица требований Arcanum 1.0
 
-Состояние ночного продолжения2/2:265 локальных проверок, native gate ещё открыт: реализация частичная. «Согласовано» описывает спецификацию, а не готовность кода. Пустые разделы не считаются реализацией функций. Подробные критерии — docs/reference/Требования к продукту.md.
+Актуально04.12.2026: функциональный код ed93f88434788c079a54dcd6f19efd2ce15d7c74 подтверждён локально361/361 +lint0errors/24warnings +debug APK. Аудит и машинный отчёт — docs/audits/2026-12-04-handoff.md. Проверки host/Robolectric не являются приёмкой телефона или нагрузки. Наличие маршрута, иконки или неработающей функции не означает реализацию.
 
-| FR | Сценарий | Этап реализации | Автоматически / устройство | Статус |
-|---|---|---|---|---|
-| 01 | галерея/SAF/share, массовый выбор | 3,4 | CI23: source/picker/Inbox tests; реальные entry points, providers и regrant ещё не подключены | Частично: адаптеры/Compose picker и подтверждение, без установленного ingress |
-| 02 | move default, copy, отказ удаления | 3 | Диалог MOVE default/COPY, MOVE заканчивается SOURCE_RETAINED; docs/SOURCE_REMOVAL.md | Частично: безопасное сохранение исходника; delete не активирован, Full/provider QA предстоит |
-| 03 | bytes, поток, восстановление очереди | 3 | Storage54/database35/coordinator32 в локальном226; выбранная партия/LOW_SPACE и parent durability; реальные interruption/provider/>4GiB предстоят | Частично: store, Room v2/миграция, coordinator/recovery; внутренний foreground service проверен host, UI/progress/regrant и реальная process-death/provider приёмка и UI/progress/regrant предстоят |
-| 04 | сетка/лента/PDF, сохранение контекста | 4,7,8 | query/state / pinch, rotation | Не реализовано |
-| 05 | боковое меню A04 | 2,10 | Full29 реальный launcher/drawer/About пройдены; HOME gate failure исправлен локально, ожидает Full | Частично: drawer/маршруты/Settings/About; многие разделы пока пустые |
-| 06 | поиск по всем полям, filters/sort | 4 | AND/OR/NOT, е/ё / 50000 записей | Не реализовано |
-| 07 | info/edit/bulk/series | 5 | transactions / формы и отмена | Не реализовано |
-| 08 | категории/коллекции/сериалы | 5,6 | graph/links/order / переходы | Не реализовано |
-| 09 | теги/aliases/merge | 5 | normalization/merge / UI | Не реализовано |
-| 10 | люди/портреты/производные связи | 5,6 | relation counts / UI | Не реализовано |
-| 11 | видео/метки/фрагменты | 6 | marker/time rules / реальный playback | Не реализовано |
-| 12 | photo gestures/GIF/WebP | 7 | paging/decode / gestures/large image | Не реализовано |
-| 13 | PDF/text/search/outline/bookmarks | 8 | document fixtures / large/password/scanned | Не реализовано |
-| 14 | favourites/resume/next episode | 5–8 | progress/ordering / lifecycle | Не реализовано |
-| 15 | trash/restore/export | 9 | cutoff/hash/fault injection / SAF | Не реализовано |
-| 16 | четыре режима защиты/изоляция | 3,10 | Ядро/VM/Compose,5 MainActivity+4 permission Activity+6 default session host cases; Full33:226 tests, actual own-permission false lock исправлен локально; native/биометрия/OEM не приняты | Частично: UI-интеграция есть, native/device/fallback/privacy приёмка открыта |
-| 17 | storage/cache | 9 | unique counts/prune / ENOSPC | Не реализовано |
-| 18 | onboarding/errors/queue states | 10 | SetupStore/SecuritySurface, SQL progress/pages и LOW_SPACE pause tests; реальные UI/queue сценарии предстоят | Частично: мастер/защита, остальные error/progress сценарии не завершены |
-| 19 | русские словоформы | сквозное | Границы счётчиков/локаль тестируются, импортные ресурсы RU; font scale и полная визуальная приёмка предстоят | Частично: реализованные экраны на русском; весь продукт не завершён |
-| 20 | settings/permissions/log | 9,10 | Защита/таймер/приватность и setup permissions есть в коде; native revoke/системные диалоги не приняты | Частично: security settings; журнал и общие настройки не реализованы |
+| FR | Требование | Реализовано / подтверждено | Осталось / статус |
+|---|---|---|---|
+| 01 | Gallery/SAF/Share, массовый выбор | Адаптеры, selection, opaque inbox, подтверждение, launchers/manifest, история и regrant подключены; helper/Room tests входят в361 | Частично: actual Activity/FGS/provider/grant-lifetime и native импорт ещё принимаются |
+| 02 | MOVE default / COPY / права удаления | MOVE default в диалоге, COPY; проверенная копия + SOURCE_RETAINED; source-removal journal v3 fail-closed | Частично: внешнее удаление выключено; MOVE не считается успешным перемещением при оставшемся оригинале |
+| 03 | Потоки, проверка байтов, фон, восстановление | Stable staging,8KiB buffers/Long, prefix resume/SHA/fsync, durable queue/recovery, private FGS, scoped pause/resume/retry; storage68/Room/coordinator host tests | Частично: отмена остатка, скорость/ETA, grant cleanup, OS/provider/process-death/offline/>4ГБ/нехватка места на устройстве |
+| 04 | Сетка2/3/4, лента, превью, контекст | Первый Room Paging browser, default3 и2/3/4; базовые фильтры/сортировка | Частично: иконки вместо миниатюр, лента/жесты/настройки/сохранение контекста и визуальная приёмка |
+| 05 | Боковое меню A04 | Compose drawer/маршруты/Settings/About; Full40 фактический launcher/drawer/About на прежней базе | Частично: организация/статистика и новые маршруты не завершены; native после нового UI ещё требуется |
+| 06 | Поиск/фильтры/сортировка A09 | Bound literal SQL по названию/оригиналу/описанию/категории/тегу; scope/kind/basic sorts; SQL regressions | Частично: Unicode е/ё/case, все поля/aliases/markers, AND/OR/NOT, расширенные фильтры/настройки/нагрузка |
+| 07 | Информация/редактирование/массовые действия | Начальная карточка свойств, избранное, логическая корзина/restore | Частично: полноценная карточка/единый editor, bulk, нумерация серий/связи/предпросмотр |
+| 08 | Категории/коллекции/сериалы | Базовые категории/теги/связи в Room | Частично: пользовательские экраны и полная модель коллекций/сериалов/иерархия не реализованы |
+| 09 | Справочник тегов/псевдонимы/объединение | Базовые Room сущности и связи | Частично: UI/aliases/merge/подсказки/массовые действия |
+| 10 | Люди/портреты/связи через метки | Требования сохранены | Не реализовано |
+| 11 | Видео/метки/фрагменты | Проверенный ML выбран донором, без переноса лишнего загрузчика | Не реализовано: Media3 viewer/жесты/метки/прогресс/следующая серия |
+| 12 | Фото/GIF/WebP/жесты | ML ZoomablePhoto/PhotoPager выбран донором | Не реализовано: реальный просмотрщик/декодирование/контекст/жесты |
+| 13 | PDF/текст/закладки | PDF принимается как оригинальный файл импорта | Частично: локальный движок/просмотр/поиск/TOC/закладки ещё не реализованы |
+| 14 | Избранное/продолжение | Избранное и начальный CONTINUE SQL/маршрут | Частично: позиции viewer,95%/ручной статус/эпизоды/PDF context не реализованы |
+| 15 | Корзина/экспорт | Logical trash/restore/links/retention preview и copy-export integrity foundation; host tests в341/361 | Частично: stale undo generation, destination/queue/UI экспорта и политика конфликтов; physical purge и destructive MOVE выключены |
+| 16 | PIN/биометрия/автоблокировка/приватность | Ядро/VM/Compose/Activity tests; Full40 на75d8f71: PIN6, denial, rotation, HOME/screen-off/cold/reauth/throttle/airplane PASS | Частично: сенсор/OS fallback/OEM recents/телефон; новый Share/FGS boundary ещё требует Full. Не ослаблять принятый gate |
+| 17 | Статистика/очистка кэша | Catalog storage/trash SQL totals | Частично: реальные filesystem totals/UI/безопасная очистка восстановимого кэша |
+| 18 | Onboarding/empty/errors/progress | Мастер/сохранение setup, SQL progress + compact/expanded queue, generic errors/LOW_SPACE, auth surfaces | Частично: все сценарии ошибок/недостатка места/частичного результата и полная UI приёмка |
+| 19 | Русские словоформы/локализация | RU strings/plurals на реализованных экранах, граничные числительные тестируются | Частично: оставшиеся экраны/все счётчики/fontScale/визуальная приёмка |
+| 20 | Настройки/права/журнал | Защита/таймер/приватность, setup/gallery permissions, durable import history | Частично: общие настройки, реальные permission management/grant cleanup, operation log30дней/filters/export/errors |
 
-## Общие ворота выпуска
-- [ ] Отсутствует INTERNET в слитом release manifest.
-- [ ] Backup исключён; приватные файлы не индексируются и не выдаются без явного share/export.
-- [ ] Миграции/обновление с сохранением каталога и файлов.
-- [ ] Данные сохраняются при сбоях импорта/экспорта и недостатке места.
-- [ ] 100–500+ GiB, 50000+ записей, >4 GiB измерены на устройстве.
-- [ ] Нет заглушек вместо обещанных функций.
-- [ ] Подписываемый локально unsigned release, устанавливаемый debug test APK; итоговый релиз не опубликован.
+## Принятые автоматические базы
 
-## Границы доказательств
-- CI23 Fast: 183/183, включает76 import tests. Локальный исходный checkpoint повторно подтвердил183/183 (8m27s после восстановления среды).
-- CI25 Full на936fe5e остановился в lint GalleryPickerScreen ProduceStateDoesNotAssignValue, до APK/privacy/emulator. Подготовленное расширение PIN QA пока не выполнилось. Skipped не успех.
-- Дополнительные тесты MainActivityGateTest (3) используют настоящие Activity/AccessManager/SetupStore/Room; CatalogDurabilityTest (6) — native SQLite и дисковый journal в Robolectric. Это не физическое устройство, не power-cut и не реальный файл5GiB. Совместный локальный прогон192/192, lint0errors и обе сборки прошли; повторный Full с native QA ещё требуется.
-- Визуальная доводка отложена, свежих принятых PNG нет. Файл >4GiB, 100–500GiB/50000 записей и восстановление после аппаратного сбоя не измерены.
+- Full40: https://github.com/DomEnota-hub/VD/actions/runs/47290705711,75d8f7163359a8957f9cb6272e2be984d1ba4a93,275/275 +lint/debug/unsigned/privacy/native Android35. Не проверял последующие Room v3 и новый ingress.
+- Integration44 attempt2: https://github.com/DomEnota-hub/VD/actions/runs/47293714585,b805de4afe05d8b6a34422b6c65c735fffe96511,341/341 +lint/debug. Один повтор после HTTP429; release/privacy/native по tier пропущены.
+- Локально ed93f88:361/361, schema3 bytes/hash совпали, lint/debug прошли11m36s. Дополнительно6 Activity и4 actual Paging regressions проходят отдельно;2 READ cases RED→GREEN. Полный новый ожидаемый набор371 ещё не выполнялся. Приоритет следующего checkpoint — PHOTO_VERTICAL.md. Новая release сборка и фактическая установка этого debug APK не заявляются.
 
-## Проверка после shared-session
-Полный локальный прогон204/204, lint и обе сборки прошли3m12s; release privacy/unsigned проверены.4 новых app-session регрессии воспроизведены RED→GREEN. CI27 подтвердил192/192 предыдущего app-кода2a2e870, но native QA не стартовал из-за построчного shell dispatch. Новый Full обязателен; FR16 не закрыт. Внешние входы импорта и delete ещё выключены.
+## Открытые ворота выпуска
+
+- [ ] Full после новых external entry/FGS/file-operation границ; сохранение прежних security сценариев.
+- [ ] Реальный сенсор/резервный системный вход/телефон/OEM surfaces.
+- [ ] Провайдеры, grant denial/regrant/lifetime, offline, restart/interruption/process-death/low-space и безопасные результаты.
+- [ ] >4ГБ,100–500ГБ,50k+ записей, реальное потребление памяти/скорость/ETA.
+- [ ] Обновление APK/миграции/файлы/связи на устройстве; release privacy и сохранение данных.
+- [ ] Завершить обязательные функции без заглушек; соответствие A01–A20, принятые реальные скриншоты, обе ориентации/fontScale/жесты.
+- [ ] Тестовый устанавливаемый debug APK и unsigned release для будущей локальной подписи; финальный release только после итоговой приёмки.
+
+Ключ/пароли не читать; ML только для чтения; без INTERNET/сервера/аналитики/рекламы/полного backup. Матрица описывает фактическую частичную реализацию, а не сокращает согласованные требования.
