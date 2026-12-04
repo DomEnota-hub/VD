@@ -1,0 +1,29 @@
+name: UI policy
+on:
+  push:
+    branches: ["arcanum/**"]
+    paths:
+      - "**/src/**"
+      - "**/build.gradle.kts"
+      - "build.gradle.kts"
+      - "tools/check_slider_policy.py"
+      - "tools/tests/test_slider_policy.py"
+      - ".github/workflows/ui-policy.yml"
+      - ".github/workflows/android.yml"
+      - "tools/ci_verify.sh"
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  slider-policy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Reject forbidden controls
+        run: python3 tools/check_slider_policy.py
+      - name: Prove violations cause hard failures
+        run: python3 -m unittest discover -s tools/tests -p test_slider_policy.py -v
