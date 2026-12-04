@@ -25,5 +25,8 @@ val MIGRATION_4_5=object: Migration(4,5) {
             `sizeBytes` INTEGER NOT NULL,`sha256` TEXT NOT NULL,`trashStamp` INTEGER NOT NULL,`purpose` TEXT NOT NULL,
             `exportItemId` TEXT,`createdAt` INTEGER NOT NULL,`state` TEXT NOT NULL, PRIMARY KEY(`mediaId`))""")
         db.execSQL("CREATE INDEX IF NOT EXISTS index_private_removals_state ON private_removals(state)")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS metadata_jobs (mediaId TEXT NOT NULL, state TEXT NOT NULL, updatedAt INTEGER NOT NULL,
+            PRIMARY KEY(mediaId), FOREIGN KEY(mediaId) REFERENCES media(id) ON UPDATE NO ACTION ON DELETE CASCADE)""")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_metadata_jobs_state ON metadata_jobs(state)")
     }
 }

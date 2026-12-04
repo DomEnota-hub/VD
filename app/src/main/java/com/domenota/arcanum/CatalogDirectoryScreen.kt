@@ -159,6 +159,10 @@ private fun DirectoryEditor(catalog: CatalogDatabase,kind: String,id: String,aut
     var ready by remember {mutableStateOf(id.isEmpty())};var saving by remember {mutableStateOf(false)}
     var error by remember {mutableStateOf<String?>(null)};var dirty by remember {mutableStateOf(false)}
     var discard by remember {mutableStateOf(false)}
+    val sameNames by remember(dao,kind,name,actualId) {
+        if(kind=="PERSON" && name.isNotBlank())dao.matchingPersonNames(catalogKey(name),actualId)
+        else kotlinx.coroutines.flow.flowOf(0)
+    }.collectAsState(0)
     fun close() {if(!saving) {if(dirty) discard=true else onClose()}}
     LaunchedEffect(id,kind) {
         try {
@@ -182,7 +186,7 @@ private fun DirectoryEditor(catalog: CatalogDatabase,kind: String,id: String,aut
                 OutlinedButton(enabled=!saving,onClick={choosePortrait=true}) {Text(if(portrait==null)"Выбрать фото" else "Изменить фото")}
                 if(portrait!=null)TextButton(enabled=!saving,onClick={portrait=null;dirty=true}) {Text("Убрать фото")}
             }
-            if(kind=="PERSON") Text("Совпадающие имена допускаются; записи имеют разные идентификаторы. Автоматического объединения нет.",style=MaterialTheme.typography.bodySmall)
+            if(kind=="PERSON" && sameNames>0)Text("Уже есть записей с таким именем: $sameNames. Создать отдельного человека можно; автоматического объединения не будет.",color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
             if(kind=="CATEGORY") Row {listOf("Folder","Movie","Image","Book").forEach {value ->
                 FilterChip(icon==value,{icon=value;dirty=true},{Icon(when(value) {"Movie"->Icons.Default.Movie;"Image"->Icons.Default.Image;"Book"->Icons.Default.MenuBook;else->Icons.Default.Folder},null)})
             }}

@@ -15,6 +15,22 @@ internal class BulkCatalog(private val db: CatalogDatabase,private val authorize
         write {db.openHelper.writableDatabase.execSQL("INSERT OR IGNORE INTO selection_entries(sessionId,mediaId,createdAt) SELECT ?,id,? FROM (${plan.sql}) chosen",
             (listOf(session,System.currentTimeMillis())+plan.args).toTypedArray())}
     }
+    /** Resolve both endpoints against the same transactional query snapshot. */
+    suspend fun selectRange(session: String,query: LibraryQuery,first: MediaEntity,last: MediaEntity)=withContext(Dispatchers.IO) {
+        db.withTransaction {
+            requireCatalogAccess(authorized)
+            val navigator=LibraryNavigator(db,authorized)
+            val a=navigator.position(query,first).first
+            val b=navigator.position(query,last).first
+            check(a>0 && b>0) {"SELECTION_ENDPOINT_CHANGED"}
+            val plan=query.statementForRead()
+            val offset=minOf(a,b)-1
+            val count=maxOf(a,b)-minOf(a,b)+1
+            db.openHelper.writableDatabase.execSQL("INSERT OR IGNORE INTO selection_entries(sessionId,mediaId,createdAt) SELECT ?,id,? FROM (${plan.sql} LIMIT ? OFFSET ?) chosen",
+                (listOf(session,System.currentTimeMillis())+plan.args+count+offset).toTypedArray())
+            requireCatalogAccess(authorized)
+        }
+    }
     suspend fun favorite(session: String,value: Boolean)=write {
         db.openHelper.writableDatabase.execSQL("UPDATE media SET favorite=? WHERE trashedAt IS NULL AND id IN (SELECT mediaId FROM selection_entries WHERE sessionId=?)",arrayOf(if(value)1 else 0,session))
     }

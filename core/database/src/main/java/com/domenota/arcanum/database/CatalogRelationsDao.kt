@@ -21,6 +21,8 @@ abstract class CatalogRelationsDao {
     @Update protected abstract suspend fun updateCollection(row: CollectionEntity): Int
     @Query("SELECT * FROM collections WHERE id=:id") abstract suspend fun collection(id: String): CollectionEntity?
     @Query("SELECT * FROM people WHERE id=:id") abstract suspend fun person(id: String): PersonEntity?
+    @Query("SELECT COUNT(*) FROM people WHERE normalizedName=:key AND id!=:except")
+    abstract fun matchingPersonNames(key: String,except: String): Flow<Int>
     @Query("SELECT c.* FROM collections c JOIN media_collections l ON l.collectionId=c.id WHERE l.mediaId=:id ORDER BY c.sortOrder,c.name,c.id")
     abstract suspend fun materialCollections(id: String): List<CollectionEntity>
     @Query("SELECT p.* FROM people p JOIN media_people l ON l.personId=p.id WHERE l.mediaId=:id ORDER BY p.normalizedName,p.id")

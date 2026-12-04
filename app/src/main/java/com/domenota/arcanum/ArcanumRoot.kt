@@ -52,6 +52,11 @@ fun ArcanumRoot(
     var destination by rememberSaveable { mutableStateOf(Destination.LIBRARY) }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    val context=androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(catalog,libraryAuthorized) {
+        val gate=libraryAuthorized ?: return@LaunchedEffect
+        if(gate())refreshCatalogMetadata(context,catalog,gate)
+    }
     var count by remember { mutableStateOf<Int?>(null) }
     var catalogError by remember { mutableStateOf(false) }
     LaunchedEffect(catalog) {

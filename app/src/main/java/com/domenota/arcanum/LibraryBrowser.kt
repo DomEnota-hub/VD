@@ -83,6 +83,8 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     var viewing by session.viewing
     var autoPlay by session.autoPlay
     var selecting by session.selecting
+    var rangeMode by remember(session){mutableStateOf(false)}
+    var rangeAnchor by remember(session){mutableStateOf<MediaEntity?>(null)}
     var selectedVisible by remember(session) {mutableStateOf(emptySet<String>())}
     var selected by remember(section) { mutableStateOf<MediaEntity?>(null) }
     var editing by remember(section) { mutableStateOf<MediaEntity?>(null) }
@@ -109,6 +111,13 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
         }.flow
     }
     val media = flow.collectAsLazyPagingItems()
+    LaunchedEffect(query) {rangeMode=false;rangeAnchor=null}
+    LaunchedEffect(sessionStore) {
+        try {
+            requireCatalogAccess(isAuthorized)
+            catalog.selectionDao().cleanStale((System.currentTimeMillis()-7L*24*60*60*1000).coerceAtLeast(0),sessionStore.liveIds())
+        }catch(c: CancellationException){throw c}catch(_: Exception){}
+    }
     LaunchedEffect(media,session.selectionId) {
         snapshotFlow {media.itemSnapshotList.items.map {it.id}}.distinctUntilChanged()
             .flatMapLatest {ids->catalog.selectionDao().visible(session.selectionId,ids)}
@@ -125,6 +134,19 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
             } catch (c: CancellationException) { throw c }
             catch (_: Exception) { error = true }
             finally { busy = false }
+        }
+    }
+
+    fun selectItem(item: MediaEntity) {
+        if(!isAuthorized() || busy)return
+        if(!rangeMode)action {catalog.selectionDao().toggle(session.selectionId,item.id,isAuthorized)}
+        else {
+            val first=rangeAnchor
+            if(first==null)rangeAnchor=item
+            else action {
+                BulkCatalog(catalog,isAuthorized).selectRange(session.selectionId,query,first,item)
+                rangeAnchor=null;rangeMode=false
+            }
         }
     }
 
@@ -216,8 +238,14 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 }) { Text(stringResource(R.string.library_undo)) }
             }
         }
-        if(selecting)BulkActions(catalog,session.selectionId,query,isAuthorized,onClose={selecting=false},onExportSelection=onExportSelection,
-            seriesId=collectionId.takeIf {seriesContext})
+        if(selecting) {
+            BulkActions(catalog,session.selectionId,query,isAuthorized,onClose={selecting=false;rangeMode=false;rangeAnchor=null},onExportSelection=onExportSelection,
+                seriesId=collectionId.takeIf {seriesContext})
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                TextButton(enabled=!busy,onClick={rangeMode=!rangeMode;rangeAnchor=null}) {Text(if(rangeMode)"Отменить диапазон" else "Выбрать диапазон")}
+                if(rangeMode)Text(if(rangeAnchor==null)"Выберите начало" else "Выберите конец",style=MaterialTheme.typography.bodySmall)
+            }
+        }
         else Row {
             TextButton(onClick={selecting=true}) {Text("Выбрать материалы")}
             if(seriesContext && collectionId!=null)TextButton(enabled=!busy,onClick={
@@ -255,9 +283,9 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 if (item != null) {
                     Card(modifier=Modifier.combinedClickable(onClick={if(isAuthorized()) {
                         keyboard?.hide()
-                        if(selecting)action {catalog.selectionDao().toggle(session.selectionId,item.id,isAuthorized)}
+                        if(selecting)selectItem(item)
                         else if(item.kind in setOf("IMAGE","VIDEO","PDF")){autoPlay=false;viewing=item} else selected=item
-                    }},onLongClick={if(isAuthorized()) {selecting=true;action {catalog.selectionDao().toggle(session.selectionId,item.id,isAuthorized)}}})) {
+                    }},onLongClick={if(isAuthorized()) {selecting=true;selectItem(item)}})) {
                         if(seriesContext && collectionId!=null) Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically) {
                             Box(Modifier.width(100.dp).height(66.dp),contentAlignment=Alignment.Center) {
                                 PrivateMediaThumbnail(item,photos,ContentScale.Fit){}
@@ -274,7 +302,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                                     Text(if(episode.watched)"Просмотрено" else "Просмотрено: $percent%",style=MaterialTheme.typography.bodySmall)
                                 }
                             }
-                            if(selecting)Checkbox(item.id in selectedVisible,{action {catalog.selectionDao().toggle(session.selectionId,item.id,isAuthorized)}})
+                            if(selecting)Checkbox(item.id in selectedVisible || rangeAnchor?.id==item.id,{selectItem(item)})
                             IconButton(onClick={if(isAuthorized())selected=item}) {Icon(Icons.Default.MoreVert,"Действия")}
                         } else Column(Modifier.fillMaxWidth()) {
                             var aspect by remember(item.id, item.sha256) { mutableFloatStateOf(1f) }
@@ -289,7 +317,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                                     style = MaterialTheme.typography.labelSmall,
                                     modifier = Modifier.align(Alignment.BottomStart).padding(6.dp)
                                         .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = .75f), RoundedCornerShape(4.dp)).padding(4.dp))
-                                if(selecting)Checkbox(checked=item.id in selectedVisible,onCheckedChange={action {catalog.selectionDao().toggle(session.selectionId,item.id,isAuthorized)}},modifier=Modifier.align(Alignment.TopStart))
+                                if(selecting)Checkbox(checked=item.id in selectedVisible || rangeAnchor?.id==item.id,onCheckedChange={selectItem(item)},modifier=Modifier.align(Alignment.TopStart))
                                 IconButton(onClick = { if (isAuthorized()) selected = item },
                                     modifier = Modifier.align(Alignment.TopEnd).size(48.dp)) {
                                     Box(Modifier.size(24.dp).background(androidx.compose.ui.graphics.Color.Black.copy(alpha = .6f), CircleShape),

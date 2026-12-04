@@ -31,10 +31,11 @@ internal fun CatalogSettings(catalog: CatalogDatabase,authorized: ()->Boolean,se
             "PHOTO" -> PhotoOptions(authorized)
             "PDF" -> PdfOptions(authorized)
             "PERMISSIONS" -> PermissionOptions(authorized)
+            "METADATA" -> MetadataOptions(catalog,authorized)
             else -> Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                 if(security!=null)OutlinedButton(onClick={page="SECURITY"},modifier=Modifier.fillMaxWidth()) {Text("Безопасность")}
                 listOf("DISPLAY" to "Отображение","TRANSFER" to "Импорт и экспорт","VIDEO" to "Видео",
-                    "PHOTO" to "Фото","PDF" to "PDF","PERMISSIONS" to "Разрешения","STORAGE" to "Хранилище","TRASH" to "Корзина").forEach {(key,label)->
+                    "PHOTO" to "Фото","PDF" to "PDF","METADATA" to "Метаданные","PERMISSIONS" to "Разрешения","STORAGE" to "Хранилище","TRASH" to "Корзина").forEach {(key,label)->
                     OutlinedButton(onClick={page=key},modifier=Modifier.fillMaxWidth()) {Text(label)}
                 }
             }

@@ -12,7 +12,7 @@ import java.nio.file.StandardOpenOption
     ImportBatchEntity::class, ImportItemEntity::class, SourceRemovalAttemptEntity::class, CollectionEntity::class, MediaCollectionEntity::class,
     PersonEntity::class, MediaPersonEntity::class, CollectionPersonEntity::class, TagAliasEntity::class, PersonAliasEntity::class,
     VideoMarkerEntity::class, MarkerTagEntity::class, MarkerPersonEntity::class, PdfBookmarkEntity::class,
-    BookmarkTagEntity::class, ViewStateEntity::class, MediaSearchEntity::class, AnnotationSearchEntity::class, ViewedIntervalEntity::class, SelectionEntryEntity::class, TrashClockEntity::class, ExportBatchEntity::class, ExportItemEntity::class, PrivateRemovalEntity::class],
+    BookmarkTagEntity::class, ViewStateEntity::class, MediaSearchEntity::class, AnnotationSearchEntity::class, ViewedIntervalEntity::class, SelectionEntryEntity::class, TrashClockEntity::class, ExportBatchEntity::class, ExportItemEntity::class, PrivateRemovalEntity::class, MetadataJobEntity::class],
     version = 5, exportSchema = true)
 abstract class CatalogDatabase : RoomDatabase() {
     abstract fun mediaDao(): MediaDao
@@ -26,6 +26,7 @@ abstract class CatalogDatabase : RoomDatabase() {
     abstract fun exportDao(): ExportDao
     abstract fun privateRemovalDao(): PrivateRemovalDao
     abstract fun operationJournalDao(): OperationJournalDao
+    abstract fun metadataDao(): MetadataDao
 
     companion object {
         private const val DATABASE_NAME = "arcanum-catalog.db"

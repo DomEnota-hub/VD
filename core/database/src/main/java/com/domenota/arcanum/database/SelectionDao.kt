@@ -29,6 +29,9 @@ abstract class SelectionDao {
     @Query("SELECT mediaId FROM selection_entries WHERE sessionId=:session AND (:after IS NULL OR mediaId>:after) ORDER BY mediaId LIMIT :limit")
     abstract suspend fun page(session: String,after: String?=null,limit: Int=200): List<String>
     @Query("SELECT COUNT(*) FROM selection_entries WHERE sessionId=:session") abstract suspend fun count(session: String): Long
+    @Query("""DELETE FROM selection_entries WHERE sessionId IN (SELECT sessionId FROM selection_entries
+        WHERE sessionId NOT IN (:live) GROUP BY sessionId HAVING MAX(createdAt)<:cutoff)""")
+    abstract suspend fun cleanStale(cutoff: Long,live: List<String>): Int
     @Query("SELECT lastTime FROM trash_clock WHERE id=1") protected abstract suspend fun clock(): Long?
     @Query("SELECT MAX(trashedAt) FROM media") protected abstract suspend fun latestTrash(): Long?
     @Upsert protected abstract suspend fun setClock(row: TrashClockEntity)
