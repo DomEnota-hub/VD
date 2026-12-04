@@ -1,6 +1,8 @@
 package com.domenota.arcanum
 
 import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -73,7 +75,7 @@ internal fun AnnotationHub(catalog: CatalogDatabase,authorized: ()->Boolean,modi
             }
         }
         if(loading)LinearProgressIndicator(Modifier.fillMaxWidth())
-        else if(rows.isEmpty())Text(if((externalText ?: applied).isBlank())"Меток и закладок пока нет" else "Совпадений нет")
+        else if(rows.isEmpty())ArcanumEmptyState(title=if((externalText ?: applied).isBlank())"Меток и закладок пока нет" else "Совпадений нет",description="Отмечайте важные моменты в видео и страницы в PDF.",icon=Icons.Default.BookmarkBorder)
         LazyColumn(Modifier.fillMaxWidth().weight(1f)) {items(rows,key={it.kind+":"+it.id}) {row->
             Column(Modifier.fillMaxWidth().padding(vertical=6.dp)) {
                 ListItem(headlineContent={Text(row.name)},supportingContent={Column {
@@ -92,7 +94,7 @@ internal fun AnnotationHub(catalog: CatalogDatabase,authorized: ()->Boolean,modi
                 HorizontalDivider()
             }
         }}
-        Row {
+        if(offset>0 || rows.size==100) Row {
             TextButton(enabled=offset>0 && !loading,onClick={offset=(offset-100).coerceAtLeast(0)}) {Text("Предыдущие")}
             Spacer(Modifier.weight(1f))
             TextButton(enabled=rows.size==100 && !loading,onClick={offset+=100}) {Text("Следующие")}

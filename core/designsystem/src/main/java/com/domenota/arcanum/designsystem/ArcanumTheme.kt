@@ -9,17 +9,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.dp
+import androidx.compose.material3.Shapes
+import androidx.compose.foundation.shape.RoundedCornerShape
 
 object ArcanumColors {
-    val Background = Color(0xFF101010)
-    val Card = Color(0xFF252525)
-    val Secondary = Color(0xFF2B2B2B)
-    val Placeholder = Color(0xFF303030)
-    val Border = Color(0xFF333333)
-    val Accent = Color(0xFFFFC000)
-    val Text = Color(0xFFEEEEEE)
-    val TextSecondary = Color(0xFFAAAAAA)
-    val Error = Color(0xFFFF6B78)
+    val Background = Color(0xFF111216)
+    val Card = Color(0xFF1B1C20)
+    val Secondary = Color(0xFF24252B)
+    val Placeholder = Color(0xFF303138)
+    val Border = Color(0xFF34353D)
+    val Accent = Color(0xFFE8BC65)
+    val Text = Color(0xFFF0F0F2)
+    val TextSecondary = Color(0xFFA6A7B0)
+    val Error = Color(0xFFE89B98)
 }
 
 @Composable
@@ -27,10 +30,10 @@ fun ArcanumTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = darkColorScheme(
             primary = ArcanumColors.Accent, onPrimary = ArcanumColors.Background,
-            primaryContainer = ArcanumColors.Secondary, onPrimaryContainer = ArcanumColors.Accent,
+            primaryContainer = Color(0xFF342B1E), onPrimaryContainer = ArcanumColors.Accent,
             inversePrimary = ArcanumColors.Accent,
             secondary = ArcanumColors.TextSecondary, onSecondary = ArcanumColors.Background,
-            secondaryContainer = ArcanumColors.Secondary, onSecondaryContainer = ArcanumColors.Text,
+            secondaryContainer = Color(0xFF342B1E), onSecondaryContainer = ArcanumColors.Accent,
             tertiary = ArcanumColors.Accent, onTertiary = ArcanumColors.Background,
             tertiaryContainer = ArcanumColors.Secondary, onTertiaryContainer = ArcanumColors.Accent,
             background = ArcanumColors.Background, onBackground = ArcanumColors.Text,
@@ -49,6 +52,7 @@ fun ArcanumTheme(content: @Composable () -> Unit) {
             errorContainer = ArcanumColors.Secondary, onErrorContainer = ArcanumColors.Error,
             scrim = Color.Black
         ),
+        shapes = Shapes(extraSmall = RoundedCornerShape(6.dp), small = RoundedCornerShape(10.dp), medium = RoundedCornerShape(13.dp), large = RoundedCornerShape(18.dp), extraLarge = RoundedCornerShape(24.dp)),
         typography = Typography(
             titleLarge = TextStyle(fontSize = 22.sp, lineHeight = 28.sp),
             bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 22.sp),

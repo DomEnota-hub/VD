@@ -95,7 +95,12 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
         if(kind=="CATEGORY") OutlinedButton(onClick={selected=DirectoryRow("__uncategorized","Без категории",0)}) {Text("Без категории")}
         if(failure) TextButton(onClick={revision++}) {Text("Не удалось загрузить. Повторить")}
         val visible=if(unused) rows.filter {it.id in unusedIds} else rows
-        if(visible.isEmpty() && !failure) Text(if(term.isNotBlank() || unused) "Ничего не найдено" else "Пока нет записей. Создайте первую кнопкой «+».")
+        if(visible.isEmpty() && !failure) ArcanumEmptyState(
+            title=if(term.isNotBlank() || unused) "Ничего не найдено" else "Пока нет записей",
+            description=if(term.isNotBlank() || unused) "Измените запрос или фильтр" else "Создайте первую запись и свяжите её с материалами.",
+            icon=Icons.Default.Folder,
+            actionLabel=if(term.isBlank() && !unused) "Создать запись" else null,
+            onAction={if(authorized())editor=""})
         if(kind=="PERSON" && peopleGrid) LazyVerticalGrid(GridCells.Fixed(3),Modifier.weight(1f),
             horizontalArrangement=Arrangement.spacedBy(6.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
             items(visible,key={it.id}) {row ->
@@ -130,7 +135,7 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
                 }
             }
         }
-        Row {
+        if(offset>0 || rows.size==200) Row {
             TextButton(enabled=offset>0,onClick={offset=(offset-200).coerceAtLeast(0)}) {Text("Предыдущие")}
             TextButton(enabled=rows.size==200,onClick={offset+=200}) {Text("Следующие")}
         }

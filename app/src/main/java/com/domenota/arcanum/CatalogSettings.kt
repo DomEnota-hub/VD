@@ -3,6 +3,11 @@ package com.domenota.arcanum
 import android.content.Context
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -32,16 +37,52 @@ internal fun CatalogSettings(catalog: CatalogDatabase,authorized: ()->Boolean,se
             "PDF" -> PdfOptions(authorized)
             "PERMISSIONS" -> PermissionOptions(authorized)
             "METADATA" -> MetadataOptions(catalog,authorized)
-            else -> Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                if(security!=null)OutlinedButton(onClick={page="SECURITY"},modifier=Modifier.fillMaxWidth()) {Text("Безопасность")}
-                listOf("DISPLAY" to "Отображение","TRANSFER" to "Импорт и экспорт","VIDEO" to "Видео",
-                    "PHOTO" to "Фото","PDF" to "PDF","METADATA" to "Метаданные","PERMISSIONS" to "Разрешения","STORAGE" to "Хранилище","TRASH" to "Корзина").forEach {(key,label)->
-                    OutlinedButton(onClick={page=key},modifier=Modifier.fillMaxWidth()) {Text(label)}
+            else -> Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                val application = buildList {
+                    if(security!=null) add(SettingLink("SECURITY","Безопасность","Блокировка и доступ",Icons.Default.Lock))
+                    add(SettingLink("DISPLAY","Отображение","Сетка и вид каталога",Icons.Default.GridView))
+                    add(SettingLink("PERMISSIONS","Разрешения","Доступ к файлам и функции Android",Icons.Default.Security))
                 }
+                SettingsGroup("Приложение",application) {page=it}
+                SettingsGroup("Материалы",listOf(
+                    SettingLink("TRANSFER","Импорт и экспорт","Добавление и передача файлов",Icons.Default.Share),
+                    SettingLink("VIDEO","Видео","Управление воспроизведением",Icons.Default.VideoLibrary),
+                    SettingLink("PHOTO","Фото","Просмотр изображений",Icons.Default.Image),
+                    SettingLink("PDF","PDF","Чтение документов",Icons.Default.PictureAsPdf),
+                    SettingLink("METADATA","Метаданные","Сведения о материалах",Icons.Default.Label)
+                )) {page=it}
+                SettingsGroup("Данные",listOf(
+                    SettingLink("STORAGE","Хранилище","Использование памяти",Icons.Default.Storage),
+                    SettingLink("TRASH","Корзина","Удаление и восстановление",Icons.Default.DeleteOutline)
+                )) {page=it}
             }
         }
     }
 }
+private data class SettingLink(val key: String,val title: String,val subtitle: String,val icon: ImageVector)
+
+@Composable private fun SettingsGroup(title: String,links: List<SettingLink>,onOpen: (String)->Unit) {
+    Text(title.uppercase(),style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier=Modifier.padding(start=4.dp,top=4.dp))
+    Surface(shape=RoundedCornerShape(14.dp),color=MaterialTheme.colorScheme.surface) {
+        Column {
+            links.forEachIndexed { index,link ->
+                if(index>0)HorizontalDivider(Modifier.padding(start=56.dp),color=MaterialTheme.colorScheme.outlineVariant)
+                ListItem(headlineContent={Text(link.title)},supportingContent={Text(link.subtitle)},
+                    leadingContent={
+                        Surface(shape=RoundedCornerShape(10.dp),color=MaterialTheme.colorScheme.primaryContainer) {
+                            Box(Modifier.size(36.dp),contentAlignment=Alignment.Center) {
+                                Icon(link.icon,null,tint=MaterialTheme.colorScheme.primary,modifier=Modifier.size(20.dp))
+                            }
+                        }
+                    },trailingContent={IconButton(onClick={onOpen(link.key)}) {Icon(Icons.Default.ChevronRight,null)}},
+                    modifier=Modifier.fillMaxWidth().then(Modifier.clickable {onOpen(link.key)}),
+                    colors=ListItemDefaults.colors(containerColor=MaterialTheme.colorScheme.surface))
+            }
+        }
+    }
+}
+
 @Composable private fun DisplayOptions(authorized: ()->Boolean) {
     val context=LocalContext.current
     val prefs=remember(context) {context.getSharedPreferences("library_display",Context.MODE_PRIVATE)}

@@ -27,6 +27,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -51,7 +56,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 
 /** Catalog-only browser; no file decode or sharing is performed by these cards. */
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class,kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class,kotlinx.coroutines.ExperimentalCoroutinesApi::class,ExperimentalMaterial3Api::class)
 @Composable
 internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                             isAuthorized: () -> Boolean, modifier: Modifier = Modifier,
@@ -152,16 +157,23 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if(section==LibraryScope.TRASH)TrashExpiryPanel(catalog,isAuthorized,retention)
-        OutlinedTextField(value = typed, onValueChange = { typed = it.take(200) },
-            label = { Text(stringResource(R.string.library_search)) },
-            singleLine = true, modifier = Modifier.fillMaxWidth(),
-            trailingIcon = { if (typed.isNotEmpty()) TextButton(onClick = { typed = ""; applied = "" }) {
-                Text(stringResource(R.string.import_clear))
-            } })
-        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            OutlinedTextField(value=typed,onValueChange={typed=it.take(200)},
+                placeholder={Text(stringResource(R.string.library_search))},
+                leadingIcon={Icon(Icons.Default.Search,null)},
+                singleLine=true,modifier=Modifier.weight(1f),shape=RoundedCornerShape(13.dp),
+                trailingIcon={if(typed.isNotEmpty())IconButton(onClick={typed="";applied=""}) {
+                    Icon(Icons.Default.Close,stringResource(R.string.import_clear))
+                }})
+            FilledTonalIconButton(onClick={showFilters=true},shape=RoundedCornerShape(13.dp)) {
+                BadgedBox(badge={if(query.filterCount()>0)Badge {Text(query.filterCount().toString())}}) {
+                    Icon(Icons.Default.FilterAlt,"Расширенные фильтры")
+                }
+            }
+        }
+        if(advanced.filterCount()>0) Row(verticalAlignment=Alignment.CenterVertically) {
             Text("Фильтры: ${query.filterCount()}",modifier=Modifier.weight(1f),style=MaterialTheme.typography.bodySmall)
-            IconButton(onClick={showFilters=true}) {Icon(Icons.Default.FilterAlt,"Расширенные фильтры")}
-            if(advanced.filterCount()>0) TextButton(onClick={advanced=LibraryQuery()}) {Text("Сбросить фильтры")}
+            TextButton(onClick={advanced=LibraryQuery()}) {Text("Сбросить фильтры")}
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -200,6 +212,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 if(!seriesContext)preferences.edit().putBoolean("ascending",ascending!!).apply()
             }) {Icon(Icons.Default.SwapVert,if(ascending==true)"По возрастанию" else "По убыванию")}
             Spacer(Modifier.weight(1f))
+            if(!selecting) IconButton(onClick={selecting=true}) {Icon(Icons.Default.Check,"Выбрать материалы")}
             var displayMenu by remember { mutableStateOf(false) }
             if(!seriesContext) Box {
                 IconButton(onClick = { displayMenu = true }) {
@@ -246,9 +259,8 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 if(rangeMode)Text(if(rangeAnchor==null)"Выберите начало" else "Выберите конец",style=MaterialTheme.typography.bodySmall)
             }
         }
-        else Row {
-            TextButton(onClick={selecting=true}) {Text("Выбрать материалы")}
-            if(seriesContext && collectionId!=null)TextButton(enabled=!busy,onClick={
+        else if(seriesContext && collectionId!=null) Row {
+            TextButton(enabled=!busy,onClick={
                 action {
                     val ordered=query.copy(kind=LibraryKind.VIDEO,sort=LibrarySort.SEASON,ascending=true,unwatched=true)
                     val inProgress=catalog.mediaDao().libraryRows(ordered.copy(scope=LibraryScope.CONTINUE).page(1,0)).firstOrNull()
@@ -258,9 +270,9 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 }
             }) {Text("Продолжить сериал")}
         }
-        if(section!=LibraryScope.TRASH)Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-            FilterChip(selected=!annotationResults,onClick={annotationResults=false},label={Text("Материалы")})
-            FilterChip(selected=annotationResults,onClick={annotationResults=true},label={Text("Метки и закладки")})
+        if(section!=LibraryScope.TRASH) TabRow(selectedTabIndex=if(annotationResults)1 else 0,containerColor=MaterialTheme.colorScheme.background) {
+            Tab(selected=!annotationResults,onClick={annotationResults=false},text={Text("Материалы",maxLines=1)})
+            Tab(selected=annotationResults,onClick={annotationResults=true},text={Text("Метки и закладки",maxLines=1)})
         }
         if(annotationResults && section!=LibraryScope.TRASH) {
             AnnotationHub(catalog,isAuthorized,Modifier.weight(1f),context=query.copy(text=""),externalText=applied,onShare=onShare)
@@ -270,18 +282,17 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
             is LoadState.Error -> TextButton(onClick = { media.retry() }) {
                 Text(stringResource(R.string.import_retry))
             }
-            is LoadState.NotLoading -> if (media.itemCount == 0) Text(
-                stringResource(if (typed.isNotBlank() || kind != LibraryKind.ALL)
-                    R.string.library_no_matches else if (section == LibraryScope.ALL)
-                    R.string.empty_library else R.string.empty_section),
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            is LoadState.NotLoading -> if (media.itemCount == 0) ArcanumEmptyState(
+                title=stringResource(if(typed.isNotBlank() || kind!=LibraryKind.ALL || advanced.filterCount()>0) R.string.library_no_matches else if(section==LibraryScope.ALL) R.string.empty_library else R.string.empty_section),
+                description=if(typed.isNotBlank() || kind!=LibraryKind.ALL || advanced.filterCount()>0) "Измените запрос или фильтры" else "",
+                icon=Icons.Default.GridView)
         }
         LazyVerticalGrid(columns = GridCells.Fixed(if (feed || seriesContext) 1 else columns), state=gridState, modifier = Modifier.fillMaxWidth().weight(1f),
             verticalArrangement = Arrangement.spacedBy(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(media.itemCount, key = media.itemKey { it.id }) { index ->
                 val item = media[index]
                 if (item != null) {
-                    Card(modifier=Modifier.combinedClickable(onClick={if(isAuthorized()) {
+                    Card(shape=RoundedCornerShape(11.dp),modifier=Modifier.combinedClickable(onClick={if(isAuthorized()) {
                         keyboard?.hide()
                         if(selecting)selectItem(item)
                         else if(item.kind in setOf("IMAGE","VIDEO","PDF")){autoPlay=false;viewing=item} else selected=item
@@ -309,6 +320,8 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                             Box(Modifier.fillMaxWidth().aspectRatio(if (feed) aspect.coerceIn(.35f, 4f) else 1f),
                                 contentAlignment = Alignment.Center) {
                                 PrivateMediaThumbnail(item, photos, if (feed) ContentScale.Fit else ContentScale.Crop) { aspect = it }
+                                if(item.favorite && !selecting) Icon(Icons.Default.Favorite,null,tint=MaterialTheme.colorScheme.primary,
+                                    modifier=Modifier.align(Alignment.TopStart).padding(6.dp).background(androidx.compose.ui.graphics.Color.Black.copy(alpha=.65f),CircleShape).padding(4.dp).size(16.dp))
                                 if (item.kind == "VIDEO") Icon(Icons.Default.PlayCircle, null,
                                     tint = androidx.compose.ui.graphics.Color.White,
                                     modifier = Modifier.align(Alignment.BottomStart).padding(6.dp)
@@ -449,12 +462,18 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
         }, field = editingField)
     }
     val item = selected
-    if (item != null) AlertDialog(onDismissRequest = { selected = null },
-        title = { Text(item.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(item.originalName)
-                Text(Formatter.formatFileSize(context, item.sizeBytes))
+    if (item != null && isAuthorized()) ModalBottomSheet(onDismissRequest={selected=null},containerColor=MaterialTheme.colorScheme.surface) {
+            Column(Modifier.fillMaxWidth().padding(horizontal=20.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                Text("Действия с материалом",style=MaterialTheme.typography.titleLarge)
+                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                    Box(Modifier.size(52.dp),contentAlignment=Alignment.Center) {PrivateMediaThumbnail(item,photos,ContentScale.Crop){}}
+                    Column(Modifier.weight(1f)) {
+                        Text(item.title,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.titleMedium)
+                        Text(Formatter.formatFileSize(context,item.sizeBytes),style=MaterialTheme.typography.bodySmall)
+                    }
+                }
+                if(item.originalName!=item.title)Text(item.originalName,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodySmall)
+                HorizontalDivider()
                 if (item.description.isNotBlank()) Text(item.description)
                 if (item.kind !in setOf("IMAGE", "VIDEO", "PDF")) Text(stringResource(R.string.library_viewer_pending), style = MaterialTheme.typography.bodySmall)
                 if (section != LibraryScope.TRASH) {
@@ -488,7 +507,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                             viewing = null
                             selected = null
                         }
-                    }) { Text(stringResource(R.string.library_to_trash)) }
+                    }) { Text(stringResource(R.string.library_to_trash),color=MaterialTheme.colorScheme.error) }
                 } else {
                     val stamp = item.trashedAt
                     if (stamp != null) TextButton(enabled = !busy, onClick = {
@@ -502,9 +521,10 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                             Text("Удалить навсегда",color=MaterialTheme.colorScheme.error)
                         }
                 }
+                TextButton(onClick={selected=null},modifier=Modifier.align(Alignment.End)) {Text(stringResource(R.string.library_close))}
+                Spacer(Modifier.height(16.dp))
             }
-        },
-        confirmButton = { TextButton(onClick = { selected = null }) { Text(stringResource(R.string.library_close)) } })
+    }
 }
 
 private fun sortLabel(sort: LibrarySort): Int = when (sort) {

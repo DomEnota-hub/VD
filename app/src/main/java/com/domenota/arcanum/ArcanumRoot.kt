@@ -68,9 +68,9 @@ fun ArcanumRoot(
         drawerState = drawer,
         drawerContent = {
             val dark = MaterialTheme.colorScheme.background.luminance() < .5f
-            val panel = if (dark) Color(0xFF1B1B25) else MaterialTheme.colorScheme.surface
+            val panel = if (dark) Color(0xFF191A1F) else MaterialTheme.colorScheme.surface
             val foreground = if (dark) Color(0xFFF0EFF4) else MaterialTheme.colorScheme.onSurface
-            val accent = if (dark) Color(0xFFFFC000) else MaterialTheme.colorScheme.primary
+            val accent = if (dark) Color(0xFFE8BC65) else MaterialTheme.colorScheme.primary
             ModalDrawerSheet(Modifier.fillMaxWidth(.80f).widthIn(max = 360.dp),
                 drawerShape = RoundedCornerShape(0.dp), drawerContainerColor = panel,
                 drawerContentColor = foreground) {
@@ -130,7 +130,7 @@ fun ArcanumRoot(
         Scaffold(
             topBar = {
                 TopAppBar(
-                    title = { Text(stringResource(if (destination == Destination.LIBRARY) R.string.app_name else destination.title)) },
+                    title = { Text(stringResource(if (destination == Destination.LIBRARY) R.string.app_name else destination.title),fontWeight=FontWeight.Medium,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                     navigationIcon = { IconButton(onClick = { scope.launch { drawer.open() } }) {
                         Icon(Icons.Default.Menu, contentDescription = stringResource(R.string.menu))
                     } },
@@ -139,7 +139,7 @@ fun ArcanumRoot(
             },
             floatingActionButton = {
                 if (destination == Destination.LIBRARY && onImportFiles != null && !catalogError) {
-                    FloatingActionButton(onClick = onImportFiles, containerColor = MaterialTheme.colorScheme.primary,
+                    FloatingActionButton(onClick = onImportFiles, shape=RoundedCornerShape(15.dp), containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary) {
                         Icon(Icons.Default.Add, contentDescription = stringResource(R.string.import_files))
                     }
