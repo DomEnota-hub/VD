@@ -11,8 +11,10 @@ import android.database.MatrixCursor
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.*
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.lifecycle.ViewModelProvider
+import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import com.domenota.arcanum.security.AccessManager
@@ -51,6 +53,7 @@ class MainActivityImportGateTest {
     // Drive actual onCreate/newIntent/lifecycle through the public Robolectric controller.
     private var scenario: ActivityController<MainActivity>? = null
     private var service: ServiceController<ImportService>? = null
+    private var reauthScenario: ActivityScenario<MainActivity>? = null
     private val queries = AtomicInteger()
     private val opens = AtomicInteger()
     private val deletes = AtomicInteger()
@@ -101,6 +104,7 @@ class MainActivityImportGateTest {
     @After fun close() {
         service?.destroy()
         scenario?.close()
+        reauthScenario?.close()
         if (::app.isInitialized && app.getDatabasePath("arcanum-catalog.db").exists()) app.catalog.close()
     }
 
@@ -216,4 +220,49 @@ class MainActivityImportGateTest {
         assertEquals(0, deletes.get())
         assertFalse(app.accessManager.state.value.unlocked)
     }
+    @Test fun pendingShareNeverMountsCatalogDuringThePinCompletionBusyWindow() {
+        launch(share())
+        unlock() // Real PIN first; only the UI busy phase below is controlled by the fixture.
+        lateinit var model: SecurityViewModel
+        scenario!!.onActivity { model = ViewModelProvider(it)[SecurityViewModel::class.java] }
+        val setBusy = model.javaClass.getDeclaredMethod("setBusy", java.lang.Boolean.TYPE).apply { isAccessible = true }
+        try {
+            scenario!!.onActivity { setBusy.invoke(model, true) }
+            // Full52 observed DrawerState before its density SideEffect on this
+            // fallback path. A pending import must stay neutral, never create the drawer.
+            compose.onNodeWithContentDescription("Открыть меню").assertDoesNotExist()
+            compose.onNodeWithText(title).assertDoesNotExist()
+            assertNoImportSideEffects()
+        } finally { scenario!!.onActivity { setBusy.invoke(model, false) } }
+        waitText(title)
+    }
+
+    @Test fun pendingInboxDoesNotUnmountCurrentPinReauthorizationDialog() {
+        reauthScenario = ActivityScenario.launch(Intent(app, MainActivity::class.java))
+        compose.waitUntil(15_000) { compose.onAllNodesWithTag(SecurityTags.PIN).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag(SecurityTags.PIN).performTextInput("246810")
+        waitText("0 материалов")
+        // Host semantics callbacks avoid legacy-graphics pointer bounds for drawer text.
+        // Actual OS taps remain covered separately by native QA.
+        compose.onNodeWithContentDescription("Открыть меню")
+            .performSemanticsAction(SemanticsActions.OnClick) { it() }
+        compose.mainClock.advanceTimeBy(500)
+        compose.onNodeWithText("Настройки").performScrollTo()
+            .performSemanticsAction(SemanticsActions.OnClick) { it() }
+        waitText("Изменить способ доступа")
+        compose.onNodeWithText("Изменить способ доступа").performScrollTo().performClick()
+        waitText("Подтвердите текущий способ доступа")
+        // This control checks composition while reauthorizing. The original cold/warm
+        // tests above still exercise actual onNewIntent and Intent scrubbing.
+        reauthScenario!!.onActivity {
+            assertTrue(ViewModelProvider(it)[ImportInbox::class.java].offerShare(share()))
+        }
+        compose.onNodeWithText("Подтвердите текущий способ доступа").assertExists()
+        compose.onNodeWithText(title).assertDoesNotExist()
+        assertEquals(0,queries.get())
+        compose.onNodeWithText("Отмена").performClick()
+        waitText(title)
+        assertNoImportSideEffects()
+    }
+
 }
