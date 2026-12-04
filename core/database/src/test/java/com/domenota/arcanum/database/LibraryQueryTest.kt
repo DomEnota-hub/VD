@@ -1,0 +1,61 @@
+package com.domenota.arcanum.database
+
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [26,35])
+class LibraryQueryTest {
+    private lateinit var db: CatalogDatabase
+    private val dao get() = db.mediaDao()
+    @Before fun init() {
+        db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), CatalogDatabase::class.java).build()
+    }
+    @After fun close() = db.close()
+    private fun item(id: String, kind: String = "VIDEO") =
+        MediaEntity(id, kind, "$id.bin", id, "$id.mp4", "video/mp4", 5_000_000_000L, 1)
+    private suspend fun count(query: LibraryQuery) = dao.libraryCount(query.build(count = true))
+
+    @Test fun activeFavoriteContinueAndTrashScopesAreDistinct() = runBlocking<Unit> {
+        dao.insert(item("active"))
+        dao.insert(item("favorite").copy(favorite = true, positionMs = 5))
+        dao.insert(item("trash").copy(favorite = true, trashedAt = 10, positionMs = 5))
+        dao.insert(item("photo", "IMAGE").copy(positionMs = 5))
+        assertEquals(3, count(LibraryQuery()))
+        assertEquals(1, count(LibraryQuery(scope = LibraryScope.FAVORITES)))
+        assertEquals(1, count(LibraryQuery(scope = LibraryScope.CONTINUE)))
+        assertEquals(1, count(LibraryQuery(scope = LibraryScope.TRASH)))
+        assertEquals(1, count(LibraryQuery(kind = LibraryKind.IMAGE)))
+        assertEquals(0, dao.setActiveFavorite("trash", false))
+        assertTrue(dao.find("trash")!!.favorite)
+    }
+
+    @Test fun literalWildcardsAndQuotesAreBoundRatherThanInterpreted() = runBlocking<Unit> {
+        dao.insert(item("percent").copy(title = "a%_!b"))
+        dao.insert(item("ordinary").copy(title = "axxxb"))
+        assertEquals(1, count(LibraryQuery(text = "%_!")))
+        assertEquals(0, count(LibraryQuery(text = "' OR 1=1 --")))
+    }
+
+    @Test fun tagsAndCategoriesMatchWithoutDuplicatingMaterials() = runBlocking<Unit> {
+        val org = db.organizationDao()
+        org.insertCategory(CategoryEntity("c","Archive"))
+        org.insertTag(TagEntity("t","ArchiveTag","archivetag"))
+        org.insertTag(TagEntity("u","ArchiveTwo","archivetwo"))
+        dao.insert(item("a").copy(categoryId = "c"))
+        org.addTag(MediaTagEntity("a","t"))
+        org.addTag(MediaTagEntity("a","u"))
+        assertEquals(1, count(LibraryQuery(text = "archive")))
+        db.trashDao().moveToTrash(listOf("a"), 10)
+        assertEquals(0, count(LibraryQuery(text = "archive")))
+        assertEquals(1, count(LibraryQuery(scope = LibraryScope.TRASH, text = "archive")))
+    }
+}

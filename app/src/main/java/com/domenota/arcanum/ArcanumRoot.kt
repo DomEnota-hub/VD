@@ -15,6 +15,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.domenota.arcanum.database.CatalogDatabase
+import com.domenota.arcanum.database.LibraryScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -33,7 +34,8 @@ fun ArcanumRoot(
     onLock: (() -> Unit)? = null,
     onImportFiles: (() -> Unit)? = null,
     importNotice: Int? = null,
-    importPanel: (@Composable () -> Unit)? = null
+    importPanel: (@Composable () -> Unit)? = null,
+    libraryAuthorized: (() -> Boolean)? = null
 ) {
     var destination by rememberSaveable { mutableStateOf(Destination.LIBRARY) }
     val drawer = rememberDrawerState(DrawerValue.Closed)
@@ -110,8 +112,22 @@ fun ArcanumRoot(
                         else {
                             Text(pluralStringResource(R.plurals.material_count, count!!, count!!),
                                 style = MaterialTheme.typography.bodySmall)
-                            if (count == 0) EmptyState(stringResource(R.string.empty_library))
+                            val gate = libraryAuthorized
+                            if (gate != null && gate()) {
+                                LibraryBrowser(catalog, LibraryScope.ALL, gate, Modifier.weight(1f))
+                            } else if (count == 0) EmptyState(stringResource(R.string.empty_library))
                         }
+                    }
+                    Destination.FAVORITES, Destination.CONTINUE, Destination.TRASH -> {
+                        val gate = libraryAuthorized
+                        if (gate != null && gate()) {
+                            val section = when (destination) {
+                                Destination.FAVORITES -> LibraryScope.FAVORITES
+                                Destination.CONTINUE -> LibraryScope.CONTINUE
+                                else -> LibraryScope.TRASH
+                            }
+                            LibraryBrowser(catalog, section, gate, Modifier.weight(1f))
+                        } else EmptyState(stringResource(R.string.empty_section))
                     }
                     Destination.ABOUT -> {
                         Text(stringResource(R.string.version, BuildConfig.VERSION_NAME))

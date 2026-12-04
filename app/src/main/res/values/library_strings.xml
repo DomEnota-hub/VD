@@ -1,0 +1,18 @@
+<resources>
+    <string name="library_search">Поиск материалов</string>
+    <string name="library_pdf">PDF</string>
+    <string name="library_columns">Столбцы: %1$d</string>
+    <string name="library_newest">Новые первыми</string>
+    <string name="library_oldest">Старые первыми</string>
+    <string name="library_by_title">По названию</string>
+    <string name="library_by_size">По размеру</string>
+    <string name="library_no_matches">Ничего не найдено</string>
+    <string name="library_viewer_pending">Просмотр файла будет подключён отдельно.</string>
+    <string name="library_favorite">В избранное</string>
+    <string name="library_unfavorite">Убрать из избранного</string>
+    <string name="library_to_trash">В корзину</string>
+    <string name="library_trashed">Материал в корзине</string>
+    <string name="library_undo">Отменить</string>
+    <string name="library_restore">Восстановить</string>
+    <string name="library_close">Закрыть</string>
+</resources>

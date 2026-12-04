@@ -1,0 +1,197 @@
+package com.domenota.arcanum
+
+import android.text.format.Formatter
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.paging.Pager
+import androidx.paging.PagingConfig
+import androidx.paging.LoadState
+import androidx.paging.compose.collectAsLazyPagingItems
+import androidx.paging.compose.itemKey
+import com.domenota.arcanum.database.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** Catalog-only browser; no file decode or sharing is performed by these cards. */
+@Composable
+internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
+                            isAuthorized: () -> Boolean, modifier: Modifier = Modifier) {
+    var typed by remember(section) { mutableStateOf("") }
+    var applied by remember(section) { mutableStateOf("") }
+    var kind by remember(section) { mutableStateOf(LibraryKind.ALL) }
+    var sort by remember(section) { mutableStateOf(LibrarySort.NEWEST) }
+    var columns by remember(section) { mutableIntStateOf(3) }
+    var selected by remember(section) { mutableStateOf<MediaEntity?>(null) }
+    var undo by remember(section) { mutableStateOf<List<TrashStamp>>(emptyList()) }
+    var error by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    LaunchedEffect(typed) { delay(250); applied = typed }
+    val query = remember(section, kind, applied, sort) { LibraryQuery(section, kind, applied, sort) }
+    val flow = remember(catalog, query) {
+        Pager(PagingConfig(pageSize = 60, prefetchDistance = 12, enablePlaceholders = false,
+            maxSize = 240)) {
+            catalog.mediaDao().libraryPages(query.build())
+        }.flow
+    }
+    val media = flow.collectAsLazyPagingItems()
+
+    fun action(block: suspend () -> Unit) {
+        if (busy || !isAuthorized()) return
+        busy = true
+        scope.launch {
+            try {
+                if (!isAuthorized()) throw ImportAccessDenied()
+                block()
+            } catch (c: CancellationException) { throw c }
+            catch (_: Exception) { error = true }
+            finally { busy = false }
+        }
+    }
+
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(value = typed, onValueChange = { typed = it.take(200) },
+            label = { Text(stringResource(R.string.library_search)) },
+            singleLine = true, modifier = Modifier.fillMaxWidth(),
+            trailingIcon = { if (typed.isNotEmpty()) TextButton(onClick = { typed = ""; applied = "" }) {
+                Text(stringResource(R.string.import_clear))
+            } })
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            LibraryKind.entries.forEach { value ->
+                FilterChip(selected = kind == value, onClick = { kind = value }, label = {
+                    Text(stringResource(when (value) {
+                        LibraryKind.ALL -> R.string.import_all_type
+                        LibraryKind.IMAGE -> R.string.import_images
+                        LibraryKind.VIDEO -> R.string.import_videos
+                        LibraryKind.PDF -> R.string.library_pdf
+                    }))
+                })
+            }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            var menu by remember { mutableStateOf(false) }
+            Box {
+                TextButton(onClick = { menu = true }) { Text(stringResource(sortLabel(sort))) }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    LibrarySort.entries.forEach { value ->
+                        DropdownMenuItem(text = { Text(stringResource(sortLabel(value))) },
+                            onClick = { sort = value; menu = false })
+                    }
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = { columns = if (columns == 4) 1 else columns + 1 }) {
+                Text(stringResource(R.string.library_columns, columns))
+            }
+        }
+        if (error) {
+            Text(stringResource(R.string.catalog_error), color = MaterialTheme.colorScheme.error)
+            TextButton(onClick = { error = false; media.retry() }) { Text(stringResource(R.string.import_retry)) }
+        }
+        if (undo.isNotEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.library_trashed), modifier = Modifier.weight(1f))
+                TextButton(enabled = !busy, onClick = {
+                    val stamps = undo
+                    action { catalog.trashDao().restore(stamps); undo = emptyList() }
+                }) { Text(stringResource(R.string.library_undo)) }
+            }
+        }
+        when (media.loadState.refresh) {
+            is LoadState.Loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
+            is LoadState.Error -> TextButton(onClick = { media.retry() }) {
+                Text(stringResource(R.string.import_retry))
+            }
+            is LoadState.NotLoading -> if (media.itemCount == 0) Text(
+                stringResource(if (typed.isNotBlank() || kind != LibraryKind.ALL)
+                    R.string.library_no_matches else R.string.empty_section),
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        LazyVerticalGrid(columns = GridCells.Fixed(columns), modifier = Modifier.fillMaxWidth().weight(1f),
+            verticalArrangement = Arrangement.spacedBy(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(media.itemCount, key = media.itemKey { it.id }) { index ->
+                val item = media[index]
+                if (item != null) {
+                    Card(onClick = { if (isAuthorized()) selected = item }) {
+                        Column(Modifier.fillMaxWidth()) {
+                            Box(Modifier.fillMaxWidth().aspectRatio(if (columns == 1) 1.8f else 1f),
+                                contentAlignment = Alignment.Center) {
+                                Icon(when (item.kind) {
+                                    "IMAGE" -> Icons.Default.Image
+                                    "VIDEO" -> Icons.Default.VideoLibrary
+                                    else -> Icons.Default.PictureAsPdf
+                                }, contentDescription = null, modifier = Modifier.size(36.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Text(item.title, modifier = Modifier.padding(horizontal = 8.dp), maxLines = 2,
+                                overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                            Text(Formatter.formatFileSize(context, item.sizeBytes),
+                                modifier = Modifier.padding(8.dp), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    val item = selected
+    if (item != null) AlertDialog(onDismissRequest = { selected = null },
+        title = { Text(item.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(item.originalName)
+                Text(Formatter.formatFileSize(context, item.sizeBytes))
+                if (item.description.isNotBlank()) Text(item.description)
+                Text(stringResource(R.string.library_viewer_pending), style = MaterialTheme.typography.bodySmall)
+                if (section != LibraryScope.TRASH) {
+                    TextButton(enabled = !busy, onClick = {
+                        action {
+                            catalog.mediaDao().setActiveFavorite(item.id, !item.favorite)
+                            selected = null
+                        }
+                    }) { Text(stringResource(if (item.favorite) R.string.library_unfavorite else R.string.library_favorite)) }
+                    TextButton(enabled = !busy, onClick = {
+                        action {
+                            val result = catalog.trashDao().moveToTrash(listOf(item.id), System.currentTimeMillis())
+                            if (result.changed.isEmpty()) error = true
+                            undo = result.changed
+                            selected = null
+                        }
+                    }) { Text(stringResource(R.string.library_to_trash)) }
+                } else {
+                    val stamp = item.trashedAt
+                    if (stamp != null) TextButton(enabled = !busy, onClick = {
+                        action {
+                            if (catalog.trashDao().restore(listOf(TrashStamp(item.id, stamp))).changed.isEmpty()) error = true
+                            selected = null
+                        }
+                    }) { Text(stringResource(R.string.library_restore)) }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { selected = null }) { Text(stringResource(R.string.library_close)) } })
+}
+
+private fun sortLabel(sort: LibrarySort): Int = when (sort) {
+    LibrarySort.NEWEST -> R.string.library_newest
+    LibrarySort.OLDEST -> R.string.library_oldest
+    LibrarySort.TITLE -> R.string.library_by_title
+    LibrarySort.SIZE -> R.string.library_by_size
+}

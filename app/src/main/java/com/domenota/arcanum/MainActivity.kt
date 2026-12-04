@@ -201,6 +201,7 @@ class MainActivity : FragmentActivity() {
                                 onLock = if (access.mode.isProtected) ::lockNow else null,
                                 onImportFiles = if (canUseImportUi()) { { chooseSource = true } } else null,
                                 importNotice = importNotice,
+                                libraryAuthorized = ::canUseImportUi,
                                 importPanel = if (canUseImportUi()) { {
                                     ImportCompactPanel(arcanum.catalog.importDao(), arcanum.importRuntime) {
                                         queueBatch = it; queueOpen = true

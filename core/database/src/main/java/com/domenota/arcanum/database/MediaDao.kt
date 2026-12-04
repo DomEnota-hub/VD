@@ -3,6 +3,9 @@ package com.domenota.arcanum.database
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
+import androidx.room.RawQuery
+import androidx.paging.PagingSource
+import androidx.sqlite.db.SupportSQLiteQuery
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -13,4 +16,14 @@ interface MediaDao {
     suspend fun setTrashed(id: String, deletedAt: Long?)
     @Query("SELECT COUNT(*) FROM media WHERE trashedAt IS NULL") suspend fun activeCount(): Int
     @Query("SELECT COUNT(*) FROM media WHERE trashedAt IS NULL") fun observeActiveCount(): Flow<Int>
+
+    /** Only generated bound queries from LibraryQuery; never accept SQL from intents or UI. */
+    @RawQuery(observedEntities = [MediaEntity::class, CategoryEntity::class, TagEntity::class, MediaTagEntity::class])
+    fun libraryPages(query: SupportSQLiteQuery): PagingSource<Int, MediaEntity>
+
+    @RawQuery
+    suspend fun libraryCount(query: SupportSQLiteQuery): Int
+
+    @Query("UPDATE media SET favorite = :favorite WHERE id = :id AND trashedAt IS NULL")
+    suspend fun setActiveFavorite(id: String, favorite: Boolean): Int
 }
