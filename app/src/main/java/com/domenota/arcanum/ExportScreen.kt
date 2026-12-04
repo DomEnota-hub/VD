@@ -163,8 +163,9 @@ private suspend fun shareExport(context: android.content.Context,catalog: Catalo
     val folder=withContext(Dispatchers.IO) { SafExportFolder(context,Uri.parse(batch.treeUri)) }
     val uri=Uri.parse(requireNotNull(row.destinationUri));folder.owned(uri)
     val media=requireNotNull(catalog.mediaDao().find(row.mediaId))
-    check(folder.target(uri,requireNotNull(row.verifiedSize)) { requireCatalogAccess(authorized) }
-        .verify(row.verifiedSize,requireNotNull(row.verifiedSha256)))
+    val verifiedSize = requireNotNull(row.verifiedSize)
+    check(folder.target(uri,verifiedSize) { requireCatalogAccess(authorized) }
+        .verify(verifiedSize,requireNotNull(row.verifiedSha256)))
     requireCatalogAccess(authorized)
     val intent=Intent(if(open) Intent.ACTION_VIEW else Intent.ACTION_SEND).apply {
         if(open) setDataAndType(uri,media.mimeType) else {type=media.mimeType;putExtra(Intent.EXTRA_STREAM,uri)}
