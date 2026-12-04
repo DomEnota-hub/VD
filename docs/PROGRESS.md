@@ -1,3 +1,15 @@
+Full33 наe5483a1 attempt1 завершился до выполнения тестов: Maven Central429 при GET org.robolectric:nativeruntime-dist-compat:1.0.16.jar. Новых APK/native результатов нет. На основании точной внешней ошибки выполнен один rerun failed job того же immutable SHA, без смены зависимостей/ослабления проверок; attempt2 должен быть проверен отдельно. Не повторять этот network retry бесконечно.
+
+# Промежуточная проверка process-local разрешения импорта
+
+ImportRunPermits: nonce одноразовый, связан с batchId, только память процесса, срок доставки60s по elapsedRealtime, не срок самой длительной операции. До32 ожидающих доставок, истёкшие удаляются; cancel выбранной партии, clear, remove-before-scope/time validation. Неправильная batch/истечение/откат clock не оставляют replay. Потеря процесса требует новой авторизации. Уже подтверждённый запуск может доставиться после ухода UI в фон; новый nonce закрытому UI не выдаётся.
+
+SecurityViewModel.authorizeImport допускает выдачу только foreground/CATALOG/!busy/ChangeStage.CLOSED, затем проверку самого issuer. Реальный default controller/AccessManager/PIN доказывает отказ до PIN, в фоне даже при активной grace, во время смены защиты и после ручной блокировки. Потребление nonce не открывает UI.
+
+Локально14/14 (8 pure permit +6 ApplicationSecuritySession API26/35),0 failures/errors/skipped; app assembleDebug green56s. Сначала missing API compile RED, затем GREEN. Это не новый полный236 прогон и не устройство. Application singleton/Service/UI ещё не подключены; helper сохранён промежуточно в рамках background-import плана. Full33 наe5483a1 отдельно проверяет прежнюю226 группу/gate. Без нового CI marker на этом промежуточном шаге; skipped не успех.
+
+---
+
 # Проверенная группа selected batch / LOW_SPACE / HOME report
 
 - Полный локальный testDebugUnitTest + core:model:test + lintDebug + assembleDebug: BUILD SUCCESSFUL4m25s,283 задачи (49 выполнены/234 up-to-date).226/226,0 failures/errors/skipped по XML. Lint0 ошибок/22 предупреждения. Python22/22 и compile warnings-as-errors green. Новый unsigned release локально не собирался, release d830a33/CI32 остаётся отдельным артефактом.

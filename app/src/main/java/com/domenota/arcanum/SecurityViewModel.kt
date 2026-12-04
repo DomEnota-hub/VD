@@ -227,6 +227,12 @@ internal class SecurityViewModel internal constructor(
         return true
     }
 
+    /** A confirmed import may outlive foreground access; issuing a new run may not. */
+    @MainThread fun authorizeImport(batchId: String, permits: ImportRunPermits): String? {
+        if (!foreground || busy || changeStage != ChangeStage.CLOSED || route() != EntryScreen.CATALOG) return null
+        return permits.issue(batchId)
+    }
+
     @MainThread fun beginChange() {
         if (!foreground || busy || route() != EntryScreen.CATALOG || changeStage != ChangeStage.CLOSED) return
         error = null

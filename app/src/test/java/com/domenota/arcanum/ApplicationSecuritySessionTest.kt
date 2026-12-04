@@ -65,6 +65,33 @@ class ApplicationSecuritySessionTest {
         }
     }
 
+    @Test fun importRunRequiresRealForegroundGateAndNeverUnlocksUi() = runBlocking {
+        SecurityOptionsStore(app).write(SecurityOptions(lockDelayMillis = 900_000L))
+        val vm = controller()
+        val permits = ImportRunPermits({
+            com.domenota.arcanum.security.entryScreen(vm.access.value, vm.setup.value) ==
+                com.domenota.arcanum.security.EntryScreen.CATALOG
+        }, { 1_000L })
+        assertNull(vm.authorizeImport("one", permits))
+        vm.enterForeground(true)
+        assertNull(vm.authorizeImport("one", permits)) // real PIN has not been entered.
+        unlock(vm)
+        val confirmed = requireNotNull(vm.authorizeImport("one", permits))
+        vm.leaveForeground()
+        assertTrue(vm.access.value.unlocked) // selected grace interval is still active.
+        assertNull(vm.authorizeImport("two", permits)) // grace is not a new foreground action.
+        assertTrue(permits.take("one", confirmed)) // confirmed import may start in background.
+        vm.enterForeground(true)
+        vm.beginChange()
+        assertEquals(ChangeStage.VERIFY_CURRENT, vm.changeStage)
+        assertNull(vm.authorizeImport("two", permits))
+        vm.manualLock()
+        assertFalse(vm.access.value.unlocked)
+        assertFalse(permits.take("one", confirmed))
+        assertNull(vm.authorizeImport("two", permits))
+        assertFalse(vm.access.value.unlocked)
+    }
+
     @Test fun destroyingControllerCannotRetainUnlockedProcessAfterTimeoutJobIsCancelled() = runBlocking {
         SecurityOptionsStore(app).write(SecurityOptions(lockDelayMillis = 900_000L))
         val first = controller()

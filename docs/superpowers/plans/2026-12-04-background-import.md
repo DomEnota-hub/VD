@@ -17,3 +17,5 @@
 Выбор foreground service сохраняет длительную потоковую операцию и ручное продолжение после перезапуска; WorkManager/автоповтор не должен обходить процессное разрешение на возобновление. Это техническая последовательность, не сокращение продуктового scope.
 
 Шаги1–2:226 общий локальный набор/lint/debug green4m25s, scope4+space2 новых теста; подробности PROGRESS.md. Service/permit/UI ещё не реализованы.
+
+Промежуточный шаг3: nonce helper и VM foreground gate готовы,14 targeted tests/debug green56s; process restart доказан только новой memory-instance в unit test, не Android death. App singleton/service не подключены. Следующее: non-exported service/operation lifecycle, затем gate/ingress/progress integration и полный набор/Full.

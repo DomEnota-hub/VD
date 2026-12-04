@@ -1,3 +1,13 @@
+# Промежуточная проверка process-local разрешения импорта
+
+ImportRunPermits: nonce одноразовый, связан с batchId, только память процесса, срок доставки60s по elapsedRealtime, не срок самой длительной операции. До32 ожидающих доставок, истёкшие удаляются; cancel выбранной партии, clear, remove-before-scope/time validation. Неправильная batch/истечение/откат clock не оставляют replay. Потеря процесса требует новой авторизации. Уже подтверждённый запуск может доставиться после ухода UI в фон; новый nonce закрытому UI не выдаётся.
+
+SecurityViewModel.authorizeImport допускает выдачу только foreground/CATALOG/!busy/ChangeStage.CLOSED, затем проверку самого issuer. Реальный default controller/AccessManager/PIN доказывает отказ до PIN, в фоне даже при активной grace, во время смены защиты и после ручной блокировки. Потребление nonce не открывает UI.
+
+Локально14/14 (8 pure permit +6 ApplicationSecuritySession API26/35),0 failures/errors/skipped; app assembleDebug green56s. Сначала missing API compile RED, затем GREEN. Это не новый полный236 прогон и не устройство. Application singleton/Service/UI ещё не подключены; helper сохранён промежуточно в рамках background-import плана. Full33 наe5483a1 отдельно проверяет прежнюю226 группу/gate. Без нового CI marker на этом промежуточном шаге; skipped не успех.
+
+---
+
 # Быстрый HOME: подтверждённый lifecycle gap
 
 Full29 (a9eada1, run47222365498) действительно установил/запустил APK и обнаружил открытый каталог после HOME/быстрого возврата: Android pause/resume без onStop. Это дефект gate приложения, не доказанная ошибка Quickstep. Исправлен onUserLeaveHint с общей идемпотентной обработкой ухода, privacy и существующего таймера; onStop остаётся страховкой и сохраняет rotation guard. Обычный onPause сам по себе не закрывает собственные системные диалоги.
