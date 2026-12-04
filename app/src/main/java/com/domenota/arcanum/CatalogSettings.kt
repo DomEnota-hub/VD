@@ -26,9 +26,10 @@ internal fun CatalogSettings(catalog: CatalogDatabase,authorized: ()->Boolean,se
             "DISPLAY" -> DisplayOptions(authorized)
             "VIDEO" -> VideoOptions(authorized)
             "STORAGE" -> CatalogStorage(catalog,authorized,Modifier.weight(1f))
+            "TRASH" -> TrashOptions(catalog,authorized)
             else -> Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                 if(security!=null)OutlinedButton(onClick={page="SECURITY"},modifier=Modifier.fillMaxWidth()) {Text("Безопасность")}
-                listOf("DISPLAY" to "Отображение","VIDEO" to "Видео","STORAGE" to "Хранилище").forEach {(key,label)->
+                listOf("DISPLAY" to "Отображение","VIDEO" to "Видео","STORAGE" to "Хранилище","TRASH" to "Корзина").forEach {(key,label)->
                     OutlinedButton(onClick={page=key},modifier=Modifier.fillMaxWidth()) {Text(label)}
                 }
             }

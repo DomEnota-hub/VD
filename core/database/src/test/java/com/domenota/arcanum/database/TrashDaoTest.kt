@@ -93,6 +93,20 @@ class TrashDaoTest {
         assertEquals(5_000_000_002L, groups.filterNot { it.inTrash }.sumOf { it.bytes })
     }
 
+    @Test fun expiredPageUsesConfirmedCutoffAndStableTies() = runBlocking<Unit> {
+        for(id in listOf("a","b","c","d"))media.insert(row(id))
+        trash.moveToTrash(listOf("b","a"),100)
+        trash.moveToTrash(listOf("c"),101)
+        val first=trash.expiredPage(101,limit=1).single()
+        assertEquals(TrashStamp("a",100),first)
+        val second=trash.expiredPage(101,first,1).single()
+        assertEquals(TrashStamp("b",100),second)
+        assertEquals(listOf(TrashStamp("c",101)),trash.expiredPage(101,second))
+        assertEquals(3L,trash.expiredTotals(101).count)
+        assertTrue(trash.expiredPage(99).isEmpty())
+        assertNull(media.find("d")?.trashedAt)
+    }
+
     @Test fun expiryPreviewIsInclusiveAndNeverMutates() = runBlocking<Unit> {
         media.insert(row("a"))
         media.insert(row("b"))

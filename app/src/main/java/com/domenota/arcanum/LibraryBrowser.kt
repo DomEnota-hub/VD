@@ -61,6 +61,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                             withoutCategory: Boolean = false, personLinks: String = "ALL", seriesContext: Boolean = false) {
     val context = LocalContext.current
     val preferences = remember(context) { context.getSharedPreferences("library_display", android.content.Context.MODE_PRIVATE) }
+    val retention=remember(context,section) {readTrashRetention(context)}
     val sessionStore: LibrarySessionStore = viewModel()
     val session=remember(section,categoryId,tagId,collectionId,personId,withoutCategory,personLinks,seriesContext) {
         val saved=runCatching {LibrarySort.valueOf(preferences.getString("sort",LibrarySort.NEWEST.name)!!)}.getOrDefault(LibrarySort.NEWEST)
@@ -128,6 +129,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     }
 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if(section==LibraryScope.TRASH)TrashExpiryPanel(catalog,isAuthorized,retention)
         OutlinedTextField(value = typed, onValueChange = { typed = it.take(200) },
             label = { Text(stringResource(R.string.library_search)) },
             singleLine = true, modifier = Modifier.fillMaxWidth(),
@@ -251,7 +253,8 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                             }
                             Column(Modifier.weight(1f).padding(start=8.dp)) {
                                 Text(item.title,maxLines=2,overflow=TextOverflow.Ellipsis)
-                                val info by catalog.relationsDao().observeEpisode(collectionId,item.id).collectAsState(null)
+                                val episodeFlow=remember(catalog,collectionId,item.id) {catalog.relationsDao().observeEpisode(collectionId,item.id)}
+                                val info by episodeFlow.collectAsState(null)
                                 val episode=info
                                 if(episode!=null) {
                                     Text("Сезон ${episode.season?.toString() ?: "—"} · Серия ${episode.episode?.toString() ?: "—"}",style=MaterialTheme.typography.bodySmall)
@@ -284,6 +287,12 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                                             modifier = Modifier.size(18.dp), tint = androidx.compose.ui.graphics.Color.White)
                                     }
                                 }
+                            }
+                            if(section==LibraryScope.TRASH) item.trashedAt?.let { stamp ->
+                                val warning=trashDeadlineLabel(retention,stamp,System.currentTimeMillis())
+                                if(warning!=null)Text(warning,modifier=Modifier.padding(horizontal=8.dp,vertical=4.dp),
+                                    style=MaterialTheme.typography.labelSmall,
+                                    color=MaterialTheme.colorScheme.error)
                             }
                             if (labels || feed) {
                                 Text(item.title, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), maxLines = 2,
@@ -411,7 +420,8 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 if (item.kind !in setOf("IMAGE", "VIDEO", "PDF")) Text(stringResource(R.string.library_viewer_pending), style = MaterialTheme.typography.bodySmall)
                 if (section != LibraryScope.TRASH) {
                     if(seriesContext && item.kind=="VIDEO") {
-                        val info by catalog.relationsDao().observeEpisode(requireNotNull(collectionId),item.id).collectAsState(null)
+                        val episodeFlow=remember(catalog,collectionId,item.id) {catalog.relationsDao().observeEpisode(requireNotNull(collectionId),item.id)}
+                        val info by episodeFlow.collectAsState(null)
                         TextButton(enabled=!busy,onClick={
                             action {catalog.annotationDao().setWatched(item.id,info?.watched!=true,isAuthorized);selected=null}
                         }) {Text(if(info?.watched==true)"Отметить непросмотренным" else "Отметить просмотренным")}

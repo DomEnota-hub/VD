@@ -45,6 +45,28 @@ internal class PrivateRemovalCoordinator(context: Context,private val db: Catalo
         return removed to failed
     }
 
+    /** Process only the explicitly confirmed cutoff, never newly expired rows. */
+    suspend fun purgeExpired(through: Long): Pair<Int,Int> {
+        access();check(TransferAcceptance.PERMANENT_TRASH_PURGE)
+        require(through in 0..System.currentTimeMillis())
+        var after: TrashStamp?=null
+        var removed=0;var failed=0
+        while(true) {
+            access()
+            val page=db.trashDao().expiredPage(through,after,100)
+            if(page.isEmpty())break
+            for(stamp in page) {
+                access()
+                try {
+                    if(purge(stamp.id,stamp.trashedAt))removed++ else failed++
+                }catch(c: CancellationException){throw c}
+                catch(_: Exception){failed++}
+            }
+            after=page.last()
+        }
+        return removed to failed
+    }
+
     /** Caller holds the transfer mutex. Revalidate the published destination
      * after recording the intent and before unlinking the private file. */
     suspend fun completeExportLocked(itemId: String,verifyDestination: suspend ()->Boolean) {

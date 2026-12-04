@@ -90,8 +90,20 @@ abstract class TrashDao {
     abstract fun observeCatalogStorage(): Flow<List<CatalogStorageGroup>>
 
     @Query("""SELECT COUNT(*) AS count, COALESCE(SUM(sizeBytes),0) AS bytes FROM media
-        WHERE trashedAt IS NOT NULL AND trashedAt >= 0 AND trashedAt <= :through""")
+        WHERE trashedAt IS NOT NULL AND trashedAt >= 0 AND trashedAt <= :through
+        AND NOT EXISTS (SELECT 1 FROM private_removals r WHERE r.mediaId=media.id AND r.purpose='EXPORT' AND r.state='PENDING')""")
     protected abstract suspend fun queryExpiredTotals(through: Long): TrashTotals
+
+    @Query("""SELECT id,trashedAt FROM media WHERE trashedAt IS NOT NULL AND trashedAt>=0 AND trashedAt<=:through
+        AND (:afterTime IS NULL OR trashedAt>:afterTime OR (trashedAt=:afterTime AND id>:afterId))
+        AND NOT EXISTS (SELECT 1 FROM private_removals r WHERE r.mediaId=media.id AND r.purpose='EXPORT' AND r.state='PENDING')
+        ORDER BY trashedAt,id LIMIT :limit""")
+    protected abstract suspend fun queryExpiredPage(through: Long,afterTime: Long?,afterId: String?,limit: Int): List<TrashStamp>
+
+    suspend fun expiredPage(through: Long,after: TrashStamp?=null,limit: Int=100): List<TrashStamp> {
+        require(through>=0 && limit in 1..200)
+        return queryExpiredPage(through,after?.trashedAt,after?.id,limit)
+    }
 
     /** Read-only preview for retention changes; never schedules or performs cleanup. */
     suspend fun expiredTotals(through: Long?): TrashTotals {
