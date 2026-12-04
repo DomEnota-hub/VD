@@ -6,6 +6,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,13 +38,16 @@ internal fun ImportCompactPanel(dao: ImportDao, runtime: ImportRuntime, onOpen: 
         catch (_: Exception) { recent = true } // Queue screen can report the read error.
     }
     if (runs.isEmpty() && recent) {
-        TextButton(onClick = { onOpen(null) }, modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
-            Text(stringResource(R.string.import_queue_title), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton(onClick={onOpen(null)},modifier=Modifier,
+            contentPadding=PaddingValues(horizontal=8.dp,vertical=0.dp)) {
+            Icon(Icons.Outlined.History,null,modifier=Modifier.size(18.dp),tint=MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.import_queue_title),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(4.dp))
+            Icon(Icons.Default.ChevronRight,null,modifier=Modifier.size(16.dp),tint=MaterialTheme.colorScheme.onSurfaceVariant)
         }
     } else if (runs.isNotEmpty()) {
-        OutlinedCard(onClick = { onOpen(runs.firstOrNull()?.batchId) }) {
+        Card(onClick = { onOpen(runs.firstOrNull()?.batchId) },shape=RoundedCornerShape(12.dp)) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(stringResource(R.string.import_queue_title), style = MaterialTheme.typography.bodyMedium)
                 val run = runs.firstOrNull()

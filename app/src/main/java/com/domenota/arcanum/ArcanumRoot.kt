@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -71,7 +72,7 @@ fun ArcanumRoot(
             val panel = if (dark) Color(0xFF191A1F) else MaterialTheme.colorScheme.surface
             val foreground = if (dark) Color(0xFFF0EFF4) else MaterialTheme.colorScheme.onSurface
             val accent = if (dark) Color(0xFFE8BC65) else MaterialTheme.colorScheme.primary
-            ModalDrawerSheet(Modifier.fillMaxWidth(.80f).widthIn(max = 360.dp),
+            ModalDrawerSheet(Modifier.fillMaxWidth(.85f).widthIn(max = 360.dp),
                 drawerShape = RoundedCornerShape(0.dp), drawerContainerColor = panel,
                 drawerContentColor = foreground) {
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 16.dp),
@@ -81,7 +82,7 @@ fun ArcanumRoot(
                         Image(painterResource(R.drawable.arcanum_logo), stringResource(R.string.personal_library), Modifier.size(44.dp))
                         Spacer(Modifier.width(10.dp))
                         Text(stringResource(R.string.app_name), modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = accent)
+                            style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Medium, color = foreground)
                         if (onLock != null) FilledIconButton(onClick = {
                             scope.launch { drawer.close() }; onLock()
                         }, shape = RoundedCornerShape(12.dp),
@@ -90,29 +91,33 @@ fun ArcanumRoot(
                             Icon(Icons.Default.Lock, stringResource(R.string.security_lock_now))
                         }
                     }
-                    HorizontalDivider(Modifier.padding(vertical = 6.dp), color = foreground.copy(alpha = .24f))
-                     Destination.entries.forEach { item ->
-                        if (item in listOf(Destination.CATEGORIES, Destination.TRASH, Destination.SETTINGS)) {
-                            HorizontalDivider(Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                                color = foreground.copy(alpha = .24f))
-                        }
+                    val sections = listOf(
+                        "Медиатека" to listOf(Destination.LIBRARY,Destination.FAVORITES,Destination.CONTINUE,Destination.MARKERS),
+                        "Организация" to listOf(Destination.CATEGORIES,Destination.COLLECTIONS,Destination.PEOPLE,Destination.TAGS),
+                        "Управление" to listOf(Destination.TRASH,Destination.JOURNAL,Destination.SETTINGS,Destination.ABOUT)
+                    )
+                    sections.forEachIndexed { index, (label, destinations) ->
+                        if(index>0)HorizontalDivider(Modifier.padding(horizontal=12.dp,vertical=6.dp),color=foreground.copy(alpha=.09f))
+                        Text(label,style=MaterialTheme.typography.labelMedium,color=foreground.copy(alpha=.62f),
+                            modifier=Modifier.padding(start=16.dp,top=6.dp,bottom=3.dp))
+                        destinations.forEach { item ->
                         NavigationDrawerItem(
                             label = { Text(stringResource(item.title)) },
                             selected = destination == item,
                             onClick = { destination = item; scope.launch { drawer.close() } },
                             icon = { Icon(when (item) {
-                                Destination.LIBRARY -> Icons.Default.GridView
-                                Destination.FAVORITES -> Icons.Default.FavoriteBorder
-                                Destination.CONTINUE -> Icons.Default.PlayCircle
-                                Destination.CATEGORIES -> Icons.Default.Folder
-                                Destination.COLLECTIONS -> Icons.Default.Collections
-                                Destination.TAGS -> Icons.Default.Label
-                                Destination.PEOPLE -> Icons.Default.People
-                                Destination.MARKERS -> Icons.Default.BookmarkBorder
-                                Destination.TRASH -> Icons.Default.DeleteOutline
-                                Destination.JOURNAL -> Icons.Default.History
-                                Destination.SETTINGS -> Icons.Default.Settings
-                                Destination.ABOUT -> Icons.Default.Info
+                                Destination.LIBRARY -> Icons.Outlined.GridView
+                                Destination.FAVORITES -> Icons.Outlined.FavoriteBorder
+                                Destination.CONTINUE -> Icons.Outlined.PlayCircleOutline
+                                Destination.CATEGORIES -> Icons.Outlined.Folder
+                                Destination.COLLECTIONS -> Icons.Outlined.Collections
+                                Destination.TAGS -> Icons.Outlined.Label
+                                Destination.PEOPLE -> Icons.Outlined.People
+                                Destination.MARKERS -> Icons.Outlined.BookmarkBorder
+                                Destination.TRASH -> Icons.Outlined.DeleteOutline
+                                Destination.JOURNAL -> Icons.Outlined.History
+                                Destination.SETTINGS -> Icons.Outlined.Settings
+                                Destination.ABOUT -> Icons.Outlined.Info
                             }, null) },
                             shape = RoundedCornerShape(12.dp),
                             colors = NavigationDrawerItemDefaults.colors(
@@ -122,6 +127,7 @@ fun ArcanumRoot(
                                 unselectedTextColor = foreground, unselectedIconColor = foreground),
                             modifier = Modifier.height(48.dp)
                         )
+                        }
                     }
                 }
             }
@@ -132,7 +138,7 @@ fun ArcanumRoot(
                 TopAppBar(
                     title = { Text(stringResource(if (destination == Destination.LIBRARY) R.string.app_name else destination.title),fontWeight=FontWeight.Medium,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                     navigationIcon = { IconButton(onClick = { scope.launch { drawer.open() } }) {
-                        Icon(Icons.Default.Menu, contentDescription = stringResource(R.string.menu))
+                        Icon(Icons.Default.Menu, contentDescription = stringResource(R.string.menu),modifier=Modifier.size(24.dp))
                     } },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
                 )
@@ -160,7 +166,7 @@ fun ArcanumRoot(
                         }
                         else {
                             Text(pluralStringResource(R.plurals.material_count, count!!, count!!),
-                                style = MaterialTheme.typography.bodySmall)
+                                style = MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
                             val gate = libraryAuthorized
                             if (gate != null && gate()) {
                                 LibraryBrowser(catalog, LibraryScope.ALL, gate, Modifier.weight(1f), onExport = onExport,onShare=onShare,onExportSelection=onExportSelection)

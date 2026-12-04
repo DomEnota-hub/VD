@@ -11,6 +11,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -80,7 +81,7 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
                     if(kind!="PERSON" && group.id!="__uncategorized") Text(pluralStringResource(R.plurals.material_count,group.count,group.count),
                         style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if(group.id!="__uncategorized") IconButton(onClick={if(authorized())editor=group.id}) {Icon(Icons.Default.Edit,"Изменить")}
+                if(group.id!="__uncategorized") IconButton(onClick={if(authorized())editor=group.id}) {Icon(Icons.Outlined.Edit,"Изменить")}
             }
             if(group.description.isNotBlank()) Text(group.description,modifier=Modifier.padding(horizontal=8.dp),maxLines=3,overflow=TextOverflow.Ellipsis,
                 style=MaterialTheme.typography.bodySmall)
@@ -122,10 +123,10 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
             }
         } else LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
             items(visible,key={it.id}) {row ->
-                OutlinedCard(onClick={if(authorized()) selected=row}) {
+                Card(onClick={if(authorized()) selected=row},shape=RoundedCornerShape(12.dp)) {
                     Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically) {
                         if(kind=="PERSON")PersonPortrait(catalog,row.id,authorized,Modifier.size(48.dp))
-                        else Icon(if(kind=="TAG") Icons.Default.Label else Icons.Default.Folder,null)
+                        else Icon(if(kind=="TAG") Icons.Outlined.Label else Icons.Outlined.Folder,null,tint=MaterialTheme.colorScheme.primary)
                         Column(Modifier.weight(1f).padding(start=8.dp)) {
                             Text(row.name);Text(pluralStringResource(R.plurals.material_count,row.count,row.count),style=MaterialTheme.typography.bodySmall)
                         }

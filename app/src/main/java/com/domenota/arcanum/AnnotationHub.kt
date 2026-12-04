@@ -3,6 +3,8 @@ package com.domenota.arcanum
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -56,7 +58,7 @@ internal fun AnnotationHub(catalog: CatalogDatabase,authorized: ()->Boolean,modi
         current=media
     }}
     Column(modifier,verticalArrangement=Arrangement.spacedBy(4.dp)) {
-        if(externalText==null)OutlinedTextField(typed,{typed=it.take(200)},label={Text("Поиск меток и закладок")},singleLine=true,modifier=Modifier.fillMaxWidth())
+        if(externalText==null)OutlinedTextField(typed,{typed=it.take(200)},placeholder={Text("Поиск меток и закладок")},leadingIcon={Icon(Icons.Outlined.Search,null)},shape=RoundedCornerShape(13.dp),singleLine=true,modifier=Modifier.fillMaxWidth())
         Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
             listOf("ALL" to "Все","VIDEO" to "Видео","PDF" to "PDF").forEach {(value,label)->
                 FilterChip(selected=kind==value,onClick={kind=value;if(value=="PDF")fragments=false},label={Text(label)})

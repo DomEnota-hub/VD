@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
@@ -25,7 +27,14 @@ internal fun CatalogSettings(catalog: CatalogDatabase,authorized: ()->Boolean,se
     var page by remember {mutableStateOf("MAIN")}
     if(page!="MAIN") androidx.activity.compose.BackHandler {page="MAIN"}
     Column(Modifier.fillMaxSize()) {
-        if(page!="MAIN")TextButton(onClick={page="MAIN"}) {Text("Назад к настройкам")}
+        if(page!="MAIN") Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+            IconButton(onClick={page="MAIN"}) {Icon(Icons.AutoMirrored.Filled.ArrowBack,"Назад к настройкам")}
+            Text(when(page) {
+                "SECURITY"->"Безопасность";"DISPLAY"->"Отображение";"VIDEO"->"Видео";"STORAGE"->"Хранилище"
+                "TRASH"->"Корзина";"TRANSFER"->"Импорт и экспорт";"PHOTO"->"Фото";"PDF"->"PDF"
+                "PERMISSIONS"->"Разрешения";"METADATA"->"Метаданные";else->"Настройки"
+            },style=MaterialTheme.typography.titleMedium)
+        }
         when(page) {
             "SECURITY" -> security?.invoke()
             "DISPLAY" -> DisplayOptions(authorized)
@@ -39,20 +48,20 @@ internal fun CatalogSettings(catalog: CatalogDatabase,authorized: ()->Boolean,se
             "METADATA" -> MetadataOptions(catalog,authorized)
             else -> Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 val application = buildList {
-                    if(security!=null) add(SettingLink("SECURITY","Безопасность","Блокировка и доступ",Icons.Default.Lock))
-                    add(SettingLink("DISPLAY","Отображение","Сетка и вид каталога",Icons.Default.GridView))
-                    add(SettingLink("PERMISSIONS","Разрешения","Доступ к файлам и функции Android",Icons.Default.Security))
+                    if(security!=null) add(SettingLink("SECURITY","Безопасность","Блокировка и доступ",Icons.Outlined.Lock))
+                    add(SettingLink("DISPLAY","Отображение","Сетка и вид каталога",Icons.Outlined.GridView))
+                    add(SettingLink("PERMISSIONS","Разрешения","Доступ к файлам и функции Android",Icons.Outlined.Security))
                 }
                 SettingsGroup("Приложение",application) {page=it}
                 SettingsGroup("Материалы",listOf(
-                    SettingLink("TRANSFER","Импорт и экспорт","Добавление и передача файлов",Icons.Default.Share),
-                    SettingLink("VIDEO","Видео","Управление воспроизведением",Icons.Default.VideoLibrary),
-                    SettingLink("PHOTO","Фото","Просмотр изображений",Icons.Default.Image),
-                    SettingLink("PDF","PDF","Чтение документов",Icons.Default.PictureAsPdf),
+                    SettingLink("TRANSFER","Импорт и экспорт","Добавление и передача файлов",Icons.Outlined.Share),
+                    SettingLink("VIDEO","Видео","Управление воспроизведением",Icons.Outlined.VideoLibrary),
+                    SettingLink("PHOTO","Фото","Просмотр изображений",Icons.Outlined.Image),
+                    SettingLink("PDF","PDF","Чтение документов",Icons.Outlined.PictureAsPdf),
                     SettingLink("METADATA","Метаданные","Сведения о материалах",Icons.Default.Label)
                 )) {page=it}
                 SettingsGroup("Данные",listOf(
-                    SettingLink("STORAGE","Хранилище","Использование памяти",Icons.Default.Storage),
+                    SettingLink("STORAGE","Хранилище","Использование памяти",Icons.Outlined.Storage),
                     SettingLink("TRASH","Корзина","Удаление и восстановление",Icons.Default.DeleteOutline)
                 )) {page=it}
             }
@@ -68,14 +77,14 @@ private data class SettingLink(val key: String,val title: String,val subtitle: S
         Column {
             links.forEachIndexed { index,link ->
                 if(index>0)HorizontalDivider(Modifier.padding(start=56.dp),color=MaterialTheme.colorScheme.outlineVariant)
-                ListItem(headlineContent={Text(link.title)},supportingContent={Text(link.subtitle)},
+                ListItem(headlineContent={Text(link.title)},
                     leadingContent={
                         Surface(shape=RoundedCornerShape(10.dp),color=MaterialTheme.colorScheme.primaryContainer) {
                             Box(Modifier.size(36.dp),contentAlignment=Alignment.Center) {
                                 Icon(link.icon,null,tint=MaterialTheme.colorScheme.primary,modifier=Modifier.size(20.dp))
                             }
                         }
-                    },trailingContent={IconButton(onClick={onOpen(link.key)}) {Icon(Icons.Default.ChevronRight,null)}},
+                    },trailingContent={Icon(Icons.Default.ChevronRight,null,tint=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.size(20.dp))},
                     modifier=Modifier.fillMaxWidth().then(Modifier.clickable {onOpen(link.key)}),
                     colors=ListItemDefaults.colors(containerColor=MaterialTheme.colorScheme.surface))
             }

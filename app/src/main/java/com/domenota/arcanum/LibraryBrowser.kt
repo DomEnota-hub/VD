@@ -31,6 +31,10 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -171,7 +175,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 }})
             FilledTonalIconButton(onClick={showFilters=true},shape=RoundedCornerShape(13.dp)) {
                 BadgedBox(badge={if(additionalFilters>0)Badge {Text(additionalFilters.toString())}}) {
-                    Icon(Icons.Default.FilterAlt,"Расширенные фильтры")
+                    Icon(Icons.Outlined.FilterAlt,"Расширенные фильтры")
                 }
             }
         }
@@ -195,12 +199,19 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             var menu by remember { mutableStateOf(false) }
             Box {
-                TextButton(onClick = { menu = true }) {
-                    Icon(Icons.Default.Sort, contentDescription = null, modifier = Modifier.size(18.dp))
+                TextButton(onClick = { menu = true },contentPadding=PaddingValues(horizontal=6.dp)) {
+                    Icon(Icons.Outlined.Sort,contentDescription=null,modifier=Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(stringResource(sortLabel(sort)))
+                    Text(stringResource(sortLabel(sort)),maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.widthIn(max=112.dp))
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text={Text(if(ascending==true)"По возрастанию" else "По убыванию")},
+                        leadingIcon={Icon(Icons.Default.SwapVert,null)},onClick={
+                            ascending=!(ascending ?: (sort in setOf(LibrarySort.OLDEST,LibrarySort.TITLE,LibrarySort.SEASON,LibrarySort.EPISODE)))
+                            if(!seriesContext)preferences.edit().putBoolean("ascending",ascending!!).apply()
+                            menu=false
+                        })
+                    HorizontalDivider()
                     LibrarySort.entries.filter {it!=LibrarySort.OLDEST && (collectionId!=null || it !in setOf(LibrarySort.SEASON,LibrarySort.EPISODE))}.forEach { value ->
                         DropdownMenuItem(text = { Text(stringResource(sortLabel(value))) },
                             onClick = {
@@ -211,21 +222,17 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                     }
                 }
             }
-            IconButton(onClick={
-                ascending=!(ascending ?: (sort in setOf(LibrarySort.OLDEST,LibrarySort.TITLE,LibrarySort.SEASON,LibrarySort.EPISODE)))
-                if(!seriesContext)preferences.edit().putBoolean("ascending",ascending!!).apply()
-            }) {Icon(Icons.Default.SwapVert,if(ascending==true)"По возрастанию" else "По убыванию")}
             Spacer(Modifier.weight(1f))
             if(compactAnnotationToggle && section!=LibraryScope.TRASH) IconButton(onClick={annotationResults=!annotationResults}) {
                 Icon(if(annotationResults)Icons.Default.GridView else Icons.Default.BookmarkBorder,
                     if(annotationResults)"Материалы" else "Метки и закладки материалов",
                     tint=if(annotationResults)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if(!selecting && !annotationResults) IconButton(onClick={selecting=true}) {Icon(Icons.Default.Check,"Выбрать материалы")}
+            if(!selecting && !annotationResults) IconButton(onClick={selecting=true}) {Icon(Icons.Outlined.CheckCircle,"Выбрать материалы")}
             var displayMenu by remember { mutableStateOf(false) }
             if(!seriesContext) Box {
                 IconButton(onClick = { displayMenu = true }) {
-                    Icon(if (feed) Icons.Default.ViewStream else Icons.Default.GridView,
+                    Icon(if (feed) Icons.Outlined.ViewStream else Icons.Outlined.GridView,
                         stringResource(R.string.library_display))
                 }
                 DropdownMenu(expanded = displayMenu, onDismissRequest = { displayMenu = false }) {
@@ -481,9 +488,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                         Text(Formatter.formatFileSize(context,item.sizeBytes),style=MaterialTheme.typography.bodySmall)
                     }
                 }
-                if(item.originalName!=item.title)Text(item.originalName,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodySmall)
                 HorizontalDivider()
-                if (item.description.isNotBlank()) Text(item.description)
                 if (item.kind !in setOf("IMAGE", "VIDEO", "PDF")) Text(stringResource(R.string.library_viewer_pending), style = MaterialTheme.typography.bodySmall)
                 if (section != LibraryScope.TRASH) {
                     if(seriesContext && item.kind=="VIDEO") {
@@ -493,22 +498,21 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                             action {catalog.annotationDao().setWatched(item.id,info?.watched!=true,isAuthorized);selected=null}
                         }) {Text(if(info?.watched==true)"Отметить непросмотренным" else "Отметить просмотренным")}
                     }
-                    if (onShare != null) TextButton(enabled = !busy, onClick = {
+                    if (onShare != null) MaterialAction(Icons.Outlined.Share,"Поделиться через безопасный экспорт",enabled = !busy, onClick = {
                         if (isAuthorized()) { selected = null; onShare(listOf(item.id)) }
-                    }) { Text("Поделиться через безопасный экспорт") }
-                    if (onExport != null) TextButton(enabled = !busy, onClick = {
+                    })
+                    if (onExport != null) MaterialAction(Icons.Outlined.FileDownload,"Экспорт",enabled = !busy, onClick = {
                         if (isAuthorized()) { selected = null; onExport(listOf(item.id)) }
-                    }) { Text("Экспорт") }
-                    TextButton(enabled = !busy, onClick = { selected = null; editingField = ViewerMetadataField.ALL; editing = item }) {
-                        Text("Изменить сведения")
-                    }
-                    TextButton(enabled = !busy, onClick = {
+                    })
+                    MaterialAction(Icons.Outlined.Edit,"Изменить сведения",enabled=!busy,onClick={selected=null;editingField=ViewerMetadataField.ALL;editing=item})
+                    MaterialAction(Icons.Outlined.FavoriteBorder,stringResource(if(item.favorite)R.string.library_unfavorite else R.string.library_favorite),enabled=!busy,onClick={
                         action {
                             catalog.mediaDao().setActiveFavorite(item.id, !item.favorite)
                             selected = null
                         }
-                    }) { Text(stringResource(if (item.favorite) R.string.library_unfavorite else R.string.library_favorite)) }
-                    TextButton(enabled = !busy, onClick = {
+                    })
+                    HorizontalDivider()
+                    MaterialAction(Icons.Outlined.DeleteOutline,stringResource(R.string.library_to_trash),enabled=!busy,danger=true,onClick={
                         action {
                             val result = catalog.trashDao().moveToTrash(listOf(item.id), System.currentTimeMillis())
                             if (result.changed.isEmpty()) error = true
@@ -516,23 +520,31 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                             viewing = null
                             selected = null
                         }
-                    }) { Text(stringResource(R.string.library_to_trash),color=MaterialTheme.colorScheme.error) }
+                    })
                 } else {
                     val stamp = item.trashedAt
-                    if (stamp != null) TextButton(enabled = !busy, onClick = {
+                    if (stamp != null) MaterialAction(Icons.Outlined.Restore,stringResource(R.string.library_restore),enabled=!busy,onClick={
                         action {
                             if (catalog.trashDao().restore(listOf(TrashStamp(item.id, stamp))).changed.isEmpty()) error = true
                             selected = null
                         }
-                    }) { Text(stringResource(R.string.library_restore)) }
+                    })
                     if(stamp!=null && TransferAcceptance.PERMANENT_TRASH_PURGE)
-                        TextButton(enabled=!busy,onClick={selected=null;purgeTarget=item}) {
-                            Text("Удалить навсегда",color=MaterialTheme.colorScheme.error)
-                        }
+                        MaterialAction(Icons.Outlined.DeleteForever,"Удалить навсегда",enabled=!busy,danger=true,onClick={selected=null;purgeTarget=item})
                 }
                 TextButton(onClick={selected=null},modifier=Modifier.align(Alignment.End)) {Text(stringResource(R.string.library_close))}
                 Spacer(Modifier.height(16.dp))
             }
+    }
+}
+
+@Composable
+private fun MaterialAction(icon: ImageVector,label: String,enabled: Boolean=true,danger: Boolean=false,onClick: ()->Unit) {
+    val tint=if(danger)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+    Row(Modifier.fillMaxWidth().heightIn(min=48.dp).clickable(enabled=enabled,onClick=onClick).padding(horizontal=8.dp,vertical=10.dp),
+        horizontalArrangement=Arrangement.spacedBy(14.dp),verticalAlignment=Alignment.CenterVertically) {
+        Icon(icon,null,tint=if(enabled)tint else tint.copy(alpha=.38f),modifier=Modifier.size(22.dp))
+        Text(label,style=MaterialTheme.typography.bodyMedium,color=if(enabled)tint else tint.copy(alpha=.38f))
     }
 }
 
