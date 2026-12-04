@@ -228,6 +228,14 @@ abstract class ImportGateActivityFixture {
             assertNoImportSideEffects()
         } finally { scenario!!.onActivity { setBusy.invoke(model, false) } }
         waitText(title)
+        // The preview may appear before the separate Room recovery transaction
+        // finishes. Do not let @After close the shared database under that job.
+        lateinit var owner: MoveOwner
+        scenario!!.onActivity { owner = ViewModelProvider(it)[MoveOwner::class.java] }
+        compose.waitUntil(15_000) {
+            compose.runOnIdle { owner.reconciled }
+        }
+        assertNoImportSideEffects()
     }
 
     protected fun check_pendingInboxDoesNotUnmountCurrentPinReauthorizationDialog() {
