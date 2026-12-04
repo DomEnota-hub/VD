@@ -41,7 +41,7 @@ abstract class CatalogRelationsDao {
         ORDER BY c.sortOrder,c.name COLLATE NOCASE,c.id LIMIT :limit OFFSET :offset""")
     abstract fun collections(term: String, limit: Int = 200, offset: Int = 0): Flow<List<DirectoryRow>>
     @Query("""SELECT p.id,p.name,COUNT(DISTINCT m.id) AS count,'' AS kind,p.description FROM people p
-        LEFT JOIN (SELECT personId,mediaId FROM media_people UNION SELECT l.personId,v.mediaId FROM marker_people l JOIN video_markers v ON v.id=l.markerId) l ON l.personId=p.id
+        LEFT JOIN (SELECT personId,mediaId FROM media_people UNION SELECT l.personId,v.mediaId FROM marker_people l JOIN video_markers v ON v.id=l.markerId UNION SELECT p.personId,c.mediaId FROM collection_people p JOIN media_collections c ON c.collectionId=p.collectionId) l ON l.personId=p.id
         LEFT JOIN media m ON m.id=l.mediaId AND m.trashedAt IS NULL
         WHERE :term='' OR instr(p.normalizedName,:term)>0 OR EXISTS(SELECT 1 FROM person_aliases a WHERE a.personId=p.id AND instr(a.normalizedName,:term)>0)
         GROUP BY p.id ORDER BY p.normalizedName,p.id LIMIT :limit OFFSET :offset""")
@@ -97,7 +97,7 @@ abstract class CatalogRelationsDao {
     }
     @Query("SELECT (SELECT COUNT(*) FROM media_tags WHERE tagId=:id)+(SELECT COUNT(*) FROM marker_tags WHERE tagId=:id)+(SELECT COUNT(*) FROM bookmark_tags WHERE tagId=:id)")
     abstract suspend fun tagUsage(id: String): Int
-    @Query("SELECT (SELECT COUNT(*) FROM media_people WHERE personId=:id)+(SELECT COUNT(*) FROM marker_people WHERE personId=:id)")
+    @Query("SELECT (SELECT COUNT(*) FROM media_people WHERE personId=:id)+(SELECT COUNT(*) FROM marker_people WHERE personId=:id)+(SELECT COUNT(*) FROM collection_people WHERE personId=:id)")
     abstract suspend fun personUsage(id: String): Int
     @Transaction
     open suspend fun saveCollection(row: CollectionEntity, authorized: () -> Boolean) {
@@ -121,8 +121,8 @@ abstract class CatalogRelationsDao {
     open suspend fun savePerson(row: PersonEntity, addAliases: List<String>, removeAliases: List<String>, authorized: () -> Boolean) {
         requireCatalogAccess(authorized)
         val name = catalogName(row.name)
-        require(name.length in 1..120 && row.description.length <= 8000)
-        require(addAliases.size <= 100 && addAliases.all { catalogName(it).length in 1..120 })
+        require(name.length in 1..120 && row.description.length <= 16000)
+        require(addAliases.size <= 300 && addAliases.all { catalogName(it).length in 1..120 })
         val clean = row.copy(name=name, normalizedName=catalogKey(name))
         if (person(row.id) == null) insertPerson(clean) else check(updatePerson(clean)==1)
         addAliases.forEach { insertPersonAlias(PersonAliasEntity(row.id,catalogKey(it),catalogName(it))) }
@@ -133,7 +133,7 @@ abstract class CatalogRelationsDao {
     open suspend fun saveTag(id: String, name: String, addAliases: List<String>, removeAliases: List<String>, authorized: () -> Boolean) {
         requireCatalogAccess(authorized)
         val value = catalogName(name); require(value.length in 1..120)
-        require(addAliases.size <= 100 && addAliases.all { catalogName(it).length in 1..120 })
+        require(addAliases.size <= 300 && addAliases.all { catalogName(it).length in 1..120 })
         val clean = TagEntity(id,value,catalogKey(value))
         if (tag(id)==null) insertTag(clean) else check(updateTag(clean)==1)
         addAliases.forEach { insertTagAlias(TagAliasEntity(id,catalogKey(it),catalogName(it))) }
@@ -183,7 +183,7 @@ abstract class CatalogRelationsDao {
     open suspend fun mergePeople(source: String,target: String, authorized: () -> Boolean) {
         requireCatalogAccess(authorized); require(source != target)
         val from=requireNotNull(person(source)); val to=requireNotNull(person(target))
-        copyPersonLinks(source,target); copyPersonMarkerLinks(source,target)
+        copyPersonLinks(source,target); copyPersonMarkerLinks(source,target);copyCollectionPersonLinks(source,target)
         (personAliases(source).map { it.name } + from.name).forEach { insertPersonAlias(PersonAliasEntity(target,catalogKey(it),it)) }
         val notes=listOf(to.description,from.description).filter { it.isNotBlank() }.distinct().joinToString("\n\n")
         check(notes.length<=16000) { "MERGE_DESCRIPTION_TOO_LONG" }
@@ -203,4 +203,37 @@ abstract class CatalogRelationsDao {
         }
         requireCatalogAccess(authorized)
     }
+    @RawQuery protected abstract suspend fun counts(query: androidx.sqlite.db.SupportSQLiteQuery): MergeCounts
+    suspend fun mergeCounts(kind: String,source: String,target: String): MergeCounts {
+        require(kind in setOf("PERSON","TAG"))
+        val column=if(kind=="PERSON")"personId" else "tagId"
+        val direct=if(kind=="PERSON")"media_people" else "media_tags"
+        val markers=if(kind=="PERSON")"marker_people" else "marker_tags"
+        val linked="SELECT mediaId FROM $direct WHERE $column IN (?1,?2) UNION SELECT v.mediaId FROM $markers l JOIN video_markers v ON v.id=l.markerId WHERE l.$column IN (?1,?2)"+
+            if(kind=="TAG")" UNION SELECT b.mediaId FROM bookmark_tags l JOIN pdf_bookmarks b ON b.id=l.bookmarkId WHERE l.tagId IN (?1,?2)" else ""
+        val bookmarks=if(kind=="TAG")"(SELECT COUNT(DISTINCT bookmarkId) FROM bookmark_tags WHERE tagId IN (?1,?2))" else "0"
+        val sql="SELECT (SELECT COUNT(*) FROM media WHERE id IN ($linked)) AS mediaCount,(SELECT COUNT(DISTINCT markerId) FROM $markers WHERE $column IN (?1,?2)) AS markerCount,$bookmarks AS bookmarkCount"
+        return counts(androidx.sqlite.db.SimpleSQLiteQuery(sql,arrayOf(source,target)))
+    }
+
+    @Query("INSERT OR IGNORE INTO collection_people(collectionId,personId) SELECT collectionId,:target FROM collection_people WHERE personId=:source")
+    protected abstract suspend fun copyCollectionPersonLinks(source: String,target: String)
+    @Query("SELECT personId FROM collection_people WHERE collectionId=:id") abstract suspend fun collectionPeople(id: String): List<String>
+    @Insert(onConflict=OnConflictStrategy.IGNORE) protected abstract suspend fun addCollectionPerson(row: CollectionPersonEntity)
+    @Query("DELETE FROM collection_people WHERE collectionId=:collection AND personId=:person") protected abstract suspend fun removeCollectionPerson(collection: String,person: String)
+    @Transaction open suspend fun changeCollectionPeople(id: String,add: Set<String>,remove: Set<String>,authorized: ()->Boolean) {
+        requireCatalogAccess(authorized);require(collection(id)?.kind=="SERIES" && add.intersect(remove).isEmpty())
+        add.forEach {requireNotNull(person(it));addCollectionPerson(CollectionPersonEntity(id,it))}
+        remove.forEach {removeCollectionPerson(id,it)};requireCatalogAccess(authorized)
+    }
+    @Query("""SELECT c.id,c.name,c.kind,c.description,COUNT(DISTINCT m.id) AS count FROM collections c
+        LEFT JOIN media_collections l ON l.collectionId=c.id LEFT JOIN media m ON m.id=l.mediaId AND m.trashedAt IS NULL
+        WHERE EXISTS(SELECT 1 FROM collection_people p WHERE p.collectionId=c.id AND p.personId=:id)
+        OR EXISTS(SELECT 1 FROM media_collections x WHERE x.collectionId=c.id AND (EXISTS(SELECT 1 FROM media_people p WHERE p.mediaId=x.mediaId AND p.personId=:id)
+        OR EXISTS(SELECT 1 FROM marker_people p JOIN video_markers v ON v.id=p.markerId WHERE v.mediaId=x.mediaId AND p.personId=:id)))
+        GROUP BY c.id ORDER BY c.sortOrder,c.normalizedName,c.id LIMIT :limit OFFSET :offset""")
+    abstract fun personCollections(id: String,limit: Int=200,offset: Int=0): Flow<List<DirectoryRow>>
+
 }
+
+data class MergeCounts(val mediaCount: Long,val markerCount: Long,val bookmarkCount: Long)

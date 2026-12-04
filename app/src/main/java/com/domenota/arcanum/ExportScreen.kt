@@ -33,7 +33,18 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
     var failure by remember { mutableStateOf<String?>(null) }
     var running by remember { mutableStateOf<Job?>(null) }
     var pendingClose by remember { mutableStateOf(false) }
+    var draftTotals by remember(draft.id) {mutableStateOf(SelectionTotals(0,0))}
     val dao=catalog.exportDao()
+    LaunchedEffect(draft.id) {
+        try {
+            if(draft.selectionId!=null)catalog.selectionDao().totals(draft.selectionId).collect {requireCatalogAccess(authorized);draftTotals=it}
+            else {
+                var bytes=0L;var count=0L
+                for(id in draft.mediaIds){requireCatalogAccess(authorized);catalog.mediaDao().find(id)?.let {bytes=Math.addExact(bytes,it.sizeBytes);count++}}
+                draftTotals=SelectionTotals(count,bytes)
+            }
+        }catch(c: CancellationException){throw c}catch(_: Exception){failure="Не удалось проверить выбранные материалы"}
+    }
     LaunchedEffect(dao) { dao.batches().collect { if(authorized()) batchRows=it } }
     LaunchedEffect(dao,selected,page) {
         selected?.let { id -> dao.items(id,50,page*50).collect { if(authorized()) rows=it } }
@@ -50,8 +61,8 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
     Column(Modifier.fillMaxSize().padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
         Row { TextButton(onClick=::close) { Text("Назад") };Text("Экспорт",style=MaterialTheme.typography.titleLarge) }
         failure?.let { Text(it,color=MaterialTheme.colorScheme.error);TextButton(onClick={failure=null}) {Text("Закрыть сообщение")} }
-        if(draft.mediaIds.isNotEmpty() && !added) {
-            Text("Выбрано: ${draft.mediaIds.size}")
+        if((draft.mediaIds.isNotEmpty() || draft.selectionId!=null) && !added) {
+            Text("Выбрано: ${draftTotals.count} · ${Formatter.formatFileSize(context,draftTotals.bytes)}")
             if(draft.copyOnly) Text("Для передачи создаётся проверенная копия в выбранной папке. Исходник не удаляется.")
             if(!draft.copyOnly) Row { FilterChip(mode=="MOVE",{mode="MOVE"},{Text("Переместить")});Spacer(Modifier.width(8.dp));FilterChip(mode=="COPY",{mode="COPY"},{Text("Копировать")}) }
             if(mode=="MOVE") Text("Перенос наружу пока сохраняет внутренний оригинал. Удаление и утрата каталожных связей не включены до отдельной проверки.",style=MaterialTheme.typography.bodySmall)
@@ -67,13 +78,17 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
                 require(draft.flags and rights==rights)
                 context.contentResolver.takePersistableUriPermission(tree,rights)
                 withContext(Dispatchers.IO) { SafExportFolder(context,tree) }
-                val names=draft.mediaIds.map { id ->
-                    val media=requireNotNull(catalog.mediaDao().find(id))
-                    val suffix=media.originalName.substringAfterLast('.',"").takeIf { it.length in 1..12 && it.all(Char::isLetterOrDigit) }
-                    val base=if(naming=="ORIGINAL") media.originalName else media.title.ifBlank { media.originalName }
-                    exportFileName(if(suffix!=null && !base.endsWith(".$suffix",ignoreCase=true)) "$base.$suffix" else base)
+                fun name(media: MediaEntity): String {
+                    val suffix=media.originalName.substringAfterLast('.',"").takeIf {it.length in 1..12 && it.all(Char::isLetterOrDigit)}
+                    val base=if(naming=="ORIGINAL")media.originalName else media.title.ifBlank {media.originalName}
+                    return exportFileName(if(suffix!=null && !base.endsWith(".$suffix",ignoreCase=true))"$base.$suffix" else base)
                 }
-                dao.enqueue(draft.id,tree.toString(),if(draft.copyOnly) "COPY" else mode,naming,layout,draft.mediaIds,names,System.currentTimeMillis(),authorized)
+                val session=draft.selectionId
+                if(session!=null)dao.enqueueSelection(draft.id,tree.toString(),if(draft.copyOnly)"COPY" else mode,naming,layout,session,System.currentTimeMillis(),authorized,::name)
+                else {
+                    val names=draft.mediaIds.map {name(requireNotNull(catalog.mediaDao().find(it)))}
+                    dao.enqueue(draft.id,tree.toString(),if(draft.copyOnly)"COPY" else mode,naming,layout,draft.mediaIds,names,System.currentTimeMillis(),authorized)
+                }
                 selected=draft.id;added=true
             } }) { Text("Добавить в очередь") }
         }

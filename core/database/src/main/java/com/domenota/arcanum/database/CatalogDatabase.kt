@@ -10,9 +10,9 @@ import java.nio.file.StandardOpenOption
 
 @Database(entities = [MediaEntity::class, CategoryEntity::class, TagEntity::class, MediaTagEntity::class,
     ImportBatchEntity::class, ImportItemEntity::class, SourceRemovalAttemptEntity::class, CollectionEntity::class, MediaCollectionEntity::class,
-    PersonEntity::class, MediaPersonEntity::class, TagAliasEntity::class, PersonAliasEntity::class,
+    PersonEntity::class, MediaPersonEntity::class, CollectionPersonEntity::class, TagAliasEntity::class, PersonAliasEntity::class,
     VideoMarkerEntity::class, MarkerTagEntity::class, MarkerPersonEntity::class, PdfBookmarkEntity::class,
-    BookmarkTagEntity::class, ViewStateEntity::class, MediaSearchEntity::class, ViewedIntervalEntity::class, ExportBatchEntity::class, ExportItemEntity::class],
+    BookmarkTagEntity::class, ViewStateEntity::class, MediaSearchEntity::class, AnnotationSearchEntity::class, ViewedIntervalEntity::class, SelectionEntryEntity::class, TrashClockEntity::class, ExportBatchEntity::class, ExportItemEntity::class],
     version = 4, exportSchema = true)
 abstract class CatalogDatabase : RoomDatabase() {
     abstract fun mediaDao(): MediaDao
@@ -22,6 +22,7 @@ abstract class CatalogDatabase : RoomDatabase() {
     abstract fun sourceRemovalDao(): SourceRemovalDao
     abstract fun relationsDao(): CatalogRelationsDao
     abstract fun annotationDao(): AnnotationDao
+    abstract fun selectionDao(): SelectionDao
     abstract fun exportDao(): ExportDao
 
     companion object {

@@ -1,6 +1,9 @@
 package com.domenota.arcanum
 
 import android.text.format.Formatter
+import androidx.compose.foundation.combinedClickable
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -48,11 +51,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 
 /** Catalog-only browser; no file decode or sharing is performed by these cards. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class,kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 @Composable
 internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                             isAuthorized: () -> Boolean, modifier: Modifier = Modifier,
                             categoryId: String? = null, tagId: String? = null,
-                            onExport: ((List<String>) -> Unit)? = null, onShare: ((List<String>) -> Unit)? = null,
+                            onExport: ((List<String>) -> Unit)? = null, onShare: ((List<String>) -> Unit)? = null,onExportSelection: ((String,Boolean)->Unit)?=null,
                             collectionId: String? = null, personId: String? = null,
                             withoutCategory: Boolean = false) {
     val context = LocalContext.current
@@ -66,6 +70,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     var typed by session.typed;var applied by session.applied;var kind by session.kind;var sort by session.sort
     var ascending by session.ascending;var advanced by session.filters
     var showFilters by remember {mutableStateOf(false)}
+    var annotationResults by remember {mutableStateOf(false)}
     val gridState=rememberLazyGridState(session.firstIndex,session.firstOffset)
     LaunchedEffect(gridState) {snapshotFlow {gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset}.collect {
         session.firstIndex=it.first;session.firstOffset=it.second
@@ -74,6 +79,9 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     var feed by remember(preferences) { mutableStateOf(preferences.getBoolean("feed", false)) }
     var labels by remember(preferences) { mutableStateOf(preferences.getBoolean("labels", false)) }
     var viewing by session.viewing
+    var autoPlay by session.autoPlay
+    var selecting by session.selecting
+    var selectedVisible by remember(session) {mutableStateOf(emptySet<String>())}
     var selected by remember(section) { mutableStateOf<MediaEntity?>(null) }
     var editing by remember(section) { mutableStateOf<MediaEntity?>(null) }
     var editingField by remember(section) { mutableStateOf(ViewerMetadataField.ALL) }
@@ -98,6 +106,11 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
         }.flow
     }
     val media = flow.collectAsLazyPagingItems()
+    LaunchedEffect(media,session.selectionId) {
+        snapshotFlow {media.itemSnapshotList.items.map {it.id}}.distinctUntilChanged()
+            .flatMapLatest {ids->catalog.selectionDao().visible(session.selectionId,ids)}
+            .collect {requireCatalogAccess(isAuthorized);selectedVisible=it.toSet()}
+    }
 
     fun action(block: suspend () -> Unit) {
         if (busy || !isAuthorized()) return
@@ -198,6 +211,15 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 }) { Text(stringResource(R.string.library_undo)) }
             }
         }
+        if(selecting)BulkActions(catalog,session.selectionId,query,isAuthorized,onClose={selecting=false},onExportSelection=onExportSelection)
+        else TextButton(onClick={selecting=true}) {Text("Выбрать материалы")}
+        if(section!=LibraryScope.TRASH)Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            FilterChip(selected=!annotationResults,onClick={annotationResults=false},label={Text("Материалы")})
+            FilterChip(selected=annotationResults,onClick={annotationResults=true},label={Text("Метки и закладки")})
+        }
+        if(annotationResults && section!=LibraryScope.TRASH) {
+            AnnotationHub(catalog,isAuthorized,Modifier.weight(1f),context=query.copy(text=""),externalText=applied,onShare=onShare)
+        } else {
         when (media.loadState.refresh) {
             is LoadState.Loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
             is LoadState.Error -> TextButton(onClick = { media.retry() }) {
@@ -214,10 +236,11 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
             items(media.itemCount, key = media.itemKey { it.id }) { index ->
                 val item = media[index]
                 if (item != null) {
-                    Card(onClick = { if (isAuthorized()) {
+                    Card(modifier=Modifier.combinedClickable(onClick={if(isAuthorized()) {
                         keyboard?.hide()
-                        if (item.kind in setOf("IMAGE", "VIDEO", "PDF")) viewing = item else selected = item
-                    } }) {
+                        if(selecting)action {catalog.selectionDao().toggle(session.selectionId,item.id,isAuthorized)}
+                        else if(item.kind in setOf("IMAGE","VIDEO","PDF")){autoPlay=false;viewing=item} else selected=item
+                    }},onLongClick={if(isAuthorized()) {selecting=true;action {catalog.selectionDao().toggle(session.selectionId,item.id,isAuthorized)}}})) {
                         Column(Modifier.fillMaxWidth()) {
                             var aspect by remember(item.id, item.sha256) { mutableFloatStateOf(1f) }
                             Box(Modifier.fillMaxWidth().aspectRatio(if (feed) aspect.coerceIn(.35f, 4f) else 1f),
@@ -231,6 +254,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                                     style = MaterialTheme.typography.labelSmall,
                                     modifier = Modifier.align(Alignment.BottomStart).padding(6.dp)
                                         .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = .75f), RoundedCornerShape(4.dp)).padding(4.dp))
+                                if(selecting)Checkbox(checked=item.id in selectedVisible,onCheckedChange={action {catalog.selectionDao().toggle(session.selectionId,item.id,isAuthorized)}},modifier=Modifier.align(Alignment.TopStart))
                                 IconButton(onClick = { if (isAuthorized()) selected = item },
                                     modifier = Modifier.align(Alignment.TopEnd).size(48.dp)) {
                                     Box(Modifier.size(24.dp).background(androidx.compose.ui.graphics.Color.Black.copy(alpha = .6f), CircleShape),
@@ -252,6 +276,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
             }
         }
     }
+    }
     if(showFilters && isAuthorized()) LibraryFiltersSheet(catalog,query,isAuthorized,categoryId,collectionId,personId,tagId,
         onClose={showFilters=false},onApply={advanced=it;showFilters=false})
     viewing?.takeIf { isAuthorized() }?.let { item ->
@@ -270,6 +295,8 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
         val navigator=remember(catalog,isAuthorized) {LibraryNavigator(catalog,isAuthorized)}
         var viewerPosition by remember(item.id,navigationQuery) {mutableStateOf(0 to -1)}
         var contextRows by remember(item.id,navigationQuery) {mutableStateOf(emptyList<MediaEntity>())}
+        var series by remember(collectionId) {mutableStateOf(false)}
+        LaunchedEffect(collectionId) {try {series=collectionId!=null && catalog.relationsDao().collection(collectionId)?.kind=="SERIES"}catch(c: CancellationException){throw c}catch(_: Exception){error=true}}
         var previous by remember(item.id,navigationQuery) {mutableStateOf<MediaEntity?>(null)}
         var next by remember(item.id,navigationQuery) {mutableStateOf<MediaEntity?>(null)}
         LaunchedEffect(item.id,navigationQuery) {
@@ -279,13 +306,13 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 previous=navigator.neighbor(navigationQuery,item,-1);next=navigator.neighbor(navigationQuery,item,1)
             } catch(c: CancellationException) {throw c} catch(_: Exception) {error=true}
         }
-        fun navigate(delta: Int) {
+        fun navigate(delta: Int,play: Boolean=false) {
             if(!isAuthorized())return
             scope.launch {session.navigation.withLock {
                 try {
                     val anchor=viewing ?: return@withLock
                     val target=navigator.neighbor(navigationQuery,anchor,delta)
-                    if(isAuthorized() && target!=null)viewing=target
+                    if(isAuthorized() && target!=null){autoPlay=play;viewing=target}
                 } catch(c: CancellationException) {throw c} catch(_: Exception) {error=true}
             }}
         }
@@ -299,7 +326,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
         when (item.kind) {
             "IMAGE" -> PhotoViewer(item, photos, onClose = { viewing = null }, onInfo = { selected = item },
                 onFavorite = onFavorite, onTrash = onTrash, onMetadata = onMetadata,
-                onNavigate = ::navigate,position=viewerPosition.first,count=viewerPosition.second,
+                onNavigate = {navigate(it)},position=viewerPosition.first,count=viewerPosition.second,
                 contextItems=contextRows,onJump=::jumpTo,onSelect={if(isAuthorized())viewing=it},
                 onShare=if(onShare!=null && active) ({onShare(listOf(item.id))}) else null)
             "VIDEO" -> key(item.id) { PrivateVideoViewer(item, isAuthorized, onClose = { viewing = null },
@@ -313,7 +340,8 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 }, onFavorite = onFavorite, onTrash = onTrash, onMetadata = onMetadata,
                 onPrevious = if (previous!=null) ({ navigate(-1) }) else null,
                 onNext = if (next!=null) ({ navigate(1) }) else null,
-                onShare=if(onShare!=null && active) ({onShare(listOf(item.id))}) else null,catalog=catalog) }
+                onShare=if(onShare!=null && active) ({onShare(listOf(item.id))}) else null,catalog=catalog,playOnOpen=autoPlay,
+                onAutoNext=if(series && next!=null) ({navigate(1,true)}) else null) }
             "PDF" -> PrivatePdfViewer(item, isAuthorized, onClose = { viewing = null },
                 onInfo = { selected = item }, catalog=catalog)
         }

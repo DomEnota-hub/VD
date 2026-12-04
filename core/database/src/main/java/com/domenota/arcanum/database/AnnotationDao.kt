@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 abstract class AnnotationDao {
     @RawQuery(observedEntities=[MediaEntity::class,VideoMarkerEntity::class,PdfBookmarkEntity::class,
-        MarkerTagEntity::class,MarkerPersonEntity::class,BookmarkTagEntity::class])
+        MarkerTagEntity::class,MarkerPersonEntity::class,BookmarkTagEntity::class,TagEntity::class,PersonEntity::class,TagAliasEntity::class,PersonAliasEntity::class,AnnotationSearchEntity::class,CategoryEntity::class,MediaTagEntity::class,MediaPersonEntity::class,CollectionPersonEntity::class,CollectionEntity::class,MediaCollectionEntity::class,ViewStateEntity::class])
     abstract fun rows(query: androidx.sqlite.db.SupportSQLiteQuery): Flow<List<AnnotationRow>>
 
     @Query("SELECT * FROM video_markers WHERE mediaId=:id ORDER BY startMs,id") abstract fun markers(id: String): Flow<List<VideoMarkerEntity>>
@@ -100,6 +100,13 @@ abstract class AnnotationDao {
         val total=if(normal) (old.viewedMillis+elapsed).coerceAtMost(duration) else old.viewedMillis
         upsertViewState(old.copy(viewedMillis=total,watched=old.watched,lastViewedAt=now))
         requireCatalogAccess(authorized)
+    }
+    @Query("UPDATE pdf_bookmarks SET favorite=:value WHERE id=:id")
+    protected abstract suspend fun updateBookmarkFavorite(id: String,value: Boolean)
+    @Transaction
+    open suspend fun setBookmarkFavorite(id: String,value: Boolean,authorized: ()->Boolean) {
+        requireCatalogAccess(authorized);val row=requireNotNull(bookmark(id));require(active(row.mediaId)?.kind=="PDF")
+        updateBookmarkFavorite(id,value);requireCatalogAccess(authorized)
     }
     @Transaction
     open suspend fun setWatched(id: String,value: Boolean,authorized: () -> Boolean) {

@@ -20,6 +20,9 @@ internal class LibrarySession(initialSort: LibrarySort,initialAscending: Boolean
     val kind=mutableStateOf(LibraryKind.ALL);val sort=mutableStateOf(initialSort)
     val ascending=mutableStateOf(initialAscending);val filters=mutableStateOf(LibraryQuery())
     val viewing=mutableStateOf<MediaEntity?>(null)
+    val selecting=mutableStateOf(false)
+    val autoPlay=mutableStateOf(false)
+    val selectionId=java.util.UUID.randomUUID().toString()
     val navigation=kotlinx.coroutines.sync.Mutex()
     var firstIndex=0;var firstOffset=0
 }

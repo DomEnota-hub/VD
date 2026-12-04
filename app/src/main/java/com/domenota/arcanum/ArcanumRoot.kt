@@ -42,6 +42,7 @@ fun ArcanumRoot(
     onImportFiles: (() -> Unit)? = null,
     onExport: ((List<String>) -> Unit)? = null,
     onShare: ((List<String>) -> Unit)? = null,
+    onExportSelection: ((String,Boolean)->Unit)?=null,
     importNotice: Int? = null,
     importPanel: (@Composable () -> Unit)? = null,
     libraryAuthorized: (() -> Boolean)? = null
@@ -105,7 +106,11 @@ fun ArcanumRoot(
                                 Destination.PEOPLE -> Icons.Default.People
                                 Destination.MARKERS -> Icons.Default.BookmarkBorder
                                 Destination.TRASH -> Icons.Default.DeleteOutline
-                                Destination.SETTINGS -> Icons.Default.Settings
+                                Destination.MARKERS -> {
+                        val gate=libraryAuthorized
+                        if(gate!=null && gate())AnnotationHub(catalog,gate,Modifier.weight(1f),onShare=onShare)
+                    }
+                    Destination.SETTINGS -> Icons.Default.Settings
                                 Destination.ABOUT -> Icons.Default.Info
                             }, null) },
                             shape = RoundedCornerShape(12.dp),
@@ -157,7 +162,7 @@ fun ArcanumRoot(
                                 style = MaterialTheme.typography.bodySmall)
                             val gate = libraryAuthorized
                             if (gate != null && gate()) {
-                                LibraryBrowser(catalog, LibraryScope.ALL, gate, Modifier.weight(1f), onExport = onExport,onShare=onShare)
+                                LibraryBrowser(catalog, LibraryScope.ALL, gate, Modifier.weight(1f), onExport = onExport,onShare=onShare,onExportSelection=onExportSelection)
                             } else if (count == 0) EmptyState(stringResource(R.string.empty_library))
                         }
                     }
@@ -169,7 +174,7 @@ fun ArcanumRoot(
                                 Destination.CONTINUE -> LibraryScope.CONTINUE
                                 else -> LibraryScope.TRASH
                             }
-                            LibraryBrowser(catalog, section, gate, Modifier.weight(1f), onExport = onExport,onShare=onShare)
+                            LibraryBrowser(catalog, section, gate, Modifier.weight(1f), onExport = onExport,onShare=onShare,onExportSelection=onExportSelection)
                         } else EmptyState(stringResource(R.string.empty_section))
                     }
                     Destination.CATEGORIES, Destination.TAGS, Destination.COLLECTIONS, Destination.PEOPLE -> {
@@ -177,7 +182,11 @@ fun ArcanumRoot(
                         if(gate!=null && gate()) CatalogDirectoryScreen(catalog,when(destination) {
                             Destination.CATEGORIES -> "CATEGORY";Destination.TAGS -> "TAG"
                             Destination.PEOPLE -> "PERSON";else -> "COLLECTION"
-                        },gate,Modifier.weight(1f),onExport,onShare)
+                        },gate,Modifier.weight(1f),onExport,onShare,onExportSelection)
+                    }
+                    Destination.MARKERS -> {
+                        val gate=libraryAuthorized
+                        if(gate!=null && gate())AnnotationHub(catalog,gate,Modifier.weight(1f),onShare=onShare)
                     }
                     Destination.SETTINGS -> if (securitySettings != null) securitySettings()
                         else EmptyState(stringResource(R.string.empty_section))

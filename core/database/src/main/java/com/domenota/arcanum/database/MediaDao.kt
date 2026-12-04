@@ -19,8 +19,8 @@ interface MediaDao {
 
     /** Only generated bound queries from LibraryQuery; never accept SQL from intents or UI. */
     @RawQuery(observedEntities = [MediaEntity::class, CategoryEntity::class, TagEntity::class, MediaTagEntity::class,
-        CollectionEntity::class, MediaCollectionEntity::class, PersonEntity::class, MediaPersonEntity::class,
-        VideoMarkerEntity::class, PdfBookmarkEntity::class, ViewStateEntity::class, MediaSearchEntity::class])
+        CollectionEntity::class, MediaCollectionEntity::class, PersonEntity::class, MediaPersonEntity::class,CollectionPersonEntity::class,
+        VideoMarkerEntity::class, PdfBookmarkEntity::class, ViewStateEntity::class, MediaSearchEntity::class, TagAliasEntity::class, PersonAliasEntity::class, MarkerTagEntity::class, MarkerPersonEntity::class, BookmarkTagEntity::class])
     fun libraryPages(query: SupportSQLiteQuery): PagingSource<Int, MediaEntity>
 
     @RawQuery

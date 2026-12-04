@@ -1,0 +1,56 @@
+package com.domenota.arcanum
+
+import androidx.room.withTransaction
+import com.domenota.arcanum.database.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/** Selection IDs live in SQLite, not an unbounded Compose set. Operations never touch originals. */
+internal class BulkCatalog(private val db: CatalogDatabase,private val authorized: ()->Boolean) {
+    private suspend fun write(block: ()->Unit)=withContext(Dispatchers.IO) {db.withTransaction {
+        requireCatalogAccess(authorized);block();requireCatalogAccess(authorized)
+    }}
+    suspend fun selectAll(session: String,query: LibraryQuery) {
+        val plan=query.statementForRead()
+        write {db.openHelper.writableDatabase.execSQL("INSERT OR IGNORE INTO selection_entries(sessionId,mediaId,createdAt) SELECT ?,id,? FROM (${plan.sql}) chosen",
+            (listOf(session,System.currentTimeMillis())+plan.args).toTypedArray())}
+    }
+    suspend fun favorite(session: String,value: Boolean)=write {
+        db.openHelper.writableDatabase.execSQL("UPDATE media SET favorite=? WHERE trashedAt IS NULL AND id IN (SELECT mediaId FROM selection_entries WHERE sessionId=?)",arrayOf(if(value)1 else 0,session))
+    }
+    suspend fun category(session: String,id: String?)=withContext(Dispatchers.IO) {db.withTransaction {
+        requireCatalogAccess(authorized)
+        if(id!=null)requireNotNull(db.relationsDao().category(id))
+        db.openHelper.writableDatabase.execSQL("UPDATE media SET categoryId=? WHERE trashedAt IS NULL AND id IN (SELECT mediaId FROM selection_entries WHERE sessionId=?)",arrayOf(id,session))
+        requireCatalogAccess(authorized)
+    }}
+    suspend fun links(session: String,kind: String,ids: Set<String>,remove: Boolean)=withContext(Dispatchers.IO) {db.withTransaction {
+        requireCatalogAccess(authorized);require(ids.size<=200)
+        val (table,column)=when(kind){"TAG"->"media_tags" to "tagId";"PERSON"->"media_people" to "personId";"COLLECTION"->"media_collections" to "collectionId";else->error("Unknown link")}
+        for(id in ids) {
+            requireCatalogAccess(authorized)
+            if(remove)db.openHelper.writableDatabase.execSQL("DELETE FROM $table WHERE $column=? AND mediaId IN (SELECT m.id FROM media m JOIN selection_entries s ON s.mediaId=m.id WHERE s.sessionId=? AND m.trashedAt IS NULL)",arrayOf(id,session))
+            else {
+                val extra=if(kind=="COLLECTION")",ordinal,season,episode" else ""
+                val values=if(kind=="COLLECTION")",0,NULL,NULL" else ""
+                db.openHelper.writableDatabase.execSQL("INSERT OR IGNORE INTO $table(mediaId,$column$extra) SELECT m.id,?$values FROM media m JOIN selection_entries s ON s.mediaId=m.id WHERE s.sessionId=? AND m.trashedAt IS NULL",arrayOf(id,session))
+            }
+        }
+        requireCatalogAccess(authorized)
+    }}
+    suspend fun trash(session: String)=withContext(Dispatchers.IO) {db.withTransaction {
+        requireCatalogAccess(authorized)
+        val stamp=db.selectionDao().nextTrashStamp(System.currentTimeMillis())
+        val blocked="""NOT EXISTS(SELECT 1 FROM import_items i WHERE i.id=m.id AND i.state NOT IN ('COMPLETED','SOURCE_RETAINED'))
+            AND NOT EXISTS(SELECT 1 FROM source_removal_attempts a WHERE a.itemId=m.id AND a.state IN ('REQUESTED','EXECUTING','UNKNOWN'))"""
+        db.openHelper.writableDatabase.execSQL("UPDATE selection_entries SET expectedTrashAt=? WHERE sessionId=? AND mediaId IN (SELECT m.id FROM media m WHERE m.trashedAt IS NULL AND $blocked)",arrayOf(stamp,session))
+        db.openHelper.writableDatabase.execSQL("UPDATE media SET trashedAt=? WHERE trashedAt IS NULL AND id IN (SELECT mediaId FROM selection_entries WHERE sessionId=? AND expectedTrashAt=?)",arrayOf(stamp,session,stamp))
+        requireCatalogAccess(authorized)
+    }}
+    suspend fun restore(session: String,undo: Boolean)=write {
+        val stamp=if(undo)"AND s.expectedTrashAt=m.trashedAt" else ""
+        db.openHelper.writableDatabase.execSQL("""UPDATE media SET trashedAt=NULL WHERE id IN
+            (SELECT m.id FROM media m JOIN selection_entries s ON s.mediaId=m.id WHERE s.sessionId=? AND m.trashedAt IS NOT NULL $stamp
+            AND NOT EXISTS(SELECT 1 FROM source_removal_attempts a WHERE a.itemId=m.id AND a.state IN ('REQUESTED','EXECUTING','UNKNOWN')))""",arrayOf(session))
+    }
+}

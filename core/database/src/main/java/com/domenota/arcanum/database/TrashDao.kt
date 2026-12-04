@@ -21,13 +21,17 @@ abstract class TrashDao {
         AND NOT EXISTS (SELECT 1 FROM import_items i WHERE i.id = media.id
             AND i.state NOT IN ('COMPLETED', 'SOURCE_RETAINED'))
         AND NOT EXISTS (SELECT 1 FROM source_removal_attempts a WHERE a.itemId = media.id
-            AND a.state IN ('REQUESTED', 'UNKNOWN'))""")
+            AND a.state IN ('REQUESTED', 'EXECUTING', 'UNKNOWN'))""")
     protected abstract suspend fun markTrashed(id: String, now: Long): Int
 
     @Query("""UPDATE media SET trashedAt = NULL WHERE id = :id AND trashedAt = :expected
         AND NOT EXISTS (SELECT 1 FROM source_removal_attempts a WHERE a.itemId = media.id
-            AND a.state IN ('REQUESTED', 'UNKNOWN'))""")
+            AND a.state IN ('REQUESTED', 'EXECUTING', 'UNKNOWN'))""")
     protected abstract suspend fun restoreStamped(id: String, expected: Long): Int
+
+    @Query("SELECT lastTime FROM trash_clock WHERE id=1") protected abstract suspend fun clock(): Long?
+    @Query("SELECT MAX(trashedAt) FROM media") protected abstract suspend fun latestTrash(): Long?
+    @androidx.room.Upsert protected abstract suspend fun setClock(row: TrashClockEntity)
 
     /** Bounded atomic chunk; repeated requests do not reset existing deletion dates. */
     @Transaction
@@ -35,8 +39,10 @@ abstract class TrashDao {
         require(now >= 0L && ids.size in 1..200 && ids.all { it.isNotBlank() })
         val changed = mutableListOf<TrashStamp>()
         val unchanged = mutableListOf<String>()
+        val stamp=maxOf(now,Math.addExact(maxOf(clock() ?: -1,latestTrash() ?: -1),1))
+        setClock(TrashClockEntity(lastTime=stamp))
         for (id in ids.distinct()) {
-            if (markTrashed(id, now) == 1) changed += TrashStamp(id, now)
+            if (markTrashed(id, stamp) == 1) changed += TrashStamp(id, stamp)
             else unchanged += id
         }
         return TrashChange(changed, unchanged)

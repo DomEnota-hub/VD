@@ -2,7 +2,12 @@ package com.domenota.arcanum
 
 import android.net.Uri
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.*
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.runtime.saveable.rememberSaveable
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.activity.compose.BackHandler
@@ -181,12 +186,18 @@ private fun MLVideoControls(item: MediaEntity, player: ExoPlayer,
                             onMetadata: ((ViewerMetadataField) -> Unit)?, onPrevious: (() -> Unit)?,
                             onNext: (() -> Unit)?, authorized: () -> Boolean,onShare: (() -> Unit)?,
                             catalog: CatalogDatabase?,initialMarker: VideoMarkerEntity?,playOnOpen: Boolean,onAutoNext: (() -> Unit)?) {
+    val context=LocalContext.current
+    val viewerPreferences=remember(context) {context.getSharedPreferences("viewer_options",android.content.Context.MODE_PRIVATE)}
+    val scope=rememberCoroutineScope()
+    var watched by remember(item.id) {mutableStateOf(false)}
+    var viewerError by remember {mutableStateOf(false)}
+    LaunchedEffect(item.id,catalog) {try {if(catalog!=null && authorized())watched=catalog.annotationDao().viewState(item.id)?.watched==true}catch(c: CancellationException){throw c}catch(_: Exception){viewerError=true}}
     var chrome by remember(item.id) { mutableStateOf(true) }
     val annotations=if(catalog!=null)rememberVideoAnnotations(catalog,item,player,authorized,initialMarker) else null
     var resumePrompt by remember(item.id) {mutableStateOf(item.positionMs>0 && initialMarker==null && !playOnOpen && item.trashedAt==null)}
     LaunchedEffect(annotations?.blocking) {if(annotations?.blocking==true)chrome=true}
     var locked by remember(item.id) { mutableStateOf(false) }
-    var fullscreen by remember(item.id) { mutableStateOf(false) }
+    var fullscreen by rememberSaveable { mutableStateOf(false) }
     var playing by remember(item.id) { mutableStateOf(player.isPlaying) }
     var duration by remember(item.id) { mutableLongStateOf(0L) }
     var position by remember(item.id) { mutableLongStateOf(0L) }
@@ -197,8 +208,30 @@ private fun MLVideoControls(item: MediaEntity, player: ExoPlayer,
     var repeat by remember(item.id) { mutableStateOf(false) }
     var speed by remember(item.id) { mutableFloatStateOf(1f) }
     var touch by remember(item.id) { mutableIntStateOf(0) }
+    var videoZoom by remember(item.id) {mutableFloatStateOf(1f)}
+    var gestureFeedback by remember {mutableStateOf<String?>(null)}
+    var ended by remember(item.id) {mutableStateOf(false)}
+    var autoCancelled by remember(item.id) {mutableStateOf(false)}
+    var autoCountdown by remember(item.id) {mutableIntStateOf(0)}
+    LaunchedEffect(gestureFeedback) {if(gestureFeedback!=null){delay(1200);gestureFeedback=null}}
+    val latestAutoNext by rememberUpdatedState(onAutoNext)
+    LaunchedEffect(ended,onAutoNext!=null) {
+        if(!ended)autoCancelled=false
+        if(ended && onAutoNext!=null && !autoCancelled && annotations?.fragment==null && player.repeatMode==Player.REPEAT_MODE_OFF && viewerPreferences.getBoolean("series_auto_next",true)) {
+            for(second in 5 downTo 1) {
+                if(!authorized() || autoCancelled || player.playbackState!=Player.STATE_ENDED)break
+                autoCountdown=second;delay(1000)
+            }
+            if(authorized() && !autoCancelled && player.playbackState==Player.STATE_ENDED){autoCountdown=0;latestAutoNext?.invoke()}
+        }
+        autoCountdown=0
+    }
     val view = LocalView.current
     val window = (view.parent as? DialogWindowProvider)?.window
+    DisposableEffect(window) {
+        val original=window?.attributes?.screenBrightness
+        onDispose {if(original!=null)window?.let {it.attributes=it.attributes.apply {screenBrightness=original}}}
+    }
     DisposableEffect(window, fullscreen, chrome, locked) {
         val bars = window?.let { WindowInsetsControllerCompat(it, view) }
         if (fullscreen || !chrome || locked) {
@@ -214,6 +247,7 @@ private fun MLVideoControls(item: MediaEntity, player: ExoPlayer,
         while (true) {
             if (!authorized()) { player.pause(); break }
             playing = player.isPlaying
+            ended=player.playbackState==Player.STATE_ENDED
             duration = player.duration.coerceAtLeast(0L)
             position = player.currentPosition.coerceAtLeast(0L)
             delay(200)
@@ -238,16 +272,53 @@ private fun MLVideoControls(item: MediaEntity, player: ExoPlayer,
         touch++
     }
     val visible = chrome && !locked
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Box(Modifier.fillMaxSize().background(Color.Black).clipToBounds()) {
         AndroidView(factory = { context ->
             PlayerView(context).apply {
                 resizeMode = resize
                 useController = false
                 this.player = player
             }
-        }, modifier = Modifier.fillMaxSize(),
+        }, modifier = Modifier.fillMaxSize().graphicsLayer {scaleX=videoZoom;scaleY=videoZoom},
             update = { it.player = player; it.resizeMode = resize }, onRelease = { it.player = null })
-        Box(Modifier.fillMaxSize().pointerInput(locked, duration) {
+        Box(Modifier.fillMaxSize().pointerInput(locked,player,window) {
+            awaitEachGesture {
+                val first=awaitFirstDown(requireUnconsumed=false)
+                if(locked)return@awaitEachGesture
+                var start=first.position;var delta=Offset.Zero;var mode=VideoGestureMode.NONE
+                var initialLevel=0f;val initialPosition=player.currentPosition;var target: Long?=null;var zooming=false
+                while(true) {
+                    val event=awaitPointerEvent()
+                    if(!authorized()) {player.pause();break}
+                    val fingers=event.changes.count {it.pressed}
+                    if(fingers==0) {if(target!=null && !zooming)player.seekTo(target!!);scrub=null;break}
+                    if(fingers>=2) {
+                        zooming=true;target=null;scrub=null
+                        videoZoom=(videoZoom*event.calculateZoom()).coerceIn(1f,3f)
+                        event.changes.forEach {it.consume()};touch++;continue
+                    }
+                    if(zooming)continue
+                    val change=event.changes.firstOrNull {it.id==first.id} ?: continue
+                    delta=change.position-start
+                    if(mode==VideoGestureMode.NONE) {
+                        mode=VideoGesturePolicy.intentionalMode(start.x,delta.x,delta.y,size.width.toFloat(),24.dp.toPx(),start.y,size.height.toFloat())
+                        initialLevel=if(mode==VideoGestureMode.BRIGHTNESS)window?.attributes?.screenBrightness?.takeIf {it>=0} ?: .5f else player.volume
+                    }
+                    when(mode) {
+                        VideoGestureMode.SEEK->if(player.duration>0) {
+                            target=VideoScrubPolicy.target(initialPosition,delta.x,size.width,player.duration)
+                            scrub=target!!.toDouble().div(player.duration).toFloat();chrome=true
+                        }
+                        VideoGestureMode.BRIGHTNESS->{val level=VideoGesturePolicy.guardedLevel(initialLevel,delta.y,size.height.toFloat())
+                            window?.let {it.attributes=it.attributes.apply {screenBrightness=level.coerceAtLeast(.02f)}}
+                            gestureFeedback="Яркость ${(level*100).toInt()}%"}
+                        VideoGestureMode.VOLUME->{val level=VideoGesturePolicy.guardedLevel(initialLevel,delta.y,size.height.toFloat());player.volume=level;gestureFeedback="Громкость видео ${(level*100).toInt()}%"}
+                        else->Unit
+                    }
+                    if(mode!=VideoGestureMode.NONE){change.consume();touch++}
+                }
+            }
+        }.pointerInput(locked, duration) {
             detectTapGestures(onTap = { chrome = !chrome; touch++ },
                 onDoubleTap = {
                     if (!locked) when {
@@ -257,6 +328,7 @@ private fun MLVideoControls(item: MediaEntity, player: ExoPlayer,
                     }
                 })
         })
+        gestureFeedback?.let {Text(it,color=Color.White,modifier=Modifier.align(Alignment.Center).background(Color.Black.copy(alpha=.7f)).padding(12.dp))}
         if (visible) {
             Column(Modifier.matchParentSize().safeDrawingPadding()) {
                 ViewerHeader(item, onClose, Modifier.background(Color.Black.copy(alpha = .58f))) {
@@ -314,6 +386,9 @@ private fun MLVideoControls(item: MediaEntity, player: ExoPlayer,
                             player.repeatMode = if (repeat) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
                         }
                     }
+                    if(catalog!=null && item.trashedAt==null)ViewerMenuItem(if(watched)"Отметить непросмотренным" else "Отметить просмотренным",Icons.Rounded.CheckCircle) {
+                        close();scope.launch {try {catalog.annotationDao().setWatched(item.id,!watched,authorized);watched=!watched}catch(c: CancellationException){throw c}catch(_: Exception){viewerError=true}}
+                    }
                     ViewerMenuItem("Скорость воспроизведения", Icons.Rounded.Speed) { close(); settings = "Скорость воспроизведения" }
                     ViewerMenuItem("Пропорции видео", Icons.Rounded.AspectRatio) { close(); settings = "Пропорции видео" }
                     ViewerMenuItem("Звуковые дорожки", Icons.Rounded.MusicNote) { close(); settings = "Звуковые дорожки" }
@@ -327,6 +402,10 @@ private fun MLVideoControls(item: MediaEntity, player: ExoPlayer,
             Icon(Icons.Rounded.Lock, "Разблокировать управление", tint = Color.White)
         }
     }
+    if(autoCountdown>0)AlertDialog(onDismissRequest={autoCancelled=true;autoCountdown=0},title={Text("Следующая серия через $autoCountdown с")},
+        confirmButton={TextButton(onClick={autoCancelled=true;autoCountdown=0;if(authorized())onAutoNext?.invoke()}) {Text("Смотреть сейчас")}},
+        dismissButton={TextButton(onClick={autoCancelled=true;autoCountdown=0}) {Text("Остаться здесь")}})
+    if(viewerError)AlertDialog(onDismissRequest={viewerError=false},title={Text("Видео")},text={Text("Не удалось сохранить статус просмотра")},confirmButton={TextButton(onClick={viewerError=false}) {Text("Понятно")}})
     if(annotations!=null && catalog!=null)VideoAnnotationDialogs(annotations,catalog,item,player,authorized)
     if(resumePrompt)AlertDialog(onDismissRequest={resumePrompt=false},title={Text("Продолжить просмотр?")},
         text={Text("Сохранённая позиция: ${formatViewerTime(item.positionMs)}")},

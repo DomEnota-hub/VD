@@ -25,13 +25,14 @@ import java.util.UUID
 
 @Composable
 internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,authorized: () -> Boolean,
-    modifier: Modifier=Modifier,onExport: ((List<String>)->Unit)?=null,onShare: ((List<String>)->Unit)?=null) {
+    modifier: Modifier=Modifier,onExport: ((List<String>)->Unit)?=null,onShare: ((List<String>)->Unit)?=null,onExportSelection: ((String,Boolean)->Unit)?=null) {
     val dao=catalog.relationsDao()
     var term by rememberSaveable(kind) { mutableStateOf("") }
     var offset by rememberSaveable(kind) { mutableIntStateOf(0) }
     var rows by remember(kind) { mutableStateOf(emptyList<DirectoryRow>()) }
     var selected by remember(kind) { mutableStateOf<DirectoryRow?>(null) }
     var editor by remember(kind) { mutableStateOf<String?>(null) }
+    var merge by remember(kind) {mutableStateOf<DirectoryRow?>(null)}
     var deletion by remember(kind) { mutableStateOf<DirectoryRow?>(null) }
     var failure by remember { mutableStateOf(false) }
     var revision by remember { mutableIntStateOf(0) }
@@ -79,7 +80,7 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
                 tagId=if(kind=="TAG") group.id else null,
                 collectionId=if(kind=="COLLECTION") group.id else null,
                 personId=if(kind=="PERSON") group.id else null,
-                withoutCategory=group.id=="__uncategorized",onExport=onExport,onShare=onShare)
+                withoutCategory=group.id=="__uncategorized",onExport=onExport,onShare=onShare,onExportSelection=onExportSelection)
         }
     } else Column(modifier,verticalArrangement=Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment=Alignment.CenterVertically) {
@@ -97,7 +98,7 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
             items(visible,key={it.id}) {row ->
                 Card(onClick={if(authorized()) selected=row}) {
                     Column(Modifier.fillMaxWidth().padding(8.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-                        Icon(Icons.Default.Person,null,Modifier.fillMaxWidth().aspectRatio(1f))
+                        PersonPortrait(catalog,row.id,authorized,Modifier.fillMaxWidth().aspectRatio(1f))
                         Text(row.name)
                         Text(pluralStringResource(R.plurals.material_count,row.count,row.count),style=MaterialTheme.typography.bodySmall)
                     }
@@ -117,6 +118,7 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
                             DropdownMenu(menu,{menu=false}) {
                                 DropdownMenuItem({Text("Изменить")},{menu=false;editor=row.id})
                                 if(kind in setOf("CATEGORY","COLLECTION")) DropdownMenuItem({Text("Переместить в начало")},{menu=false;action {dao.moveToFirst(kind,row.id,authorized)}})
+                                if(kind in setOf("TAG","PERSON"))DropdownMenuItem({Text("Объединить с другой записью")},{menu=false;merge=row})
                                 DropdownMenuItem({Text("Удалить запись")},{menu=false;deletion=row})
                             }
                         }
@@ -129,6 +131,7 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
             TextButton(enabled=rows.size==200,onClick={offset+=200}) {Text("Следующие")}
         }
     }
+    merge?.let {row->DirectoryMerge(catalog,kind,row,authorized,onClose={merge=null},onMerged={merge=null;selected=null;revision++})}
     editor?.let { id -> DirectoryEditor(catalog,kind,id,authorized,onClose={editor=null},onSaved={editor=null;selected=null;revision++}) }
     deletion?.let {row -> AlertDialog(onDismissRequest={deletion=null},title={Text("Удалить «${row.name}»?")},
         text={Text("Файлы не удаляются. Убираются запись и её связи; дочерние подборки сохранятся отдельно.")},
@@ -147,6 +150,7 @@ private fun DirectoryEditor(catalog: CatalogDatabase,kind: String,id: String,aut
     var parents by remember {mutableStateOf(emptyList<DirectoryRow>())}
     var parentTerm by remember {mutableStateOf("")};var parentLabel by remember {mutableStateOf("")}
     var icon by remember {mutableStateOf("Folder")}
+    var portrait by remember {mutableStateOf<String?>(null)};var choosePortrait by remember {mutableStateOf(false)}
     var ready by remember {mutableStateOf(id.isEmpty())};var saving by remember {mutableStateOf(false)}
     var error by remember {mutableStateOf<String?>(null)};var dirty by remember {mutableStateOf(false)}
     var discard by remember {mutableStateOf(false)}
@@ -157,7 +161,7 @@ private fun DirectoryEditor(catalog: CatalogDatabase,kind: String,id: String,aut
             if(id.isNotEmpty()) when(kind) {
                 "CATEGORY"->requireNotNull(dao.category(id)).let {name=it.name;icon=it.icon}
                 "TAG"->{name=requireNotNull(dao.tag(id)).name;originalAliases=dao.tagAliases(id).map {it.name}.toSet();aliases=originalAliases.joinToString("\n")}
-                "PERSON"->requireNotNull(dao.person(id)).let {name=it.name;description=it.description;originalAliases=dao.personAliases(id).map {a->a.name}.toSet();aliases=originalAliases.joinToString("\n")}
+                "PERSON"->requireNotNull(dao.person(id)).let {name=it.name;description=it.description;portrait=it.portraitStorageName;originalAliases=dao.personAliases(id).map {a->a.name}.toSet();aliases=originalAliases.joinToString("\n")}
                 else->requireNotNull(dao.collection(id)).let {name=it.name;description=it.description;series=it.kind=="SERIES";parent=it.parentId;parentLabel=it.parentId?.let {key->dao.collection(key)?.name}.orEmpty()}
             }
             ready=true
@@ -167,8 +171,12 @@ private fun DirectoryEditor(catalog: CatalogDatabase,kind: String,id: String,aut
     AlertDialog(onDismissRequest=::close,title={Text(if(id.isEmpty()) "Создать запись" else "Изменить запись")},
         text={Column(Modifier.heightIn(max=480.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(name,{name=it.take(120);dirty=true},label={Text("Название / имя")},enabled=ready && !saving,singleLine=true)
-            if(kind in setOf("PERSON","COLLECTION")) OutlinedTextField(description,{description=it.take(8000);dirty=true},label={Text("Описание")},minLines=2,maxLines=5,enabled=!saving)
-            if(kind in setOf("TAG","PERSON")) OutlinedTextField(aliases,{aliases=it.take(12000);dirty=true},label={Text("Псевдонимы, каждый с новой строки")},minLines=2,maxLines=5,enabled=!saving)
+            if(kind in setOf("PERSON","COLLECTION")) OutlinedTextField(description,{description=it.take(if(kind=="PERSON")16000 else 8000);dirty=true},label={Text("Описание")},minLines=2,maxLines=5,enabled=!saving)
+            if(kind in setOf("TAG","PERSON")) OutlinedTextField(aliases,{aliases=it.take(maxOf(32000,aliases.length));dirty=true},label={Text("Псевдонимы, каждый с новой строки")},minLines=2,maxLines=5,enabled=!saving)
+            if(kind=="PERSON")Row {
+                OutlinedButton(enabled=!saving,onClick={choosePortrait=true}) {Text(if(portrait==null)"Выбрать фото" else "Изменить фото")}
+                if(portrait!=null)TextButton(enabled=!saving,onClick={portrait=null;dirty=true}) {Text("Убрать фото")}
+            }
             if(kind=="PERSON") Text("Совпадающие имена допускаются; записи имеют разные идентификаторы. Автоматического объединения нет.",style=MaterialTheme.typography.bodySmall)
             if(kind=="CATEGORY") Row {listOf("Folder","Movie","Image","Book").forEach {value ->
                 FilterChip(icon==value,{icon=value;dirty=true},{Icon(when(value) {"Movie"->Icons.Default.Movie;"Image"->Icons.Default.Image;"Book"->Icons.Default.MenuBook;else->Icons.Default.Folder},null)})
@@ -198,12 +206,13 @@ private fun DirectoryEditor(catalog: CatalogDatabase,kind: String,id: String,aut
                 when(kind) {
                     "CATEGORY"->dao.saveCategory((dao.category(actualId) ?: CategoryEntity(actualId,name)).copy(name=name,icon=icon),authorized)
                     "TAG"->dao.saveTag(actualId,name,names,removed,authorized)
-                    "PERSON"->dao.savePerson((dao.person(actualId) ?: PersonEntity(actualId,name,catalogKey(name))).copy(name=name,description=description),names,removed,authorized)
+                    "PERSON"->dao.savePerson((dao.person(actualId) ?: PersonEntity(actualId,name,catalogKey(name))).copy(name=name,description=description,portraitStorageName=portrait),names,removed,authorized)
                     else->dao.saveCollection((dao.collection(actualId) ?: CollectionEntity(actualId,name)).copy(name=name,description=description,kind=if(series) "SERIES" else "PLAIN",parentId=parent),authorized)
                 }
                 requireCatalogAccess(authorized);onSaved()
             } catch(c: CancellationException) {throw c} catch(_: Exception) {error="Не удалось сохранить: проверьте имя, совпадения и вложенность."} finally {saving=false}}
         }) {Text("Сохранить")}},dismissButton={TextButton(enabled=!saving,onClick=::close) {Text("Отмена")}})
+    if(choosePortrait)PortraitPicker(catalog,authorized,onClose={choosePortrait=false},onChoose={portrait=it;dirty=true;choosePortrait=false})
     if(discard) AlertDialog(onDismissRequest={discard=false},title={Text("Не сохранять изменения?")},
         confirmButton={TextButton(onClick=onClose) {Text("Не сохранять")}},dismissButton={TextButton(onClick={discard=false}) {Text("Продолжить редактирование")}})
 }

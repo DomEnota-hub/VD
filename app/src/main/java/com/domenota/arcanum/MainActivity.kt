@@ -299,6 +299,7 @@ class MainActivity : FragmentActivity() {
                                 libraryAuthorized = ::canUseImportUi,
                                 onExport = { ids -> if (canUseImportUi()) exportInbox.offer(ids) },
                                 onShare = { ids -> if (canUseImportUi()) exportInbox.offer(ids,copyOnly=true) },
+                                onExportSelection = { session,copy -> if(canUseImportUi())exportInbox.offerSelection(session,copy) },
                                 importPanel = if (canUseImportUi()) { {
                                     ImportCompactPanel(arcanum.catalog.importDao(), arcanum.importRuntime) {
                                         queueBatch = it; queueOpen = true

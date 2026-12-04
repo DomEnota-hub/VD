@@ -181,10 +181,12 @@ internal fun MaterialLinkChoices(catalog: CatalogDatabase,kind: String,selected:
     val scope=rememberCoroutineScope()
     var error by remember {mutableStateOf(false)}
     LaunchedEffect(kind,term) {
-        val flow=if(kind=="PERSON")catalog.relationsDao().people(catalogKey(term),200,0) else catalog.relationsDao().collections(catalogKey(term),200,0)
-        flow.collect {requireCatalogAccess(authorized);rows=it}
+        try {
+            val flow=when(kind){"PERSON"->catalog.relationsDao().people(catalogKey(term),200,0);"TAG"->catalog.relationsDao().tagDirectory(catalogKey(term),200,0);else->catalog.relationsDao().collections(catalogKey(term),200,0)}
+            flow.collect {requireCatalogAccess(authorized);rows=it}
+        }catch(c: CancellationException){throw c}catch(_: Exception){error=true}
     }
-    OutlinedButton(enabled=enabled,onClick={expanded=!expanded}) {Text((if(kind=="PERSON")"Люди" else "Коллекции")+": ${selected.size}")}
+    OutlinedButton(enabled=enabled,onClick={expanded=!expanded}) {Text((when(kind){"PERSON"->"Люди";"TAG"->"Теги";else->"Подборки"})+": ${selected.size}")}
     if(expanded) {
         OutlinedTextField(term,{term=it.take(120)},label={Text("Поиск")},singleLine=true,enabled=enabled)
         Column(Modifier.heightIn(max=220.dp).verticalScroll(rememberScrollState())) {rows.forEach {row ->
@@ -200,6 +202,7 @@ internal fun MaterialLinkChoices(catalog: CatalogDatabase,kind: String,selected:
         confirmButton={TextButton(onClick={scope.launch {try {
             requireCatalogAccess(authorized);val id=java.util.UUID.randomUUID().toString()
             if(kind=="PERSON")catalog.relationsDao().savePerson(PersonEntity(id,term,catalogKey(term)),emptyList(),emptyList(),authorized)
+            else if(kind=="TAG")catalog.relationsDao().saveTag(id,term,emptyList(),emptyList(),authorized)
             else catalog.relationsDao().saveCollection(CollectionEntity(id,term),authorized)
             requireCatalogAccess(authorized);onChange(selected+id);create=false
         } catch(c: CancellationException) {throw c} catch(_: Exception) {error=true;create=false}}}) {Text("Создать и выбрать")}},

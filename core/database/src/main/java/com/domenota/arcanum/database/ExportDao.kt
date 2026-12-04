@@ -56,4 +56,27 @@ abstract class ExportDao {
         insertBatch(ExportBatchEntity(id,tree,mode,naming,layout,now))
         insertItems(rows);requireCatalogAccess(authorized)
     }
+    @Query("SELECT m.* FROM media m JOIN selection_entries s ON s.mediaId=m.id WHERE s.sessionId=:session AND m.trashedAt IS NULL AND (:after IS NULL OR m.id>:after) ORDER BY m.id LIMIT 200")
+    protected abstract suspend fun selectedPage(session: String,after: String?): List<MediaEntity>
+    @Transaction
+    open suspend fun enqueueSelection(id: String,tree: String,mode: String,naming: String,layout: String,
+        session: String,now: Long,authorized: ()->Boolean,name: (MediaEntity)->String) {
+        requireCatalogAccess(authorized)
+        require(mode in setOf("MOVE","COPY") && naming in setOf("ORIGINAL","CATALOG") && layout in setOf("FLAT","KIND","CATEGORY"))
+        if(batch(id)!=null)return
+        insertBatch(ExportBatchEntity(id,tree,mode,naming,layout,now))
+        var after: String?=null;var ordinal=0
+        while(true) {
+            requireCatalogAccess(authorized)
+            val page=selectedPage(session,after);if(page.isEmpty())break
+            insertItems(page.map {media->
+                require(media.sizeBytes>=0 && media.sha256?.matches(Regex("[0-9a-f]{64}"))==true)
+                val resolved=name(media);require(resolved.isNotBlank() && resolved.length<=250 && '/' !in resolved && '\\' !in resolved)
+                ExportItemEntity(UUID.nameUUIDFromBytes("$id:${media.id}".toByteArray(Charsets.UTF_8)).toString(),id,media.id,ordinal++,resolved)
+            })
+            after=page.last().id
+        }
+        require(ordinal>0);requireCatalogAccess(authorized)
+    }
+
 }

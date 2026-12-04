@@ -94,3 +94,13 @@ data class ExportItemEntity(@PrimaryKey val id: String, val batchId: String, val
     ForeignKey(entity = MediaEntity::class, parentColumns = ["id"], childColumns = ["mediaId"], onDelete = ForeignKey.CASCADE)
 ], indices = [Index(value = ["mediaId","endMs"])])
 data class ViewedIntervalEntity(val mediaId: String,val startMs: Long,val endMs: Long)
+
+@Fts4(tokenizer=FtsOptions.TOKENIZER_UNICODE61,notIndexed=["annotationId","kind"])
+@Entity(tableName="annotation_search")
+data class AnnotationSearchEntity(val annotationId: String,val kind: String,val body: String)
+
+@Entity(tableName="collection_people",primaryKeys=["collectionId","personId"],foreignKeys=[
+    ForeignKey(entity=CollectionEntity::class,parentColumns=["id"],childColumns=["collectionId"],onDelete=ForeignKey.CASCADE),
+    ForeignKey(entity=PersonEntity::class,parentColumns=["id"],childColumns=["personId"],onDelete=ForeignKey.CASCADE)
+],indices=[Index("personId")])
+data class CollectionPersonEntity(val collectionId: String,val personId: String)

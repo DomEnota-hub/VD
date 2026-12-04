@@ -23,6 +23,7 @@ data class LibraryQuery(
     val tagId: String? = null,
     val collectionId: String? = null,
     val personId: String? = null,
+    val personLinks: String="ALL",
     val includeTags: Set<String> = emptySet(),
     val excludeTags: Set<String> = emptySet(),
     val tagMatch: MatchMode = MatchMode.ALL,
@@ -74,7 +75,10 @@ data class LibraryQuery(
         categoryId?.let {clauses+="m.categoryId=?";args+=it}
         collectionId?.let {clauses+="EXISTS(SELECT 1 FROM media_collections mc WHERE mc.mediaId=m.id AND mc.collectionId=?)";args+=it}
         personId?.let {id->
-            clauses+="(EXISTS(SELECT 1 FROM media_people l WHERE l.mediaId=m.id AND l.personId=:context_person) OR EXISTS(SELECT 1 FROM marker_people l JOIN video_markers v ON v.id=l.markerId WHERE v.mediaId=m.id AND l.personId=:context_person))";args+=id
+            require(personLinks in setOf("ALL","DIRECT","DERIVED"))
+            val direct="EXISTS(SELECT 1 FROM media_people l WHERE l.mediaId=m.id AND l.personId=:context_person)"
+            val derived="(EXISTS(SELECT 1 FROM marker_people l JOIN video_markers v ON v.id=l.markerId WHERE v.mediaId=m.id AND l.personId=:context_person) OR EXISTS(SELECT 1 FROM collection_people l JOIN media_collections c ON c.collectionId=l.collectionId WHERE c.mediaId=m.id AND l.personId=:context_person))"
+            clauses+=when(personLinks){"DIRECT"->direct;"DERIVED"->derived;else->"($direct OR $derived)"};args+=id
         }
         tagId?.let {id->
             clauses+="(EXISTS(SELECT 1 FROM media_tags l WHERE l.mediaId=m.id AND l.tagId=:context_tag) OR EXISTS(SELECT 1 FROM marker_tags l JOIN video_markers v ON v.id=l.markerId WHERE v.mediaId=m.id AND l.tagId=:context_tag) OR EXISTS(SELECT 1 FROM bookmark_tags l JOIN pdf_bookmarks b ON b.id=l.bookmarkId WHERE b.mediaId=m.id AND l.tagId=:context_tag))";args+=id
@@ -87,7 +91,8 @@ data class LibraryQuery(
                 val markerTable=if(column=="tagId")"marker_tags" else "marker_people"
                 val markers="EXISTS(SELECT 1 FROM $markerTable l JOIN video_markers v ON v.id=l.markerId WHERE v.mediaId=m.id AND l.$column=$token)"
                 val bookmark=if(column=="tagId")" OR EXISTS(SELECT 1 FROM bookmark_tags l JOIN pdf_bookmarks b ON b.id=l.bookmarkId WHERE b.mediaId=m.id AND l.tagId=$token)" else ""
-                return "($direct OR $markers$bookmark)"
+                val inherited=if(column=="personId")" OR EXISTS(SELECT 1 FROM collection_people l JOIN media_collections c ON c.collectionId=l.collectionId WHERE c.mediaId=m.id AND l.personId=$token)" else ""
+                return "($direct OR $markers$bookmark$inherited)"
             }
             val each=include.sorted().mapIndexed {i,id->link(id,i,false)}
             if(each.isNotEmpty())clauses+=each.joinToString(if(match==MatchMode.ALL)" AND " else " OR ","(",")")

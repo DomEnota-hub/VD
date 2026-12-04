@@ -3,6 +3,9 @@ package com.domenota.arcanum
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.BitmapRegionDecoder
+import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.Matrix
 import android.media.MediaMetadataRetriever
 import android.os.Build
@@ -24,6 +27,8 @@ import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.security.MessageDigest
 import kotlin.math.max
 import kotlin.math.roundToInt
+
+internal data class PhotoDetail(val bitmap: Bitmap,val rect: RectF)
 
 internal data class DecodedPhoto(val bitmap: Bitmap, val sourceWidth: Int, val sourceHeight: Int)
 
@@ -152,6 +157,49 @@ internal class PrivatePhotos(context: Context, private val isAuthorized: () -> B
             val image = decode(file, 2048)
             try { requireAccess(); image }
             catch (failure: Throwable) { image.bitmap.recycle(); throw failure }
+        }
+    }
+
+    /** Decode only the visible original region; preserve EXIF orientation without modifying bytes. */
+    suspend fun detail(media: MediaEntity,visible: RectF): PhotoDetail=withContext(Dispatchers.IO) {
+        requireAccess();require(media.kind=="IMAGE")
+        decoding.withPermit {
+            requireAccess();val file=source(media)
+            val bounds=BitmapFactory.Options().apply {inJustDecodeBounds=true}
+            BitmapFactory.decodeFile(file.path,bounds)
+            require(bounds.outWidth>0 && bounds.outHeight>0)
+            val exif=ExifInterface(file)
+            val orientation=Matrix().apply {
+                if(exif.isFlipped)postScale(-1f,1f)
+                postRotate(exif.rotationDegrees.toFloat())
+            }
+            val full=RectF(0f,0f,bounds.outWidth.toFloat(),bounds.outHeight.toFloat())
+            val oriented=RectF(full);orientation.mapRect(oriented)
+            orientation.postTranslate(-oriented.left,-oriented.top)
+            val inverse=Matrix();check(orientation.invert(inverse))
+            val region=RectF(visible.left*oriented.width(),visible.top*oriented.height(),visible.right*oriented.width(),visible.bottom*oriented.height())
+            inverse.mapRect(region)
+            val rect=Rect(kotlin.math.floor(region.left).toInt().coerceIn(0,bounds.outWidth-1),
+                kotlin.math.floor(region.top).toInt().coerceIn(0,bounds.outHeight-1),
+                kotlin.math.ceil(region.right).toInt().coerceIn(1,bounds.outWidth),
+                kotlin.math.ceil(region.bottom).toInt().coerceIn(1,bounds.outHeight))
+            check(rect.width()>0 && rect.height()>0)
+            val decoder=requireNotNull(BitmapRegionDecoder.newInstance(file.path,false))
+            var bitmap: Bitmap?=null
+            try {
+                bitmap=requireNotNull(decoder.decodeRegion(rect,BitmapFactory.Options().apply {
+                    inSampleSize=photoSampleSize(rect.width(),rect.height(),2048);inPreferredConfig=Bitmap.Config.ARGB_8888
+                }))
+                val local=Matrix().apply {if(exif.isFlipped)postScale(-1f,1f);postRotate(exif.rotationDegrees.toFloat())}
+                if(exif.isFlipped || exif.rotationDegrees!=0) {
+                    val transformed=Bitmap.createBitmap(bitmap,0,0,bitmap.width,bitmap.height,local,true)
+                    if(transformed!==bitmap)bitmap.recycle();bitmap=transformed
+                }
+                requireAccess()
+                val position=RectF(rect);orientation.mapRect(position)
+                position.set(position.left/oriented.width(),position.top/oriented.height(),position.right/oriented.width(),position.bottom/oriented.height())
+                PhotoDetail(requireNotNull(bitmap),position)
+            } catch(failure: Throwable) {bitmap?.recycle();throw failure} finally {decoder.recycle()}
         }
     }
 

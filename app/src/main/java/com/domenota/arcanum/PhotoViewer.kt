@@ -2,6 +2,11 @@ package com.domenota.arcanum
 
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
+import android.graphics.RectF
+import kotlinx.coroutines.delay
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.LazyRow
@@ -131,6 +136,7 @@ private fun PrivateZoomablePhoto(
     val context = LocalContext.current
     val uri = item.id
     var decoded by remember(uri) { mutableStateOf<DecodedPhoto?>(null) }
+    var detail by remember(uri) {mutableStateOf<PhotoDetail?>(null)}
     var failureCode by remember(uri) { mutableStateOf<String?>(null) }
     var scale by remember(uri) { mutableFloatStateOf(1f) }
     var offset by remember(uri) { mutableStateOf(Offset.Zero) }
@@ -148,10 +154,25 @@ private fun PrivateZoomablePhoto(
     LaunchedEffect(scale) {
         onZoomedChanged(scale > 1.01f)
     }
+    LaunchedEffect(uri,scale,offset,containerSize,rotation,decoded) {
+        detail=null
+        val image=decoded
+        if(image!=null && scale>1.3f && rotation==0 && containerSize.width>0 && containerSize.height>0) {
+            delay(180)
+            val fit=min(containerSize.width.toFloat()/image.sourceWidth,containerSize.height.toFloat()/image.sourceHeight)
+            val w=image.sourceWidth*fit*scale;val h=image.sourceHeight*fit*scale
+            val left=(containerSize.width-w)/2+offset.x;val top=(containerSize.height-h)/2+offset.y
+            val visible=RectF(((-left)/w).coerceIn(0f,1f),((-top)/h).coerceIn(0f,1f),
+                ((containerSize.width-left)/w).coerceIn(0f,1f),((containerSize.height-top)/h).coerceIn(0f,1f))
+            try {if(visible.width()>0 && visible.height()>0)detail=photos.detail(item,visible)}
+            catch(c: CancellationException){throw c}catch(_: Exception){}catch(_: OutOfMemoryError){}
+        }
+    }
+
 
     Box(
         modifier = modifier
-            .background(androidx.compose.ui.graphics.Color.Black)
+            .background(androidx.compose.ui.graphics.Color.Black).clipToBounds()
             .onSizeChanged { size ->
                 containerSize = size
                 val image = decoded
@@ -238,6 +259,17 @@ private fun PrivateZoomablePhoto(
                             translationY = offset.y
                         },
                 )
+
+                detail?.takeIf {rotation==0 && scale>1.3f}?.let {tile->
+                    Canvas(Modifier.fillMaxSize()) {
+                        val fit=min(size.width/image.sourceWidth,size.height/image.sourceHeight)
+                        val w=image.sourceWidth*fit*scale;val h=image.sourceHeight*fit*scale
+                        val left=(size.width-w)/2+offset.x;val top=(size.height-h)/2+offset.y
+                        drawImage(tile.bitmap.asImageBitmap(),srcOffset=IntOffset.Zero,srcSize=IntSize(tile.bitmap.width,tile.bitmap.height),
+                            dstOffset=IntOffset((left+tile.rect.left*w).toInt(),(top+tile.rect.top*h).toInt()),
+                            dstSize=IntSize((tile.rect.width()*w).toInt().coerceAtLeast(1),(tile.rect.height()*h).toInt().coerceAtLeast(1)))
+                    }
+                }
 
                 if (showMetadata) Column(
                     modifier = Modifier
