@@ -365,8 +365,10 @@ class PrivateFileStore(
 
     suspend fun remove(uri: String): Boolean = withContext(Dispatchers.IO) {
         val target = file(uri)
-        if (Files.notExists(target.toPath(), NOFOLLOW_LINKS)) true
-        else if (target.isFile && target.delete()) {
+        if (Files.notExists(target.toPath(), NOFOLLOW_LINKS)) {
+            syncDirectory(directory())
+            true
+        } else if (target.isFile && target.delete()) {
             syncDirectory(directory())
             true
         } else false

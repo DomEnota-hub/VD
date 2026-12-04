@@ -8,7 +8,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.withLock
 import java.io.IOException
 
-/** Serialized, resumable copy/publication. No source removal or hidden sharing.
+/** Serialized, resumable copy/publication and explicit verified MOVE.
  * Recovery never guesses the outcome of create/rename and never deletes staging. */
 internal class ExportCoordinator(context: Context,private val db: CatalogDatabase,
     private val authorized: () -> Boolean) {
@@ -24,11 +24,30 @@ internal class ExportCoordinator(context: Context,private val db: CatalogDatabas
         ready(batchId)
         dao.reconcileCreating(batchId)
         val batch=requireNotNull(dao.batch(batchId))
-        val folder=withContext(Dispatchers.IO) { SafExportFolder(app,Uri.parse(batch.treeUri)) }
         var handled=0
         try {
+            val folder=withContext(Dispatchers.IO) { SafExportFolder(app,Uri.parse(batch.treeUri)) }
+            val removal=PrivateRemovalCoordinator(app,db,authorized)
             while(handled<maxItems) {
                 ready(batchId)
+                if(batch.mode=="MOVE") {
+                    if(!TransferAcceptance.PRIVATE_SOURCE_REMOVAL) {
+                        dao.setState(batchId,"PAUSED");break
+                    }
+                    val retained=dao.nextRetained(batchId)
+                    if(retained!=null) {
+                        val size=requireNotNull(retained.verifiedSize)
+                        val sha=requireNotNull(retained.verifiedSha256)
+                        val target=folder.target(Uri.parse(requireNotNull(retained.destinationUri)),size) {
+                            if(!authorized()) throw ExportPaused()
+                        }
+                        check(target.verify(size,sha)) { "EXPORT_PUBLICATION_UNVERIFIED" }
+                        ready(batchId)
+                        removal.completeExportLocked(retained.id) { target.verify(size,sha) }
+                        handled++
+                        continue
+                    }
+                }
                 var row=dao.next(batchId) ?: break
                 val media=requireNotNull(db.mediaDao().find(row.mediaId))
                 check(media.trashedAt==null && media.sha256!=null) { "EXPORT_SOURCE_UNAVAILABLE" }
@@ -74,11 +93,12 @@ internal class ExportCoordinator(context: Context,private val db: CatalogDatabas
                 check(final.verify(media.sizeBytes,requireNotNull(media.sha256))) { "EXPORT_PUBLICATION_UNVERIFIED" }
                 ready(batchId)
                 check(dao.published(row.id,published.toString(),if(batch.mode=="COPY") "COPIED" else "SOURCE_RETAINED",
-                    if(batch.mode=="COPY") null else "PRIVATE_SOURCE_REMOVAL_NOT_ACCEPTED")==1)
-                handled++
-                if(batch.mode=="MOVE") { dao.setState(batchId,"PAUSED");break }
+                    if(batch.mode=="COPY") null else "PRIVATE_SOURCE_REMOVAL_PENDING")==1)
+                if(batch.mode=="COPY") handled++
             }
-            if(dao.next(batchId)==null && dao.batch(batchId)?.state=="RUNNING") dao.setState(batchId,"FINISHED")
+            if(dao.next(batchId)==null && (batch.mode!="MOVE" || dao.nextRetained(batchId)==null) &&
+                dao.batch(batchId)?.state=="RUNNING")
+                dao.setState(batchId,if(dao.reviewCount(batchId)>0)"REVIEW_REQUIRED" else "FINISHED")
         } catch(cancelled: CancellationException) {
             withContext(NonCancellable) { dao.setState(batchId,"PAUSED") }
             throw cancelled

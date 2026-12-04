@@ -14,6 +14,8 @@ import kotlinx.coroutines.*
 internal fun BulkActions(catalog: CatalogDatabase,session: String,query: LibraryQuery,authorized: ()->Boolean,
     onClose: ()->Unit,onExportSelection: ((String,Boolean)->Unit)?) {
     val totals by catalog.selectionDao().totals(session).collectAsState(SelectionTotals(0,0))
+    val context=LocalContext.current
+    var removalResult by remember {mutableStateOf<String?>(null)}
     val scope=rememberCoroutineScope();val bulk=remember(catalog,session) {BulkCatalog(catalog,authorized)}
     var busy by remember {mutableStateOf(false)};var error by remember {mutableStateOf(false)}
     var confirmation by remember {mutableStateOf<String?>(null)};var links by remember {mutableStateOf<String?>(null)}
@@ -37,7 +39,11 @@ internal fun BulkActions(catalog: CatalogDatabase,session: String,query: Library
                 TextButton(enabled=!busy && totals.count>0,onClick={menu=true}) {Text("Действия")}
                 DropdownMenu(menu,{menu=false}) {
                     fun choose(value: String){menu=false;confirmation=value}
-                    if(query.scope==LibraryScope.TRASH)DropdownMenuItem(text={Text("Восстановить")},onClick={choose("RESTORE")}) else {
+                    if(query.scope==LibraryScope.TRASH) {
+                        DropdownMenuItem(text={Text("Восстановить")},onClick={choose("RESTORE")})
+                        if(TransferAcceptance.PERMANENT_TRASH_PURGE)
+                            DropdownMenuItem(text={Text("Удалить навсегда",color=MaterialTheme.colorScheme.error)},onClick={choose("PURGE")})
+                    } else {
                         DropdownMenuItem(text={Text("В избранное")},onClick={choose("FAVORITE")})
                         DropdownMenuItem(text={Text("Убрать из избранного")},onClick={choose("UNFAVORITE")})
                         listOf("TAG" to "Теги","PERSON" to "Люди","COLLECTION" to "Подборки").forEach {(kind,label)->
@@ -56,7 +62,8 @@ internal fun BulkActions(catalog: CatalogDatabase,session: String,query: Library
             if(undo)TextButton(enabled=!busy,onClick={action {bulk.restore(session,true);undo=false}}) {Text("Отменить корзину")}
         }
         if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
-        if(error)Text("Операция не завершена. Проверьте выбор и повторите. Файлы не удалялись.",color=MaterialTheme.colorScheme.error)
+        if(error)Text("Операция завершена не полностью. Проверьте оставшиеся материалы.",color=MaterialTheme.colorScheme.error)
+        removalResult?.let {Text(it,style=MaterialTheme.typography.bodySmall)}
     }
     if(categoryPicker)AlertDialog(onDismissRequest={if(!busy)categoryPicker=false},title={Text("Назначить категорию")},
         text={Column {FilterDirectoryChoice(catalog,"CATEGORY",categoryId,authorized) {categoryId=it}
@@ -64,10 +71,18 @@ internal fun BulkActions(catalog: CatalogDatabase,session: String,query: Library
         confirmButton={TextButton(enabled=!busy && categoryId!=null,onClick={action {bulk.category(session,requireNotNull(categoryId));categoryPicker=false}}) {Text("Применить")}},
         dismissButton={TextButton(enabled=!busy,onClick={categoryPicker=false}) {Text("Отмена")}})
     confirmation?.let {choice->AlertDialog(onDismissRequest={if(!busy)confirmation=null},title={Text("Применить к ${totals.count} материалам?")},
-        text={Text(if(choice=="TRASH")"Материалы переместятся в корзину с возможностью восстановления. Физические файлы останутся." else "Изменятся только записи и связи каталога. Исходные файлы останутся без изменений.")},
+        text={Text(when(choice) {
+            "TRASH"->"Материалы переместятся в корзину с возможностью восстановления. Физические файлы останутся."
+            "PURGE"->"Выбранные материалы будут удалены с устройства без возможности восстановления. Внешние файлы не затрагиваются."
+            else->"Изменятся только записи и связи каталога. Исходные файлы останутся без изменений."
+        })},
         confirmButton={TextButton(enabled=!busy,onClick={action {
             when(choice){"TRASH"->{bulk.trash(session);undo=true};"RESTORE"->bulk.restore(session,false)
-                "FAVORITE"->bulk.favorite(session,true);"UNFAVORITE"->bulk.favorite(session,false);"NO_CATEGORY"->bulk.category(session,null)}
+                "FAVORITE"->bulk.favorite(session,true);"UNFAVORITE"->bulk.favorite(session,false);"NO_CATEGORY"->bulk.category(session,null)
+                "PURGE"->{
+                    val result=PrivateRemovalCoordinator(context,catalog,authorized).purgeSelection(session)
+                    removalResult="Удалено: ${result.first}, не завершено: ${result.second}"
+                }}
             confirmation=null
         }}) {Text("Применить")}},dismissButton={TextButton(enabled=!busy,onClick={confirmation=null}) {Text("Отмена")}})}
     links?.let {kind->AlertDialog(onDismissRequest={if(!busy)links=null},title={Text("Связи выбранных материалов")},text={Column {

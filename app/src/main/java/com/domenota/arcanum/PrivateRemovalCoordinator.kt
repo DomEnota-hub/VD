@@ -1,0 +1,69 @@
+package com.domenota.arcanum
+
+import android.content.Context
+import android.net.Uri
+import com.domenota.arcanum.database.*
+import com.domenota.arcanum.storage.PrivateFileStore
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.withLock
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+
+/** Explicit, journaled private removal. No external delete or background purge. */
+internal class PrivateRemovalCoordinator(context: Context,private val db: CatalogDatabase,
+    private val authorized: ()->Boolean) {
+    private val files=PrivateFileStore(context.applicationContext)
+    private val dao=db.privateRemovalDao()
+    private suspend fun access() {
+        currentCoroutineContext().ensureActive()
+        requireCatalogAccess(authorized)
+    }
+    suspend fun purge(id: String,stamp: Long): Boolean=TransferCoordinator.consumer.withLock {
+        access();check(TransferAcceptance.PERMANENT_TRASH_PURGE)
+        val record=dao.preparePurge(id,stamp,System.currentTimeMillis(),authorized)
+        deleteOwned(record)
+    }
+    /** Bounded keyset pages; selection rows cascade only for completed removals. */
+    suspend fun purgeSelection(session: String): Pair<Int,Int> {
+        access();check(TransferAcceptance.PERMANENT_TRASH_PURGE)
+        var after: String?=null
+        var removed=0;var failed=0
+        while(true) {
+            access()
+            val ids=db.selectionDao().page(session,after,100)
+            if(ids.isEmpty())break
+            for(id in ids) {
+                access()
+                try {
+                    val stamp=requireNotNull(db.mediaDao().find(id)?.trashedAt)
+                    if(purge(id,stamp))removed++ else failed++
+                }catch(c: CancellationException){throw c}
+                catch(_: Exception){failed++}
+            }
+            after=ids.last()
+        }
+        return removed to failed
+    }
+
+    /** Caller holds the transfer mutex. Revalidate the published destination
+     * after recording the intent and before unlinking the private file. */
+    suspend fun completeExportLocked(itemId: String,verifyDestination: suspend ()->Boolean) {
+        access();check(TransferAcceptance.PRIVATE_SOURCE_REMOVAL)
+        val record=dao.prepareExport(itemId,System.currentTimeMillis(),authorized)
+        check(verifyDestination()) {"EXPORT_PUBLICATION_UNVERIFIED"}
+        check(deleteOwned(record))
+    }
+
+    private suspend fun deleteOwned(record: PrivateRemovalEntity): Boolean {
+        access()
+        val path=withContext(Dispatchers.IO) {files.fileByStorageName(record.storageName)}
+        if(withContext(Dispatchers.IO){!Files.notExists(path.toPath(),NOFOLLOW_LINKS)}) {
+            check(withContext(Dispatchers.IO){Files.isRegularFile(path.toPath(),NOFOLLOW_LINKS)})
+            if(record.purpose=="EXPORT")
+                check(files.verifyStorageName(record.storageName,record.sizeBytes,record.sha256)) {"PRIVATE_SOURCE_CHANGED"}
+        }
+        access()
+        check(files.remove(Uri.fromFile(path).toString())) {"PRIVATE_REMOVAL_FAILED"}
+        return dao.finish(record,authorized)
+    }
+}

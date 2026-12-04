@@ -16,7 +16,14 @@ abstract class ExportDao {
     abstract fun items(id: String,limit: Int = 50,offset: Int = 0): Flow<List<ExportItemEntity>>
     @Query("SELECT * FROM export_items WHERE batchId=:id AND state IN ('QUEUED','RESERVED','COPYING','VERIFIED') ORDER BY ordinal LIMIT 1")
     abstract suspend fun next(id: String): ExportItemEntity?
-    @Query("UPDATE export_batches SET state=:state WHERE id=:id AND state!='CANCELLED'")
+    @Query("""SELECT i.* FROM export_items i JOIN media m ON m.id=i.mediaId
+        WHERE i.batchId=:id AND i.state='SOURCE_RETAINED' ORDER BY i.ordinal LIMIT 1""")
+    abstract suspend fun nextRetained(id: String): ExportItemEntity?
+    @Query("SELECT COUNT(*) FROM export_items WHERE batchId=:id AND state='REVIEW_REQUIRED'")
+    abstract suspend fun reviewCount(id: String): Int
+    @Query("""UPDATE export_batches SET state=:state WHERE id=:id AND state!='CANCELLED'
+        AND (:state!='CANCELLED' OR NOT EXISTS (SELECT 1 FROM private_removals r
+        JOIN export_items i ON i.id=r.exportItemId WHERE i.batchId=:id AND r.state='PENDING'))""")
     abstract suspend fun setState(id: String,state: String): Int
     @Query("UPDATE export_items SET state='CREATING',errorCode=NULL WHERE id=:id AND state='QUEUED'")
     abstract suspend fun beginCreate(id: String): Int
@@ -34,7 +41,7 @@ abstract class ExportDao {
     abstract suspend fun published(id: String,uri: String,state: String,reason: String?): Int
     @Query("UPDATE export_items SET errorCode=:reason WHERE id=:id AND state IN ('RESERVED','COPYING','VERIFIED')")
     abstract suspend fun pausedItem(id: String,reason: String): Int
-    @Query("UPDATE export_items SET state='REVIEW_REQUIRED',errorCode=:reason WHERE id=:id AND state NOT IN ('COPIED','SOURCE_RETAINED')")
+    @Query("UPDATE export_items SET state='REVIEW_REQUIRED',errorCode=:reason WHERE id=:id AND state NOT IN ('COPIED','SOURCE_RETAINED','MOVED')")
     abstract suspend fun review(id: String,reason: String): Int
     @Query("UPDATE export_items SET state='REVIEW_REQUIRED',errorCode='DESTINATION_CREATE_OUTCOME_UNKNOWN' WHERE batchId=:batch AND state IN ('CREATING','PUBLISHING')")
     abstract suspend fun reconcileCreating(batch: String): Int

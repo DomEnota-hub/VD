@@ -86,6 +86,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     var editing by remember(section) { mutableStateOf<MediaEntity?>(null) }
     var editingField by remember(section) { mutableStateOf(ViewerMetadataField.ALL) }
     var trashTarget by remember(section) { mutableStateOf<MediaEntity?>(null) }
+    var purgeTarget by remember(section) { mutableStateOf<MediaEntity?>(null) }
     var undo by remember(section) { mutableStateOf<List<TrashStamp>>(emptyList()) }
     var error by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -359,6 +360,18 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
             }) { Text("В корзину", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = { trashTarget = null }) { Text("Отмена") } })
     }
+    purgeTarget?.takeIf { isAuthorized() }?.let { target ->
+        AlertDialog(onDismissRequest={if(!busy)purgeTarget=null},title={Text("Удалить навсегда?")},
+            text={Text("${target.title}\n\nФайл и его связи будут удалены из Арканума без возможности восстановления.")},
+            confirmButton={TextButton(enabled=!busy,onClick={
+                action {
+                    check(PrivateRemovalCoordinator(context,catalog,isAuthorized).purge(target.id,requireNotNull(target.trashedAt)))
+                    purgeTarget=null;selected=null
+                    if(viewing?.id==target.id)viewing=null
+                }
+            }) {Text("Удалить",color=MaterialTheme.colorScheme.error)}},
+            dismissButton={TextButton(enabled=!busy,onClick={purgeTarget=null}) {Text("Отмена")}})
+    }
     editing?.takeIf { isAuthorized() }?.let { target ->
         MetadataEditor(target, catalog, isAuthorized, onClose = { editing = null }, onSaved = { updated ->
             if (viewing?.id == updated.id) viewing = updated
@@ -407,6 +420,10 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                             selected = null
                         }
                     }) { Text(stringResource(R.string.library_restore)) }
+                    if(stamp!=null && TransferAcceptance.PERMANENT_TRASH_PURGE)
+                        TextButton(enabled=!busy,onClick={selected=null;purgeTarget=item}) {
+                            Text("Удалить навсегда",color=MaterialTheme.colorScheme.error)
+                        }
                 }
             }
         },

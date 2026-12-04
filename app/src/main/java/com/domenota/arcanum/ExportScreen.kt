@@ -22,7 +22,7 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
     onChooseFolder: () -> Unit,onClose: () -> Unit) {
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
-    var mode by rememberSaveable(draft.id) { mutableStateOf(if(draft.copyOnly) "COPY" else "MOVE") }
+    var mode by rememberSaveable(draft.id) { mutableStateOf(if(draft.copyOnly || !TransferAcceptance.PRIVATE_SOURCE_REMOVAL) "COPY" else "MOVE") }
     var naming by rememberSaveable(draft.id) { mutableStateOf("ORIGINAL") }
     var layout by rememberSaveable(draft.id) { mutableStateOf("FLAT") }
     var added by rememberSaveable(draft.id) { mutableStateOf(false) }
@@ -33,6 +33,7 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
     var failure by remember { mutableStateOf<String?>(null) }
     var running by remember { mutableStateOf<Job?>(null) }
     var pendingClose by remember { mutableStateOf(false) }
+    var confirmMoveBatch by remember { mutableStateOf<String?>(null) }
     var draftTotals by remember(draft.id) {mutableStateOf(SelectionTotals(0,0))}
     val dao=catalog.exportDao()
     LaunchedEffect(draft.id) {
@@ -56,7 +57,19 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
         if(!authorized()) return
         scope.launch { try { if(!authorized()) throw ImportAccessDenied();block() }
             catch(c: CancellationException) { throw c }
-            catch(_: Exception) { failure="Операция остановлена. Источник сохранён; проверьте права и журнал." } }
+            catch(_: Exception) { failure="Операция остановлена. Проверьте права, файлы и журнал." } }
+    }
+    fun startBatch(id: String) {
+        if(!authorized() || running?.isActive==true)return
+        running=scope.launch {
+            try {
+                check(dao.setState(id,"RUNNING")==1)
+                val coordinator=ExportCoordinator(context,catalog,authorized)
+                while(authorized() && dao.batch(id)?.state=="RUNNING") coordinator.drain(id)
+            } catch(c: CancellationException) { throw c }
+            catch(_: Exception) { failure="Экспорт приостановлен. Проверьте назначение, исходник и журнал." }
+            finally { running=null }
+        }
     }
     Column(Modifier.fillMaxSize().padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
         Row { TextButton(onClick=::close) { Text("Назад") };Text("Экспорт",style=MaterialTheme.typography.titleLarge) }
@@ -64,8 +77,8 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
         if((draft.mediaIds.isNotEmpty() || draft.selectionId!=null) && !added) {
             Text("Выбрано: ${draftTotals.count} · ${Formatter.formatFileSize(context,draftTotals.bytes)}")
             if(draft.copyOnly) Text("Для передачи создаётся проверенная копия в выбранной папке. Исходник не удаляется.")
-            if(!draft.copyOnly) Row { FilterChip(mode=="MOVE",{mode="MOVE"},{Text("Переместить")});Spacer(Modifier.width(8.dp));FilterChip(mode=="COPY",{mode="COPY"},{Text("Копировать")}) }
-            if(mode=="MOVE") Text("Перенос наружу пока сохраняет внутренний оригинал. Удаление и утрата каталожных связей не включены до отдельной проверки.",style=MaterialTheme.typography.bodySmall)
+            if(!draft.copyOnly && TransferAcceptance.PRIVATE_SOURCE_REMOVAL) Row { FilterChip(mode=="MOVE",{mode="MOVE"},{Text("Переместить")});Spacer(Modifier.width(8.dp));FilterChip(mode=="COPY",{mode="COPY"},{Text("Копировать")}) }
+            if(mode=="MOVE") Text("После проверки внешнего файла внутренний оригинал и его каталожные связи будут удалены. История экспорта сохранится.",style=MaterialTheme.typography.bodySmall)
             Row { FilterChip(naming=="ORIGINAL",{naming="ORIGINAL"},{Text("Исходное имя")});Spacer(Modifier.width(8.dp));FilterChip(naming=="CATALOG",{naming="CATALOG"},{Text("Название каталога")}) }
             Row { listOf("FLAT" to "В одну папку","KIND" to "По типу","CATEGORY" to "По категории").forEach { (id,label) ->
                 FilterChip(layout==id,{layout=id},{Text(label)},modifier=Modifier.weight(1f))
@@ -105,20 +118,17 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
             val state=batchRows.firstOrNull { it.id==id }?.state
             Text(exportBatchLabel(state ?: "PAUSED"))
             Row {
-                Button(enabled=running?.isActive!=true && state!="FINISHED" && state!="CANCELLED",onClick={
+                val move=batchRows.firstOrNull {it.id==id}?.mode=="MOVE"
+                Button(enabled=running?.isActive!=true && state !in setOf("FINISHED","CANCELLED","REVIEW_REQUIRED") &&
+                    (!move || TransferAcceptance.PRIVATE_SOURCE_REMOVAL),onClick={
                     if(!authorized()) return@Button
-                    running=scope.launch {
-                        try {
-                            dao.setState(id,"RUNNING")
-                            val coordinator=ExportCoordinator(context,catalog,authorized)
-                            while(authorized() && dao.batch(id)?.state=="RUNNING") coordinator.drain(id)
-                        } catch(c: CancellationException) { throw c }
-                        catch(_: Exception) { failure="Экспорт приостановлен. Источник и частичный файл сохранены." }
-                        finally { running=null }
-                    }
+                    if(move)confirmMoveBatch=id else startBatch(id)
                 }) { Text("Продолжить") }
                 TextButton(onClick={ action { dao.setState(id,"PAUSED");running?.cancel() } }) { Text("Пауза") }
-                TextButton(onClick={ action { dao.setState(id,"CANCELLED");running?.cancel() } }) { Text("Отменить остаток") }
+                TextButton(onClick={ action {
+                    if(dao.setState(id,"CANCELLED")==1)running?.cancel()
+                    else failure="Сначала завершите начатое удаление внутреннего оригинала или приостановите операцию."
+                } }) { Text("Отменить остаток") }
             }
             Text("Отмена не удаляет уже записанные или частичные файлы.",style=MaterialTheme.typography.bodySmall)
             LazyColumn(Modifier.weight(1f)) { items(rows,key={it.id}) { row ->
@@ -126,7 +136,7 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
                     Column(Modifier.padding(10.dp)) {
                         Text(row.name);Text(exportItemLabel(row.state))
                         Text(Formatter.formatFileSize(context,row.copiedBytes),style=MaterialTheme.typography.bodySmall)
-                        if(row.state in setOf("COPIED","SOURCE_RETAINED") && row.destinationUri!=null) {
+                        if(row.state in setOf("COPIED","SOURCE_RETAINED","MOVED") && row.destinationUri!=null) {
                             Row {
                                 TextButton(onClick={ action { shareExport(context,catalog,row,authorized,false) } }) { Text("Поделиться") }
                                 TextButton(onClick={ action { shareExport(context,catalog,row,authorized,true) } }) { Text("Открыть") }
@@ -143,14 +153,20 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
             }
         }
     }
+    confirmMoveBatch?.let { id ->
+        AlertDialog(onDismissRequest={confirmMoveBatch=null},title={Text("Переместить файлы наружу?")},
+            text={Text("После проверки файла в выбранной папке внутренний оригинал будет удалён из Арканума вместе с его связями и аннотациями. История экспорта останется.")},
+            confirmButton={TextButton(onClick={confirmMoveBatch=null;startBatch(id)}) {Text("Переместить")}},
+            dismissButton={TextButton(onClick={confirmMoveBatch=null}) {Text("Отмена")}})
+    }
     if(pendingClose) AlertDialog(onDismissRequest={pendingClose=false},title={Text("Приостановить экспорт?")},
         text={Text("Частичный файл останется для безопасного продолжения.")},
         confirmButton={TextButton(onClick={running?.cancel();pendingClose=false;onClose()}) {Text("Приостановить и выйти")}},
         dismissButton={TextButton(onClick={pendingClose=false}) {Text("Остаться")}})
 }
-private fun exportBatchLabel(state: String)=when(state) {"RUNNING"->"Выполняется";"FINISHED"->"Завершено";"CANCELLED"->"Остаток отменён";else->"Приостановлено"}
+private fun exportBatchLabel(state: String)=when(state) {"RUNNING"->"Выполняется";"FINISHED"->"Завершено";"CANCELLED"->"Остаток отменён";"REVIEW_REQUIRED"->"Требуется проверка";else->"Приостановлено"}
 private fun exportItemLabel(state: String)=when(state) {
-    "COPIED"->"Скопировано и проверено";"SOURCE_RETAINED"->"Скопировано, внутренний оригинал остался"
+    "COPIED"->"Скопировано и проверено";"MOVED"->"Перемещено и проверено";"SOURCE_RETAINED"->"Скопировано, внутренний оригинал остался"
     "QUEUED"->"В очереди";"CREATING"->"Создание назначения";"RESERVED","COPYING"->"Запись / продолжение"
     "VERIFIED"->"Байты проверены";"PUBLISHING"->"Фиксация назначения";"REVIEW_REQUIRED"->"Требуется проверка результата";else->"Неизвестное состояние"
 }
@@ -158,17 +174,17 @@ private suspend fun shareExport(context: android.content.Context,catalog: Catalo
     authorized: () -> Boolean,open: Boolean) {
     requireCatalogAccess(authorized)
     val current=requireNotNull(catalog.exportDao().item(row.id));check(current==row)
-    check(row.state in setOf("COPIED","SOURCE_RETAINED"))
+    check(row.state in setOf("COPIED","SOURCE_RETAINED","MOVED"))
     val batch=requireNotNull(catalog.exportDao().batch(row.batchId))
     val folder=withContext(Dispatchers.IO) { SafExportFolder(context,Uri.parse(batch.treeUri)) }
     val uri=Uri.parse(requireNotNull(row.destinationUri));folder.owned(uri)
-    val media=requireNotNull(catalog.mediaDao().find(row.mediaId))
+    val mime=withContext(Dispatchers.IO) { folder.inspect(uri).mime }
     val verifiedSize = requireNotNull(row.verifiedSize)
     check(folder.target(uri,verifiedSize) { requireCatalogAccess(authorized) }
         .verify(verifiedSize,requireNotNull(row.verifiedSha256)))
     requireCatalogAccess(authorized)
     val intent=Intent(if(open) Intent.ACTION_VIEW else Intent.ACTION_SEND).apply {
-        if(open) setDataAndType(uri,media.mimeType) else {type=media.mimeType;putExtra(Intent.EXTRA_STREAM,uri)}
+        if(open) setDataAndType(uri,mime) else {type=mime;putExtra(Intent.EXTRA_STREAM,uri)}
         clipData=ClipData.newRawUri("",uri);addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     context.startActivity(Intent.createChooser(intent,if(open) "Открыть экспортированный файл" else "Поделиться экспортированным файлом"))
