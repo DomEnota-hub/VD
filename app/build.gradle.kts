@@ -1,3 +1,9 @@
+import java.io.InputStream
+import java.util.Locale
+import java.util.zip.ZipFile
+import java.util.zip.ZipInputStream
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -87,7 +93,7 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
 val generatedNotices = layout.buildDirectory.dir("generated/thirdPartyNotices")
 fun releaseNoticeArtifacts() = configurations.getByName("releaseRuntimeClasspath")
     .incoming.artifactView {
-        componentFilter { it is org.gradle.api.artifacts.component.ModuleComponentIdentifier }
+        componentFilter { it is ModuleComponentIdentifier }
     }.artifacts
 val generateThirdPartyNotices = tasks.register("generateThirdPartyNotices") {
     inputs.files(provider { releaseNoticeArtifacts().artifactFiles })
@@ -98,11 +104,11 @@ val generateThirdPartyNotices = tasks.register("generateThirdPartyNotices") {
         val inventory = sortedSetOf<String>()
         val notices = linkedMapOf<String, MutableList<String>>()
         fun isNotice(name: String): Boolean {
-            val base=name.substringAfterLast('/').uppercase(java.util.Locale.ROOT)
+            val base=name.substringAfterLast('/').uppercase(Locale.ROOT)
             return listOf("LICENSE","LICENCE","NOTICE","COPYING","COPYRIGHT","THIRD_PARTY_LICENSES","THIRD_PARTY_NOTICES")
                 .any {base==it || base.startsWith("$it.")}
         }
-        fun collect(name: String, source: String, input: java.io.InputStream) {
+        fun collect(name: String, source: String, input: InputStream) {
             val bytes=input.readNBytes(2*1024*1024+1)
             check(bytes.size<=2*1024*1024) {"Oversized notice: $source/$name"}
             val content=bytes.toString(Charsets.UTF_8).trim()
@@ -113,11 +119,11 @@ val generateThirdPartyNotices = tasks.register("generateThirdPartyNotices") {
             inventory.add(coordinate)
             val file=artifact.file
             if(file.isFile && file.extension.lowercase() in setOf("aar","jar","zip")) {
-                java.util.zip.ZipFile(file).use { archive ->
+                ZipFile(file).use { archive ->
                     archive.entries().asSequence().filterNot {it.isDirectory}.forEach { entry ->
                         if(isNotice(entry.name))archive.getInputStream(entry).use {collect(entry.name,coordinate,it)}
                         else if(entry.name=="classes.jar" || (entry.name.startsWith("libs/") && entry.name.endsWith(".jar"))) {
-                            java.util.zip.ZipInputStream(archive.getInputStream(entry)).use { nested ->
+                            ZipInputStream(archive.getInputStream(entry)).use { nested ->
                                 while(true) {
                                     val child=nested.nextEntry ?: break
                                     if(!child.isDirectory && isNotice(child.name))collect(child.name,"$coordinate/${entry.name}",nested)

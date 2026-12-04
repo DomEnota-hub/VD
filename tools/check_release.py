@@ -35,12 +35,15 @@ import struct
 with zipfile.ZipFile(apk) as archive:
     for name in ("Apache-2.0.txt", "PdfiumAndroid-1.0.32.txt", "dependencies.txt", "archive-notices.txt"):
         assert len(archive.read("assets/licenses/" + name)) > 100, "missing bundled notice: " + name
+    for abi in ('arm64-v8a', 'x86_64'):
+        for lib in ('libpdfium.so', 'libpdfiumandroid.so'):
+            assert f'lib/{abi}/{lib}' in archive.namelist(), f'missing {abi}/{lib}'
     # 16 KiB Android devices use 64-bit ABIs. Inspect every 64-bit LOAD segment.
     for name in archive.namelist():
         if not name.startswith(("lib/arm64-v8a/", "lib/x86_64/")) or not name.endswith(".so"):
             continue
         data = archive.read(name)
-        assert data[:4] == b"\\x7fELF" and data[4] == 2, name
+        assert data[:4] == bytes((0x7f, 0x45, 0x4c, 0x46)) and data[4] == 2, name
         endian = "<" if data[5] == 1 else ">"
         offset = struct.unpack_from(endian + "Q", data, 32)[0]
         entry_size, count = struct.unpack_from(endian + "HH", data, 54)

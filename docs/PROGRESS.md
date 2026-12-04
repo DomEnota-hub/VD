@@ -1,3 +1,9 @@
+# 04.12.2026 — единственная итоговая комплексная проверка функционального пакета
+
+HEAD после реализации фонового export, физической очистки terminal history, opt-in original MediaStore, offline OSS notices и исправления пути reauthorization fixture. Все четыре оставшихся функциональных пункта подключены исходниками; не объявлять пройденными до QA. BusyGate API35 был infrastructure exception, production security не менялась для обхода теста. Предпроверка: импорты Java в build.gradle.kts для исключения DSL shadowing; корректный ELF magic bytes и наличие PDFium .so обеих 64-bit ABI. Один Full включает сборку APK, Lint, privacy/notice/native alignment, все тесты, native emulator. При failure разбирать конкретный шаг, не дублировать Full на каждый fix. Только exact accepted unsigned release подписывать прежним cert. Никаких реальных пользовательских удалений в среде. Полнота native upstream licenses остаётся отдельной сверкой, как и фактический OS MOVE на телефоне.
+
+---
+
 # 04.12.2026 — завершение функционального пакета: лицензии
 
 Добавлен offline экран OSS с локальными полными текстами Apache-2.0 и LICENSE PdfiumAndroid 1.0.32 (upstream johngray1965/PdfiumAndroidKt 3503f076, VERSION_NAME точно 1.0.32). Gradle формирует список реально разрешённых внешних runtime artifacts release и собирает их embedded license/notice/copyright, в том числе из вложенных jars, с происхождением и дедупликацией. Проверка APK требует наличие четырёх assets; контроль всех 64-bit ELF LOAD >=16KiB. Предыдущий unsigned Full артефакт проверен отдельно: arm64-v8a и x86_64, по три .so, все LOAD 16384; 32-bit PDFium LOAD 4096 (не 64-bit 16KiB target). Упаковка/zipalign итоговой сборки ещё предстоит. Отдельный аудит полного набора native third-party notices за пределами предоставленных upstream материалов остаётся не подтверждённым, не заявлять юридически полный список. OriginalMedia исправлен compiler-visible SDK check. Android compile нового пакета ещё не подтверждён.
