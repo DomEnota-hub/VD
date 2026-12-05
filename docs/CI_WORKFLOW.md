@@ -137,3 +137,6 @@ CI14 artifact15770425810 подтверждает android:id/alertTitle=Quickste
 
 ## Native dispatcher: ошибка CI27 и проверка
 CI27 Full: test/lint/debug/unsigned/privacy passed, Gradle15m19s. Emulator booted, Python QA не запускался: pinned emulator-runner исполняет script построчно, многострочный if/else получал expecting fi. Теперь script — одна команда python3 tools/ci_native_qa.py, внутри Python без shell формируется Full/Visual argv.13 Python tests; реальный gate по-прежнему требует нового Full. Не считать boot доказательством установки/запуска APK.
+
+## UI dependency recovery (05.12.2026)
+Run 47457760447: Build/Core/App/Lint passed; attempts 2 and 3 of UI failed all 36 tests in Robolectric MavenArtifactFetcher before test logic. First attempt also had Maven Central HTTP 429 on nativeruntime-dist-compat. UI now prepares the pinned API26/API35 instrumented SDK jars through Gradle's normal Maven Central/cache before running the unchanged suite, with bounded retries only for preparation. The test JVMs use that directory offline. Missing jars fail the job, not skip tests. Versions follow Robolectric 4.14.1 DefaultSdkProvider (revision i7). Only UI is rerun; no app sources, security policy, version or release dependencies are changed.

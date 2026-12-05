@@ -75,7 +75,42 @@ val uiWakeClasses = listOf("MainActivityWakeGateTest")
 val uiClasses = uiImportClasses + uiWakeClasses +
     listOf("MainActivityGateTest", "MainActivityPermissionGateTest", "SecuritySurfaceTest")
 
+// Robolectric 4.14.1 DefaultSdkProvider pins preinstrumented revision 7.
+// API 26 and 35 are the existing UI suite's exact SDKs. Keep these out of
+// testRuntimeClasspath and all production configurations.
+// These are two versions of the same module. Resolve independently so Gradle
+// cannot silently select only the newer Android platform jar.
+val robolectricSdkCoordinates = listOf(
+    "8.0.0_r4-robolectric-r1-i7", "15-robolectric-12650502-i7"
+)
+val robolectricSdkFiles = robolectricSdkCoordinates.map { version ->
+    configurations.detachedConfiguration(
+        dependencies.create("org.robolectric:android-all-instrumented:$version")
+    ).apply { isTransitive = false }
+}
+val localRobolectricDir = layout.buildDirectory.dir("robolectric-sdk")
+val prepareRobolectricSdk = tasks.register<Sync>("prepareRobolectricSdk") {
+    from(robolectricSdkFiles)
+    into(localRobolectricDir)
+    doLast {
+        robolectricSdkCoordinates.forEach { version ->
+            val jar = localRobolectricDir.get().asFile.resolve("android-all-instrumented-$version.jar")
+            check(jar.isFile && jar.length() > 0) { "Missing Robolectric SDK: $version" }
+            ZipFile(jar).use { check(it.size() > 0) { "Empty Robolectric SDK: $version" } }
+        }
+    }
+}
+val arcanumLocalRobolectric = providers.gradleProperty("arcanumLocalRobolectric").orElse("false").get().toBooleanStrict()
+
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    if (arcanumLocalRobolectric) {
+        dependsOn(prepareRobolectricSdk)
+        inputs.dir(localRobolectricDir)
+        systemProperty("robolectric.dependency.dir", localRobolectricDir.get().asFile.absolutePath)
+        systemProperty("robolectric.offline", "true")
+        systemProperty("robolectric.usePreinstrumentedJars", "true")
+        testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
+    }
     // Preserve isolation of native/legacy SQLite and Compose harnesses.
     forkEvery = 1
     inputs.property("arcanumTestSuite", arcanumTestSuite)

@@ -35,7 +35,21 @@ case "$stage" in
       wake-ui) suite=ui-wake ;;
       *) echo "Invalid UI scope: $scope" >&2; exit 2 ;;
     esac
-    "${gradle[@]}" "-ParcanumTestSuite=$suite" :app:testDebugUnitTest
+    # Resolve SDK jars once, before forking Robolectric's per-class JVMs.
+    # Retry only dependency preparation; never retry or hide failing tests here.
+    sdk_ready=false
+    for attempt in 1 2 3; do
+      if "${gradle[@]}" :app:prepareRobolectricSdk; then
+        sdk_ready=true
+        break
+      fi
+      if [[ "$attempt" != 3 ]]; then sleep "$((attempt * 15))"; fi
+    done
+    if [[ "$sdk_ready" != true ]]; then
+      echo "::error::Robolectric SDK dependency preparation failed; UI tests not executed"
+      exit 1
+    fi
+    "${gradle[@]}" "-ParcanumTestSuite=$suite" -ParcanumLocalRobolectric=true :app:testDebugUnitTest
     ;;
   Visual)
     test "$tier" = visual
