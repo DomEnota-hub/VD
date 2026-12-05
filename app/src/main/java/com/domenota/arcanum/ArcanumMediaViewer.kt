@@ -208,7 +208,7 @@ internal fun ArcanumMediaViewer(
                         Icon(Icons.Rounded.PlayArrow,null,Modifier.size(48.dp),Color.White)
                     }
                 }
-                if(item.kind=="VIDEO" && mediaReady && pagerReady && !pager.isScrollInProgress && queue.getOrNull(pager.settledPage)?.id==item.id && authorized()) key(item.id) {
+                if(item.kind=="VIDEO" && mediaReady && authorized()) key(item.id) {
                         val row=item
                         var uri by remember(row.id) { mutableStateOf<Uri?>(null) }
                         var failed by remember(row.id) { mutableStateOf(false) }

@@ -240,7 +240,7 @@ internal fun LocalVideoPlayer(
             chromeVisible=false
         }
     }
-    val playerView = remember(uri, retryGeneration) { arrayOfNulls<PlayerView>(1) }
+    val playerHost = remember(uri, retryGeneration) { arrayOfNulls<NativeVideoHost>(1) }
     val activity = remember(context) { context.findMlViewerActivity() }
     val playerWindow = (LocalView.current.parent as? DialogWindowProvider)?.window ?: activity?.window
     val audioManager = remember(context) {
@@ -271,7 +271,7 @@ internal fun LocalVideoPlayer(
             setMediaSource(ProgressiveMediaSource.Factory(FileDataSource.Factory()).createMediaSource(MediaItem.fromUri(uri)))
             if (savedPosition > 0L) seekTo(savedPosition)
             playWhenReady = playOnOpen && authorized()
-            prepare()
+            // NativeVideoHost prepares only after the actual surface has been laid out.
         }
     }
     LaunchedEffect(player,repeatOne) { player.repeatMode=if(repeatOne)Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF }
@@ -357,8 +357,8 @@ internal fun LocalVideoPlayer(
             savePosition()
             lifecycleOwner.lifecycle.removeObserver(observer)
             player.removeListener(listener)
-            playerView[0]?.player=null
-            playerView[0]=null
+            playerHost[0]?.dispose()
+            playerHost[0]=null
             diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.PLAYER_RELEASE)
             player.release()
         }
@@ -479,40 +479,18 @@ internal fun LocalVideoPlayer(
             .onSizeChanged { videoViewportSize = it },
         contentAlignment = Alignment.Center,
     ) {
-        AndroidView(
-            factory = { viewContext ->
-                (if(galleryPagingEnabled)android.view.LayoutInflater.from(viewContext)
-                    .inflate(R.layout.ml_gallery_player_view,null,false) as PlayerView else PlayerView(viewContext)).apply {
-                    playerView[0] = this
-                    diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.PLAYER_ATTACH)
-                    this.player = player
-                    diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.PLAYER_BOUND)
-                    useController = false
-                    resizeMode = videoResizeMode
-                    setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
-                    setBackgroundColor(android.graphics.Color.BLACK)
+        key(player) {
+            AndroidView(
+                factory={viewContext->NativeVideoHost(viewContext,galleryPagingEnabled,authorized,diagnostics).also{playerHost[0]=it}},
+                update={host->playerHost[0]=host;host.configure(player,videoResizeMode,forcedAspectRatio ?: sourceAspectRatio)},
+                modifier=Modifier.fillMaxSize(),
+                onReset=null,
+                onRelease = { released ->
+                    released.dispose()
+                    if(playerHost[0]===released)playerHost[0]=null
                 }
-            },
-            update = {
-                playerView[0] = it
-                if (it.player !== player) {
-                    it.player = player
-                    diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.PLAYER_BOUND)
-                }
-                if (it.resizeMode != videoResizeMode) it.resizeMode = videoResizeMode
-                it.findViewById<AspectRatioFrameLayout>(androidx.media3.ui.R.id.exo_content_frame)
-                    ?.setAspectRatio(forcedAspectRatio ?: sourceAspectRatio)
-                it.useController = false
-                it.setControllerShowTimeoutMs(controllerTimeout)
-            },
-            modifier = Modifier.fillMaxSize(),
-            onReset = null,
-            onRelease = { released ->
-                released.player=null
-                if(playerView[0]===released)playerView[0]=null
-                diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.PLAYER_VIEW_RELEASE)
-            },
-        )
+            )
+        }
 
         // Touches above the timeline control chrome; the timeline remains native and draggable.
         if (!controlsLocked) {

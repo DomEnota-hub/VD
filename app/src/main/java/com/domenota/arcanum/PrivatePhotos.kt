@@ -59,9 +59,37 @@ internal class PrivatePhotos(context: Context, private val isAuthorized: () -> B
             // Use the same bounded path as the working full viewer, then downscale.
             decode(file, 2048).bitmap
         }
-        "VIDEO" -> videoThumbnail(file, maxSide=maxSide)
+        "VIDEO" -> automaticVideoThumbnail(file,media.durationMs,maxSide)
         "PDF" -> PrivatePdf(app, isAuthorized).page(media, 0, maxSide)
         else -> throw IllegalArgumentException("Unsupported thumbnail kind")
+    }
+
+    private suspend fun automaticVideoThumbnail(file:File,durationMs:Long?,maxSide:Int):Bitmap {
+        requireAccess()
+        var candidate:Bitmap?=null
+        try {
+            // At most three samples, only when the first is almost black/unavailable.
+            // Never change explicit frame extraction (portrait/cover choice).
+            for(time in automaticThumbnailTimes(durationMs)) {
+                requireAccess()
+                val frame=try {videoThumbnail(file,time,maxSide)}catch(c:kotlinx.coroutines.CancellationException){throw c}
+                    catch(_:Exception){continue}
+                if(candidate==null || !almostBlack(frame)) {
+                    candidate?.recycle();candidate=frame
+                } else frame.recycle()
+                requireAccess()
+                if(candidate!=null && !almostBlack(candidate))break
+            }
+            return requireNotNull(candidate){"VIDEO_THUMBNAIL_UNAVAILABLE"}.also{candidate=null}
+        }finally{candidate?.recycle()}
+    }
+    private fun almostBlack(bitmap:Bitmap):Boolean {
+        var dark=0
+        for(y in 0..7)for(x in 0..7) {
+            val pixel=bitmap.getPixel(x*(bitmap.width-1)/7,y*(bitmap.height-1)/7)
+            if(android.graphics.Color.red(pixel)<24 && android.graphics.Color.green(pixel)<24 && android.graphics.Color.blue(pixel)<24)dark++
+        }
+        return dark>=60
     }
 
     private fun videoThumbnail(file: File,timeMs: Long=0,maxSide: Int=320): Bitmap {
@@ -83,7 +111,7 @@ internal class PrivatePhotos(context: Context, private val isAuthorized: () -> B
         } finally { retriever.release() }
     }
     private fun key(media: MediaEntity, maxSide: Int = 0) = MessageDigest.getInstance("SHA-256")
-        .digest("media-thumbnail-v4|$maxSide|${media.kind}|${media.id}|${media.storageName}|${media.sha256}|${media.sizeBytes}".toByteArray())
+         .digest("media-thumbnail-${if(media.kind=="VIDEO")"v5" else "v4"}|$maxSide|${media.kind}|${media.id}|${media.storageName}|${media.sha256}|${media.sizeBytes}".toByteArray())
         .joinToString("") { "%02x".format(it.toInt() and 255) }
     private fun cacheDirectory(): File {
         val root = File(app.cacheDir.canonicalFile, "photo-thumbnails")
@@ -357,4 +385,11 @@ internal fun thumbnailBucket(width: Int,height: Int,sourceWidth: Int?,sourceHeig
         required<=640 -> 640
         else -> 1024
     }
+}
+
+/** Bounded deterministic fallback; timestamps stay inside the known duration. */
+internal fun automaticThumbnailTimes(durationMs:Long?):List<Long> {
+    val end=(durationMs ?: 0L).coerceAtLeast(0L)
+    if(end<=1L)return listOf(0L)
+    return listOf(0L,minOf(2000L,end/4),minOf(10000L,end/2)).distinct()
 }
