@@ -115,7 +115,7 @@ internal fun BulkActions(catalog: CatalogDatabase,session: String,query: Library
     val targetSeries=numberSeries
     if(numbering && targetSeries!=null)SeriesNumberingDialog(catalog,targetSeries,session,authorized,onClose={numbering=false;numberSeries=null})
     if(categoryPicker)AlertDialog(onDismissRequest={if(!busy)categoryPicker=false},title={Text("Назначить категорию")},
-        text={Column {FilterDirectoryChoice(catalog,"CATEGORY",categoryId,authorized) {categoryId=it}}},
+        text={Column {Text("${totals.count} материалов",style=MaterialTheme.typography.bodySmall);FilterDirectoryChoice(catalog,"CATEGORY",categoryId,authorized,direct=true) {categoryId=it}}},
         confirmButton={TextButton(enabled=!busy && categoryId!=null,onClick={action {bulk.category(session,requireNotNull(categoryId));categoryPicker=false}}) {Text("Применить")}},
         dismissButton={TextButton(enabled=!busy,onClick={categoryPicker=false}) {Text("Отмена")}})
     confirmation?.let {choice->AlertDialog(onDismissRequest={if(!busy)confirmation=null},title={Text("Применить к ${totals.count} материалам?")},

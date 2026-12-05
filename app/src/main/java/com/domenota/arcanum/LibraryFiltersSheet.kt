@@ -60,10 +60,13 @@ internal fun LibraryFiltersSheet(catalog: CatalogDatabase,current: LibraryQuery,
         try {requireCatalogAccess(authorized);count=catalog.mediaDao().libraryCount(parsed().build(count=true));requireCatalogAccess(authorized)}
         catch(c: CancellationException) {throw c} catch(_: Exception) {error="Проверьте диапазоны и формат даты ГГГГ-ММ-ДД"}
     }
-    ModalBottomSheet(onDismissRequest=onClose,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)) {
+    ModalBottomSheet(onDismissRequest=onClose,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),dragHandle=null) {
         Column(Modifier.fillMaxWidth().heightIn(max=680.dp).navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal=16.dp),
             verticalArrangement=Arrangement.spacedBy(8.dp)) {
-            Text("Фильтры · ${draft.additionalFilterCount(fixedCategory,fixedCollection,fixedPerson,fixedTag,fixedWithoutCategory)}",style=MaterialTheme.typography.titleLarge)
+            Row(Modifier.fillMaxWidth().padding(top=8.dp),verticalAlignment=Alignment.CenterVertically) {
+                Text("Фильтры · ${draft.additionalFilterCount(fixedCategory,fixedCollection,fixedPerson,fixedTag,fixedWithoutCategory)}",style=MaterialTheme.typography.titleLarge,modifier=Modifier.weight(1f))
+                IconButton(onClick=onClose){Icon(Icons.Outlined.Close,"Закрыть")}
+            }
             if(fixedCategory==null && !fixedWithoutCategory) FilterDirectoryChoice(catalog,"CATEGORY",draft.categoryId,authorized) {draft=draft.copy(categoryId=it,withoutCategory=false)}
             if(fixedCollection==null) FilterDirectoryChoice(catalog,"COLLECTION",draft.collectionId,authorized) {draft=draft.copy(collectionId=it)}
             FilterSection("Теги",draft.includeTags.size+draft.excludeTags.size) {
@@ -81,7 +84,6 @@ internal fun LibraryFiltersSheet(catalog: CatalogDatabase,current: LibraryQuery,
             }
             FilterSection("Длительность",listOf(minDuration,maxDuration).count {it.isNotBlank()}) {
                 NumericFilter("От, секунд",minDuration) {minDuration=it};NumericFilter("До, секунд",maxDuration) {maxDuration=it}
-                Text("Только видео с известной длительностью.",style=MaterialTheme.typography.bodySmall)
             }
             FilterSwitch("Только избранное",draft.onlyFavorite) {draft=draft.copy(onlyFavorite=it)}
             FilterSwitch("Есть закладки",draft.hasAnnotations) {draft=draft.copy(hasAnnotations=it)}
@@ -92,7 +94,7 @@ internal fun LibraryFiltersSheet(catalog: CatalogDatabase,current: LibraryQuery,
             Row {
                 CatalogAction(Icons.Outlined.Refresh,"Сбросить",onClick={
                     draft=LibraryQuery(scope=current.scope,kind=current.kind,text=current.text,sort=current.sort,
-                        categoryId=fixedCategory,collectionId=fixedCollection,personId=fixedPerson,tagId=fixedTag,ascending=current.ascending,personLinks=current.personLinks,withoutCategory=fixedWithoutCategory)
+                        categoryId=fixedCategory,collectionId=fixedCollection,personId=fixedPerson,tagId=fixedTag,ascending=current.ascending,personLinks=current.personLinks,withoutCategory=fixedWithoutCategory,visualOnly=current.visualOnly,seasonNumber=current.seasonNumber)
                     after="";before="";minSize="";maxSize="";minDuration="";maxDuration=""
                 })
                 Button(enabled=error==null && count!=null,onClick={if(authorized())onApply(parsed())}) {Text("Показать материалы (${count ?: "…"})")}
@@ -122,8 +124,8 @@ private fun FilterSection(title: String,count: Int,content: @Composable ColumnSc
     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {Text(label,Modifier.weight(1f));Switch(value,onChange)}
 }
 @Composable
-internal fun FilterDirectoryChoice(catalog: CatalogDatabase,kind: String,selected: String?,authorized: ()->Boolean,onChange: (String?)->Unit) {
-    var expanded by remember {mutableStateOf(false)};var term by remember {mutableStateOf("")}
+internal fun FilterDirectoryChoice(catalog: CatalogDatabase,kind: String,selected: String?,authorized: ()->Boolean,direct:Boolean=false,onChange: (String?)->Unit) {
+    var expanded by remember {mutableStateOf(direct)};var term by remember {mutableStateOf("")}
     var rows by remember {mutableStateOf(emptyList<DirectoryRow>())}
     var label by remember(selected) {mutableStateOf<String?>(null)}
     LaunchedEffect(selected) {if(selected!=null)label=if(kind=="CATEGORY")catalog.relationsDao().category(selected)?.name else catalog.relationsDao().collection(selected)?.name}
@@ -131,15 +133,20 @@ internal fun FilterDirectoryChoice(catalog: CatalogDatabase,kind: String,selecte
         val flow=if(kind=="CATEGORY")catalog.relationsDao().categoryDirectory(catalogKey(term),200,0) else catalog.relationsDao().collections(catalogKey(term),200,0)
         flow.collect {requireCatalogAccess(authorized);rows=it}
     }
-    OutlinedButton(onClick={expanded=!expanded},modifier=Modifier.fillMaxWidth()) {
+    if(!direct)OutlinedButton(onClick={expanded=!expanded},modifier=Modifier.fillMaxWidth()) {
         Text((if(kind=="CATEGORY")"Категории" else "Коллекции")+": "+(label ?: "любые"),Modifier.weight(1f))
         Icon(if(expanded)Icons.Default.ExpandLess else Icons.Default.ExpandMore,null)
     }
     if(expanded) {
         OutlinedTextField(term,{term=it.take(120)},singleLine=true,label={Text("Поиск")})
         Column(Modifier.heightIn(max=180.dp).verticalScroll(rememberScrollState())) {
-            TextButton(onClick={onChange(null);expanded=false}) {Text("Любая")}
-            rows.forEach {row->TextButton(onClick={if(authorized()){onChange(row.id);expanded=false}}) {Text(row.name)}}
+            if(!direct)TextButton(onClick={onChange(null);expanded=false}) {Text("Любая")}
+            rows.forEach {row->
+                TextButton(onClick={if(authorized()){onChange(row.id);if(!direct)expanded=false}},modifier=Modifier.fillMaxWidth()) {
+                    if(direct)RadioButton(selected==row.id,onClick=null)
+                    Text(row.name,modifier=Modifier.weight(1f))
+                }
+            }
         }
     }
 }

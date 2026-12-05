@@ -60,7 +60,7 @@ internal fun PdfSearchPanel(pdf: NativePdfSession,pages: Int,authorized: ()->Boo
         if(job?.isActive==true)Text("Проверяется страница ${(page+1).coerceAtMost(pages)} из $pages")
         if(started)Text("В текущей выдаче: ${rows.size}")
         if(failed)Text("Поиск остановлен. Можно повторить.",color=MaterialTheme.colorScheme.error)
-        if(started && done && rows.isEmpty())Text("Совпадений нет. Если документ является сканом без текстового слоя, поиск недоступен. OCR не применяется.")
+        if(started && done && rows.isEmpty())Text("Совпадений нет")
         LazyColumn(Modifier.heightIn(max=360.dp)) {items(rows,key={"${it.page}:${it.start}"}) {match->
             ListItem(headlineContent={Text("Страница ${match.page+1}")},supportingContent={Text(match.context,maxLines=3)},
                 modifier=Modifier.clickable {if(authorized())onGo(match)})
@@ -98,13 +98,12 @@ internal fun PdfTextPanel(pdf: NativePdfSession,page: Int) {
     LaunchedEffect(pdf,page,start) {try {count=pdf.textLength(page);text=pdf.text(page,start,32768)}catch(c: CancellationException){throw c}catch(_: Exception){failed=true}}
     Column(Modifier.fillMaxWidth().padding(16.dp)) {
         Text("Текст страницы ${page+1}",style=MaterialTheme.typography.titleLarge)
-        if(failed)Text("Не удалось прочитать текст") else if(count==0)Text("Текстового слоя нет. Распознавание не выполняется.")
+        if(failed)Text("Не удалось прочитать текст") else if(count==0)Text("Текстового слоя нет")
         SelectionContainer {Text(text,Modifier.heightIn(max=380.dp).verticalScroll(rememberScrollState()))}
         Row {
             CatalogAction(Icons.Outlined.ChevronLeft,"Предыдущий фрагмент",enabled=start>0){start=(start-32768).coerceAtLeast(0)}
             CatalogAction(Icons.Outlined.ChevronRight,"Следующий фрагмент",enabled=start+32768<count){start+=32768}
         }
-        Text("Нажмите и удерживайте текст для выделения и копирования.",style=MaterialTheme.typography.bodySmall)
     }
 }
 @Composable
