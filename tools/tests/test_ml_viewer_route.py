@@ -28,7 +28,22 @@ class MlViewerRouteTest(unittest.TestCase):
         self.assertIn("AppSlider(", chrome)
         self.assertIn("useController = false", core)
         self.assertIn("38ced7faf658e82b8f486090f504bbda9804d592", viewer)
-        self.assertIn("GalleryV10Bottom(", viewer)
+        # The host now delegates both strips to one overlay. Follow the live
+        # invocation, then verify the actual lower-panel call in that component,
+        # not merely the existence of a GalleryV10Bottom declaration.
+        self.assertIn("ViewerActionOverlay(", viewer)
+        self.assertIn("visible=chrome && !locked && !fullscreen", viewer)
+        self.assertIn('video=item.kind=="VIDEO",landscape=isLandscape', viewer)
+        overlays = (SRC / "GalleryViewerV10Chrome.kt").read_text(encoding="utf-8")
+        overlay = overlays.split("internal fun BoxScope.ViewerActionOverlay(", 1)[1]
+        overlay = overlay.split("private fun GalleryVideoHeader(", 1)[0]
+        self.assertIn("if(!visible)return", overlay)
+        self.assertIn("if(video)GalleryVideoHeader(", overlay)
+        self.assertIn("else GalleryV10Header(", overlay)
+        self.assertIn("if(!video || !landscape)Box(Modifier.align(Alignment.BottomCenter)", overlay)
+        self.assertIn("GalleryV10Bottom(favorite,onShare,onTags,onFavorite,onDelete,onMenu)", overlay)
+        self.assertIn("galleryChromeState=chromeState", viewer)
+        self.assertIn("var chromeVisible by (galleryChromeState ?: localChromeState)", core)
         self.assertIn("GalleryV10Popup(", viewer)
         self.assertIn("ViewerMetadataField.TAGS", viewer)
         icons = (SRC / "GalleryViewerV10Icons.kt").read_text(encoding="utf-8")
