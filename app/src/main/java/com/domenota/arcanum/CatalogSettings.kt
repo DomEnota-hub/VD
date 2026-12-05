@@ -130,20 +130,18 @@ private data class SettingLink(val key: String,val title: String,val subtitle: S
     var seek by remember {mutableIntStateOf(prefs.getInt("seek_seconds",10).let {if(it in listOf(5,10,15,30))it else 10})}
     var hide by remember {mutableIntStateOf(prefs.getInt("hide_seconds",3).let {if(it in listOf(3,5,10))it else 3})}
     Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-        OptionSwitch("Автопереход к следующей серии",next) {if(authorized()){next=it;prefs.edit().putBoolean("series_auto_next",it).apply()}}
-        Text("Перемотка, секунд")
-        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-            listOf(5,10,15,30).forEach {n->FilterChip(seek==n,{if(authorized()){seek=n;prefs.edit().putInt("seek_seconds",n).apply()}},{Text("$n")})}
+        OptionSwitch("Автопереход",next) {if(authorized()){next=it;prefs.edit().putBoolean("series_auto_next",it).apply()}}
+        SettingsChoiceRow("Перемотка",seek.toString(),listOf(5,10,15,30).map{it.toString() to "$it сек."},authorized()) {
+            if(authorized()){seek=it.toInt();prefs.edit().putInt("seek_seconds",seek).apply()}
         }
-        Text("Скрытие управления, секунд")
-        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-            listOf(3,5,10).forEach {n->FilterChip(hide==n,{if(authorized()){hide=n;prefs.edit().putInt("hide_seconds",n).apply()}},{Text("$n")})}
+        SettingsChoiceRow("Скрытие управления",hide.toString(),listOf(3,5,10).map{it.toString() to "$it сек."},authorized()) {
+            if(authorized()){hide=it.toInt();prefs.edit().putInt("hide_seconds",hide).apply()}
         }
     }
 }
 @Composable private fun OptionSwitch(label: String,value: Boolean,onChange: (Boolean)->Unit) {
     Surface(shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surface) {
-        Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically) {Text(label,Modifier.weight(1f));Switch(value,onChange)}
+        Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {Icon(when(label){"Автопереход"->Icons.Outlined.SkipNext;"Крупная лента"->Icons.Outlined.ViewStream;else->Icons.Outlined.Label},null,tint=MaterialTheme.colorScheme.onSurfaceVariant);Text(label,Modifier.weight(1f));Switch(value,onChange)}
     }
 }
 

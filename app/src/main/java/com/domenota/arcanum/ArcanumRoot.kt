@@ -228,8 +228,6 @@ fun ArcanumRoot(
                     }
                     Destination.ABOUT -> {
                         Text(stringResource(R.string.version, BuildConfig.VERSION_NAME))
-                        Text(stringResource(R.string.offline_description))
-                        Text(stringResource(R.string.development_status), style = MaterialTheme.typography.bodySmall)
                         ComponentVersions()
                     }
                 }

@@ -25,6 +25,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.pluralStringResource
@@ -350,7 +351,7 @@ internal fun ImportConfirmationDialog(summary: SourceSummary, busy: Boolean,
                 Text(importSizeText(summary))
                 ImportMode.entries.forEach { option ->
                     Row(Modifier.fillMaxWidth().selectable(selected = mode == option,
-                        enabled = !busy, role = Role.RadioButton, onClick = { mode = option }),
+                        enabled = !busy, role = Role.RadioButton, onClick = { mode = option }).testTag("import_mode_${option.name}"),
                         verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(selected = mode == option, onClick = null, enabled = !busy)
                         Spacer(Modifier.width(8.dp))
@@ -385,7 +386,7 @@ internal fun ImportConfirmationDialog(summary: SourceSummary, busy: Boolean,
         },
         confirmButton = {
             Button(onClick = { if(onBatchConfirm!=null)onBatchConfirm(mode,plan,policy) else if(plan!=null)requireNotNull(onPlanConfirm).invoke(mode,plan) else onConfirm(mode) },
-                enabled = !busy && summary.count > 0 && (seriesId==null || plan!=null)) {
+                enabled = !busy && summary.count > 0 && (seriesId==null || plan!=null),modifier=Modifier.testTag("import_confirm_batch")) {
                 Text(if(mode==ImportMode.MOVE)"Переместить" else "Копировать")
             }
         },

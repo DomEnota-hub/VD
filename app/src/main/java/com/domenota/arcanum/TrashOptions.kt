@@ -6,6 +6,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.ui.Alignment
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -53,28 +56,32 @@ internal fun TrashOptions(catalog: CatalogDatabase,authorized: ()->Boolean) {
             current=value;pending=null;preview=null;error=false
         }else error=true
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-        Text("Срок хранения удалённых материалов",style=MaterialTheme.typography.titleMedium)
-        TrashRetention.entries.forEach {value->
-            Row {
-                RadioButton(selected=current==value,enabled=authorized(),onClick={
-                    if(!authorized() || current==value)return@RadioButton
-                    val shorter=(value.days ?: Int.MAX_VALUE)<(current.days ?: Int.MAX_VALUE)
-                    if(shorter) {
-                        pending=value;preview=null;error=false
-                        scope.launch {
-                            try {
-                                val result=catalog.trashDao().expiredTotals(value.expiredThrough(System.currentTimeMillis()))
-                                if(authorized() && pending==value)preview=result
-                            }catch(c: CancellationException){throw c}
-                            catch(_: Exception){error=true}
-                        }
-                    }else save(value)
-                })
-                Text(retentionLabel(value),Modifier.padding(top=14.dp))
+    val totals by remember(catalog){catalog.trashDao().observeTotals()}.collectAsState(TrashTotals(0,0))
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                Icon(Icons.Outlined.DeleteOutline,null,Modifier.size(32.dp),tint=MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(Formatter.formatFileSize(context,totals.bytes),style=MaterialTheme.typography.headlineMedium)
+                Text("${totals.count} материалов",color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        if(error)Text("Не удалось сохранить настройку или получить размер корзины.",color=MaterialTheme.colorScheme.error)
+        SettingsChoiceRow("Срок хранения",current.name,TrashRetention.entries.map{it.name to retentionLabel(it)},authorized()) {key->
+            val value=TrashRetention.valueOf(key)
+            if(authorized() && current!=value) {
+                val shorter=(value.days ?: Int.MAX_VALUE)<(current.days ?: Int.MAX_VALUE)
+                if(shorter) {
+                    pending=value;preview=null;error=false
+                    scope.launch {
+                        try {
+                            val result=catalog.trashDao().expiredTotals(value.expiredThrough(System.currentTimeMillis()))
+                            if(authorized() && pending==value)preview=result
+                        }catch(c:CancellationException){throw c}
+                        catch(_:Exception){error=true}
+                    }
+                }else save(value)
+            }
+        }
+        if(error)Text("Не удалось сохранить настройку",color=MaterialTheme.colorScheme.error)
     }
     pending?.let {value->
         AlertDialog(onDismissRequest={pending=null},title={Text("Сократить срок хранения?")},
@@ -111,8 +118,16 @@ internal fun TrashExpiryPanel(catalog: CatalogDatabase,authorized: ()->Boolean,r
             delay(30000)
         }
     }
-    Text("Корзина: ${totals.count} · ${Formatter.formatFileSize(context,totals.bytes)} · ${retentionLabel(retention)}",
-        style=MaterialTheme.typography.bodySmall)
+    Card(Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+            Icon(Icons.Outlined.DeleteOutline,null,Modifier.size(28.dp),tint=MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.weight(1f)) {
+                Text(Formatter.formatFileSize(context,totals.bytes),style=MaterialTheme.typography.headlineSmall)
+                Text("${totals.count} материалов",style=MaterialTheme.typography.bodySmall)
+            }
+            Text(retentionLabel(retention),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
     val through=cutoff
     if(expired.count>0 && through!=null) {
         Text("Срок истёк: ${expired.count} · ${Formatter.formatFileSize(context,expired.bytes)}",

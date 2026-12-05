@@ -64,6 +64,8 @@ internal fun SettingsChoiceRow(title: String,value: String,values: List<Pair<Str
     var value by remember(prefs,key){mutableStateOf(prefs.getBoolean(key,default))}
     Surface(shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surface) {
         Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically) {
+            Icon(when(key){"prefetch"->Icons.Outlined.PhotoLibrary;"animation"->Icons.Outlined.PlayCircleOutline;"night"->Icons.Outlined.DarkMode;else->Icons.Outlined.Settings},null,tint=MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(10.dp))
             Text(title,Modifier.weight(1f))
             Switch(value,{if(authorized()){value=it;prefs.edit().putBoolean(key,it).apply()}},enabled=authorized())
         }
@@ -84,8 +86,8 @@ internal fun SettingsChoiceRow(title: String,value: String,values: List<Pair<Str
 @Composable internal fun PhotoOptions(authorized: ()->Boolean) {
     val context=LocalContext.current;val prefs=remember(context){photoPrefs(context)}
     Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-        BooleanSetting("Предзагрузка соседних фотографий",prefs,"prefetch",true,authorized)
-        BooleanSetting("Воспроизводить GIF и WebP",prefs,"animation",true,authorized)
+        BooleanSetting("Предзагрузка",prefs,"prefetch",true,authorized)
+        BooleanSetting("GIF и WebP",prefs,"animation",true,authorized)
     }
 }
 @Composable internal fun PdfOptions(authorized: ()->Boolean) {

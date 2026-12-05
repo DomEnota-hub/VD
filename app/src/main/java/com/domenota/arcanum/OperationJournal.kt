@@ -5,6 +5,9 @@ import androidx.compose.material.icons.outlined.*
 import android.content.Context
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -66,15 +69,22 @@ internal fun OperationJournal(catalog: CatalogDatabase,authorized: ()->Boolean,o
         catch(_: Exception){failed=true}
     }
     Column(modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-        Row {
-            FilterChip(kind=="ALL",{kind="ALL";offset=0},{Text("Все")})
-            FilterChip(kind=="IMPORT",{kind="IMPORT";offset=0},{Text("Импорт")})
-            FilterChip(kind=="EXPORT",{kind="EXPORT";offset=0},{Text("Экспорт")})
-        }
-        Row {
-            FilterChip(kind=="REMOVAL",{kind="REMOVAL";offset=0},{Text("Удаление")})
+        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            Box(Modifier.weight(1f)) {
+                var open by remember{mutableStateOf(false)}
+                TextButton(onClick={open=true}) {
+                    Text(if(kind=="ALL")"Все операции" else journalKind(kind),maxLines=1)
+                    Icon(Icons.Outlined.ArrowDropDown,null)
+                }
+                DropdownMenu(open,{open=false}) {
+                    listOf("ALL","IMPORT","EXPORT","REMOVAL").forEach {value->
+                        DropdownMenuItem(text={Text(if(value=="ALL")"Все операции" else journalKind(value))},
+                            onClick={kind=value;offset=0;open=false},trailingIcon={if(kind==value)Icon(Icons.Outlined.Check,null)})
+                    }
+                }
+            }
             FilterChip(errors,{errors=!errors;offset=0},{Text("Ошибки")})
-            TextButton(enabled=!pruning,onClick={clear=true}){Text("Очистить")}
+            IconButton(enabled=!pruning,onClick={clear=true}){Icon(Icons.Outlined.DeleteSweep,"Очистить журнал")}
         }
         cleanupMessage?.let {Text(it,style=MaterialTheme.typography.bodySmall)}
         if(pruning)LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -82,19 +92,34 @@ internal fun OperationJournal(catalog: CatalogDatabase,authorized: ()->Boolean,o
         if(!ready && !failed)LinearProgressIndicator(Modifier.fillMaxWidth())
         if(failed)Text("Не удалось загрузить журнал",color=MaterialTheme.colorScheme.error)
         else if(ready && rows.isEmpty())Text("Нет операций по выбранным условиям")
-        LazyColumn(Modifier.weight(1f)) {
+        LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(6.dp)) {
             if(ready)items(rows,key={it.kind+":"+it.id}) {row->
-                ListItem(headlineContent={Text(row.name,maxLines=2)},
-                    supportingContent={Text(journalKind(row.kind)+" · "+journalState(row.state)+" · "+Formatter.formatFileSize(context,row.bytes.coerceAtLeast(0)))},
-                    trailingContent={CatalogAction(Icons.Outlined.Info,"Детали"){if(authorized())detail=row}})
-                HorizontalDivider()
+                Card(Modifier.fillMaxWidth().clickable(enabled=authorized()){detail=row}) {
+                    Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically,
+                        horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                        Surface(shape=MaterialTheme.shapes.small,color=MaterialTheme.colorScheme.surfaceVariant) {
+                            Box(Modifier.size(40.dp),contentAlignment=Alignment.Center) {
+                                Icon(when(row.kind){"IMPORT"->Icons.Outlined.FileDownload;"EXPORT"->Icons.Outlined.FileUpload;else->Icons.Outlined.DeleteOutline},null)
+                            }
+                        }
+                        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+                            Text(journalKind(row.kind),style=MaterialTheme.typography.labelLarge)
+                            Text(row.name,maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            Text(Formatter.formatFileSize(context,row.bytes.coerceAtLeast(0))+" · "+DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT).format(Date(row.startedAt)),
+                                style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        val failedRow=row.state in setOf("FAILED","UNKNOWN","REVIEW_REQUIRED") || row.error!=null
+                        Icon(if(failedRow)Icons.Outlined.ErrorOutline else if(row.unfinished)Icons.Outlined.Schedule else Icons.Outlined.CheckCircle,
+                            journalState(row.state),tint=if(failedRow)MaterialTheme.colorScheme.error else if(row.unfinished)MaterialTheme.colorScheme.onSurfaceVariant else Color(0xFF77B98A))
+                    }
+                }
             }
         }
-        Row {
+        if(offset>0 || rows.size==50)Row {
             CatalogAction(Icons.Outlined.ChevronLeft,"Назад",enabled=ready && offset>0){offset=(offset-50).coerceAtLeast(0)}
+            Spacer(Modifier.weight(1f))
             CatalogAction(Icons.Outlined.ChevronRight,"Далее",enabled=ready && rows.size==50){offset+=50}
         }
-        Text("Завершённые операции за 30 дней. Незавершённые остаются до разрешения.",style=MaterialTheme.typography.bodySmall)
     }
     detail?.let {row->
         AlertDialog(onDismissRequest={detail=null},title={Text(journalKind(row.kind))},text={Column {
@@ -103,7 +128,6 @@ internal fun OperationJournal(catalog: CatalogDatabase,authorized: ()->Boolean,o
             Text("Статус: "+journalState(row.state))
             Text("Размер: "+Formatter.formatFileSize(context,row.bytes.coerceAtLeast(0)))
             row.error?.let {Text("Код: $it")}
-            if(row.kind=="REMOVAL" && row.unfinished)Text("Повтор доступен в корзине для оставшегося материала.")
         }},confirmButton={TextButton(onClick={
             if(authorized()){
                 val batch=row.batchId
@@ -113,7 +137,7 @@ internal fun OperationJournal(catalog: CatalogDatabase,authorized: ()->Boolean,o
         }){Text(if(row.batchId!=null)"Открыть операцию" else "Закрыть")}},dismissButton={TextButton(onClick={detail=null}){Text("Назад")}})
     }
     if(clear)AlertDialog(onDismissRequest={clear=false},title={Text("Очистить завершённую историю?")},
-        text={Text("Записи полностью завершённых операций будут удалены из базы. Незавершённые очереди, частичные файлы и данные для восстановления останутся. Оригиналы и экспортированные файлы не удаляются.")},
+        text={Text("Удалить завершённые записи журнала? Незавершённые операции и файлы сохранятся.")},
         confirmButton={TextButton(onClick={
             clear=false
             if(authorized() && !pruning) {

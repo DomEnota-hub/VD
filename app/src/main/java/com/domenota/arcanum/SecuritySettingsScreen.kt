@@ -66,24 +66,14 @@ internal fun SecuritySettingsScreen(
                     }
             }
         }
-        Text(stringResource(R.string.security_auto_lock), style = MaterialTheme.typography.titleLarge)
         val timeoutLabels = listOf(R.string.security_timeout_now, R.string.security_timeout_15,
             R.string.security_timeout_30, R.string.security_timeout_60,
             R.string.security_timeout_300, R.string.security_timeout_900)
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(12.dp)) {
-                SecurityPolicy.timeouts.forEachIndexed { index, timeout ->
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = options.lockDelayMillis == timeout,
-                            enabled = enabled && access.mode.isProtected,
-                            onClick = { security.updateOptions(options.copy(lockDelayMillis = timeout)) })
-                        Text(stringResource(timeoutLabels[index]))
-                    }
-                }
-                Text(stringResource(R.string.security_screen_off_immediate),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall)
-            }
+        val timeouts=SecurityPolicy.timeouts.mapIndexed {index,timeout->timeout.toString() to stringResource(timeoutLabels[index])}
+        SettingsChoiceRow(stringResource(R.string.security_auto_lock),options.lockDelayMillis.toString(),timeouts,
+            enabled && access.mode.isProtected) {
+            val timeout=SecurityPolicy.timeouts.firstOrNull{value->value.toString()==it}
+            if(timeout!=null)security.updateOptions(options.copy(lockDelayMillis=timeout))
         }
         Text(stringResource(R.string.security_privacy), style = MaterialTheme.typography.titleLarge)
         Card(Modifier.fillMaxWidth()) {

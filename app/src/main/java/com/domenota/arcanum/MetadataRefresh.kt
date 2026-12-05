@@ -8,6 +8,10 @@ import android.os.ParcelFileDescriptor
 import androidx.exifinterface.media.ExifInterface
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -62,17 +66,36 @@ internal suspend fun refreshCatalogMetadata(context: Context,catalog: CatalogDat
 }
 @Composable internal fun MetadataOptions(catalog: CatalogDatabase,authorized: ()->Boolean) {
     val flow=remember(catalog){catalog.metadataDao().failedCount()}
-    val failed by flow.collectAsState(0)
+    val failed: Int? by flow.collectAsState(initial=null)
     val scope=rememberCoroutineScope()
     var message by remember {mutableStateOf<String?>(null)}
-    Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-        Text(if(failed==0)"Ошибок нет" else "Не удалось прочитать: $failed")
-        if(failed>0) Button(onClick={scope.launch {
-            if(authorized())try {
-                catalog.metadataDao().retryFailures()
-                message="Повтор поставлен в очередь."
-            }catch(c: CancellationException){throw c}catch(_: Exception){message="Не удалось поставить повтор."}
-        }},modifier=Modifier.fillMaxWidth()) {Text("Повторить")}
-        message?.let {Text(it)}
+    var retrying by remember {mutableStateOf(false)}
+    val count=failed
+    Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth().padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally,
+                verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                if(count==null)Text("Загрузка…",color=MaterialTheme.colorScheme.onSurfaceVariant)
+                else {
+                    Icon(if(count==0)Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline,null,
+                        modifier=Modifier.size(48.dp),tint=if(count==0)Color(0xFF77B98A) else MaterialTheme.colorScheme.error)
+                    Text(if(count==0)"Ошибок нет" else "Ошибки: $count",style=MaterialTheme.typography.headlineSmall)
+                    if(count>0)Button(enabled=!retrying && authorized(),onClick={
+                        retrying=true
+                        scope.launch {
+                            try {
+                                requireCatalogAccess(authorized)
+                                catalog.metadataDao().retryFailures()
+                                requireCatalogAccess(authorized)
+                                message="Повтор поставлен в очередь"
+                            }catch(c:CancellationException){throw c}
+                            catch(_:Exception){message="Не удалось повторить"}
+                            finally{retrying=false}
+                        }
+                    }){Icon(Icons.Outlined.Refresh,null);Spacer(Modifier.width(8.dp));Text("Повторить")}
+                }
+                message?.let{Text(it,style=MaterialTheme.typography.bodySmall)}
+            }
+        }
     }
 }
