@@ -164,7 +164,10 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
         }
     }
 
-    androidx.activity.compose.BackHandler(selecting) {selecting=false;rangeMode=false;rangeAnchor=null}
+    fun closeSelection() {
+        action {catalog.selectionDao().clear(session.selectionId);selecting=false;rangeMode=false;rangeAnchor=null}
+    }
+    androidx.activity.compose.BackHandler(selecting) {closeSelection()}
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if(!selecting) {
         if(section==LibraryScope.TRASH)TrashExpiryPanel(catalog,isAuthorized,retention)
@@ -270,7 +273,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
             }
         }
         if(selecting) {
-            BulkActions(catalog,session.selectionId,query,isAuthorized,onClose={selecting=false;rangeMode=false;rangeAnchor=null},onExportSelection=onExportSelection,
+            BulkActions(catalog,session.selectionId,query,isAuthorized,onClose=::closeSelection,onExportSelection=onExportSelection,
                 seriesId=collectionId.takeIf {seriesContext},rangeMode=rangeMode,
                 onRange={rangeMode=!rangeMode;rangeAnchor=null})
             if(rangeMode)Text(if(rangeAnchor==null)"Выберите начало диапазона" else "Выберите конец диапазона",style=MaterialTheme.typography.bodySmall)

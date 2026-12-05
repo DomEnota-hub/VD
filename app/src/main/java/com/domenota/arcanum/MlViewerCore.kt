@@ -169,6 +169,9 @@ internal fun LocalVideoPlayer(
     val latestAutoNext by rememberUpdatedState(onAutoNext)
     val itemId = item.id
     if (!authorized()) return
+    val preferences = remember(context) { context.getSharedPreferences("viewer_options", Context.MODE_PRIVATE) }
+    val seekIncrementMs = remember { preferences.getInt("seek_seconds",10).takeIf { it in listOf(5,10,15,30) }?.times(1000L) ?: 10000L }
+    val controllerTimeout = remember { preferences.getInt("hide_seconds",3).takeIf { it in listOf(3,5,10) }?.times(1000) ?: VideoPlayerUiPolicy.NATIVE_CONTROLLER_TIMEOUT_MS }
     val gestureThresholdPx = with(LocalDensity.current) { 24.dp.toPx() }
     val playButtonHalfPx = with(LocalDensity.current) { 32.dp.toPx() }
     val toolbarHalfPx = with(LocalDensity.current) { 20.dp.toPx() }
@@ -440,7 +443,7 @@ internal fun LocalVideoPlayer(
                     setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { visibility ->
                         chromeVisible = visibility == android.view.View.VISIBLE
                     })
-                    setControllerShowTimeoutMs(VideoPlayerUiPolicy.NATIVE_CONTROLLER_TIMEOUT_MS)
+                    setControllerShowTimeoutMs(controllerTimeout)
                     setShowRewindButton(false)
                     setShowFastForwardButton(false)
                     // Media3 restores the native button's alpha when playback state changes.
@@ -501,7 +504,7 @@ internal fun LocalVideoPlayer(
                 it.findViewById<AspectRatioFrameLayout>(androidx.media3.ui.R.id.exo_content_frame)
                     ?.setAspectRatio(forcedAspectRatio ?: sourceAspectRatio)
                 it.useController = !controlsLocked
-                it.setControllerShowTimeoutMs(VideoPlayerUiPolicy.NATIVE_CONTROLLER_TIMEOUT_MS)
+                it.setControllerShowTimeoutMs(controllerTimeout)
             },
             modifier = Modifier.fillMaxSize(),
         )
@@ -666,8 +669,8 @@ internal fun LocalVideoPlayer(
                         onTap = { toggleChrome() },
                         onDoubleTap = { tap ->
                             when {
-                                tap.x < size.width * .42f -> seekBy(-10_000L)
-                                tap.x > size.width * .58f -> seekBy(10_000L)
+                                tap.x < size.width * .42f -> seekBy(-seekIncrementMs)
+                                tap.x > size.width * .58f -> seekBy(seekIncrementMs)
                                 else -> toggleChrome()
                             }
                         },
@@ -1015,6 +1018,9 @@ internal fun ZoomablePhoto(
     onTap: () -> Unit = {},
 ) {
     if (!photos.canView()) return
+    val context = LocalContext.current
+    val animate = remember(context) { photoPrefs(context).getBoolean("animation", true) }
+    var animation by remember(item.id) { mutableStateOf<PhotoAnimation?>(null) }
     var decoded by remember(item.id) { mutableStateOf<DecodedPhoto?>(null) }
     var failed by remember(item.id) { mutableStateOf(false) }
     var scale by remember(item.id) { mutableFloatStateOf(1f) }
@@ -1025,6 +1031,7 @@ internal fun ZoomablePhoto(
         try {
             decoded = photos.photo(item)
             failed = decoded == null
+            if(animate && decoded!=null) animation=photos.animation(item)
         } catch (c: CancellationException) { throw c }
         catch (_: Exception) { failed = true }
         catch (_: OutOfMemoryError) { failed = true }
@@ -1092,19 +1099,13 @@ internal fun ZoomablePhoto(
         when {
             decoded != null -> {
                 val image = requireNotNull(decoded)
-                Image(
-                    bitmap = image.bitmap.asImageBitmap(),
-                    contentDescription = item.originalName,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            scaleX = scale
-                            scaleY = scale
-                            translationX = offset.x
-                            translationY = offset.y
-                        },
-                )
+                val transform = Modifier.fillMaxSize().graphicsLayer {
+                    scaleX = scale;scaleY = scale;translationX = offset.x;translationY = offset.y
+                }
+                val drawable=animation?.drawable
+                if(drawable!=null)AnimatedPhotoView(drawable,item.originalName,photos,transform)
+                else Image(bitmap=image.bitmap.asImageBitmap(),contentDescription=item.originalName,
+                    contentScale=ContentScale.Fit,modifier=transform)
 
                 if (showMetadata) Column(
                     modifier = Modifier

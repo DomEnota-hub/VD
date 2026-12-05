@@ -69,6 +69,7 @@ fun ArcanumRoot(
     CompositionLocalProvider(LocalRootChrome provides chrome) {
     ModalNavigationDrawer(
         drawerState = drawer,
+        gesturesEnabled = !chrome.hidden,
         drawerContent = {
             val dark = MaterialTheme.colorScheme.background.luminance() < .5f
             val panel = if (dark) Color(0xFF191A1F) else MaterialTheme.colorScheme.surface

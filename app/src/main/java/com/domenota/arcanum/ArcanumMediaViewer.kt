@@ -64,6 +64,15 @@ internal fun ArcanumMediaViewer(
     }
     val ids = queue.map { it.id }
     val pager = rememberPagerState(initialPage = ids.indexOf(item.id).coerceAtLeast(0), pageCount = { queue.size })
+    val prefetchContext=LocalContext.current
+    LaunchedEffect(item.id,ids) {
+        if(photoPrefs(prefetchContext).getBoolean("prefetch",true)) {
+            val index=ids.indexOf(item.id)
+            listOfNotNull(queue.getOrNull(index-1),queue.getOrNull(index+1)).filter {it.kind=="IMAGE"}.forEach {neighbor->
+                if(authorized())try{photos.prefetch(neighbor)}catch(c:CancellationException){throw c}catch(_:Exception){}
+            }
+        }
+    }
     var pagerReady by remember(ids) { mutableStateOf(false) }
     var chrome by rememberSaveable { mutableStateOf(true) }
     var zoomed by remember { mutableStateOf(false) }

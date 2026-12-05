@@ -41,12 +41,11 @@ internal fun BulkActions(catalog: CatalogDatabase,session: String,query: Library
         busy=true;scope.launch {try {requireCatalogAccess(authorized);block();requireCatalogAccess(authorized)}
             catch(c: CancellationException){throw c}catch(_: Exception){error=true}finally{busy=false}}
     }
-    var filterCount by remember(query) { mutableStateOf<Long?>(null) }
-    LaunchedEffect(query,totals.count) {
-        if(authorized()) filterCount=try { catalog.mediaDao().libraryCount(query.build(count=true)).toLong() }
-        catch(c:CancellationException){throw c}catch(_:Exception){null}
+    var all by remember(query) { mutableStateOf(false) }
+    LaunchedEffect(query,totals.count,busy) {
+        if(authorized()) all=try { bulk.allSelected(session,query) }
+        catch(c:CancellationException){throw c}catch(_:Exception){false}
     }
-    val all=filterCount?.let { it>0 && totals.count.toLong()>=it }==true
     Column(verticalArrangement=Arrangement.spacedBy(2.dp)) {
         Row(verticalAlignment=Alignment.CenterVertically) {
             IconButton(enabled=!busy,onClick=onClose) {Icon(Icons.Outlined.Close,"Выйти из выбора")}
@@ -68,6 +67,7 @@ internal fun BulkActions(catalog: CatalogDatabase,session: String,query: Library
     if(menu) ModalBottomSheet(onDismissRequest={menu=false},sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)) {
         fun choose(value:String){menu=false;confirmation=value}
         val tiles=buildList {
+            if(!all)add(BulkTile("Снять все",Icons.Outlined.Clear,{menu=false;action {catalog.selectionDao().clear(session);undo=false}}))
             if(query.scope==LibraryScope.TRASH) {
                 add(BulkTile("Восстановить",Icons.Outlined.Restore,{choose("RESTORE")}))
                 if(TransferAcceptance.PERMANENT_TRASH_PURGE)add(BulkTile("Удалить навсегда",Icons.Outlined.DeleteForever,{choose("PURGE")},true))

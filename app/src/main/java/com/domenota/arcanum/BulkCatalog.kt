@@ -10,6 +10,15 @@ internal class BulkCatalog(private val db: CatalogDatabase,private val authorize
     private suspend fun write(block: ()->Unit)=withContext(Dispatchers.IO) {db.withTransaction {
         requireCatalogAccess(authorized);block();requireCatalogAccess(authorized)
     }}
+    suspend fun allSelected(session:String,query:LibraryQuery):Boolean=withContext(Dispatchers.IO) {
+        requireCatalogAccess(authorized)
+        val plan=query.statementForRead()
+        val sql="SELECT COUNT(*), SUM(CASE WHEN EXISTS (SELECT 1 FROM selection_entries s WHERE s.sessionId=? AND s.mediaId=chosen.id) THEN 1 ELSE 0 END) FROM (${plan.sql}) chosen"
+        val all=db.openHelper.readableDatabase.query(androidx.sqlite.db.SimpleSQLiteQuery(sql,(listOf(session)+plan.args).toTypedArray())).use {cursor->
+            cursor.moveToFirst() && cursor.getLong(0)>0 && cursor.getLong(0)==cursor.getLong(1)
+        }
+        requireCatalogAccess(authorized);all
+    }
     suspend fun selectAll(session: String,query: LibraryQuery) {
         val plan=query.statementForRead()
         write {db.openHelper.writableDatabase.execSQL("INSERT OR IGNORE INTO selection_entries(sessionId,mediaId,createdAt) SELECT ?,id,? FROM (${plan.sql}) chosen",

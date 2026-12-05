@@ -5,7 +5,7 @@ internal data class SeekFeedbackState(
     val revision: Int = 0,
 ) {
     fun show(deltaMs: Long): SeekFeedbackState = copy(
-        message = if (deltaMs < 0L) "−10 с" else "+10 с",
+        message = (if (deltaMs < 0L) "−" else "+") + kotlin.math.abs(deltaMs / 1000L) + " с",
         revision = revision + 1,
     )
 
