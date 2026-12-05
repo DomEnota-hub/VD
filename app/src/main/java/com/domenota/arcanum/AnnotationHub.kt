@@ -115,5 +115,6 @@ internal fun AnnotationHub(catalog: CatalogDatabase,authorized: ()->Boolean,modi
     removal?.let {row->AlertDialog(onDismissRequest={removal=null},title={Text("Удалить закладку?")},
         text={Text("Исходный материал останется без изменений.")},confirmButton={TextButton(onClick={action {catalog.annotationDao().removeAnnotation(row.kind,row.id,row.mediaId,authorized);removal=null}}) {Text("Удалить")}},
         dismissButton={TextButton(onClick={removal=null}) {Text("Отмена")}})}
-    error?.let {message->AlertDialog(onDismissRequest={error=null},title={Text("Закладки")},text={Text(message)},confirmButton={TextButton(onClick={error=null}) {Text("Понятно")}})}
+    val notices=LocalArcanumNotices.current
+    error?.let {message->LaunchedEffect(message){notices?.show(message,true);error=null}}
 }

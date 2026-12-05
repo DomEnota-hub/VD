@@ -357,6 +357,10 @@ class MainActivity : FragmentActivity() {
                         lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
                         security.requestBiometric(automatic = true)) showPrompt()
                 }
+                val notices=remember{ArcanumNotices()}
+                LaunchedEffect(route,foreground){if(route!=EntryScreen.CATALOG || !foreground)notices.clear()}
+                CompositionLocalProvider(LocalArcanumNotices provides notices) {
+                Box(Modifier.fillMaxSize()) {
                 SecuritySurface(access, setup, security.biometricAvailable && !security.promptCancelling, security.busy,
                     remaining, security.resetToken, security.error, actions,
                     unlockPromptWaiting = security.unlockPromptWaiting) {
@@ -376,7 +380,7 @@ class MainActivity : FragmentActivity() {
                                 showMessage=!(queueOpen && moveOwner.target==null && moveOwner.messageBatch!=null))
                             diagnosticMessage?.let { message ->
                                 LaunchedEffect(message) {
-                                    android.widget.Toast.makeText(this@MainActivity,message,android.widget.Toast.LENGTH_SHORT).show()
+                                    notices.show(message,message.startsWith("Не удалось") || message.contains("недоступен"))
                                     diagnosticMessage=null
                                 }
                             }
@@ -505,6 +509,9 @@ class MainActivity : FragmentActivity() {
                             }
                         }
                     }
+                }
+                if(route==EntryScreen.CATALOG && canUseImportUi())ArcanumNoticeHost(notices)
+                }
                 }
             }
         }

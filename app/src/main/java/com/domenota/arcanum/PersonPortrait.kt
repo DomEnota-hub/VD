@@ -6,8 +6,28 @@ import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
+import androidx.compose.material.icons.outlined.*
+import androidx.paging.Pager
+import androidx.paging.PagingConfig
+import androidx.paging.compose.collectAsLazyPagingItems
+import androidx.paging.compose.itemKey
+import kotlin.math.roundToInt
+import com.domenota.arcanum.designsystem.AppSlider
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.*
@@ -77,37 +97,135 @@ internal class PersonPortraitStore(context: Context,private val authorized: ()->
 }
 
 @Composable internal fun PortraitPicker(catalog: CatalogDatabase,authorized: ()->Boolean,onClose: ()->Unit,onChoose: (String)->Unit) {
-    val context=LocalContext.current;val photos=remember {PrivatePhotos(context,authorized)};val scope=rememberCoroutineScope()
-    var term by remember {mutableStateOf("")};var page by remember {mutableIntStateOf(0)}
-    var kind by remember {mutableStateOf(LibraryKind.IMAGE)};var rows by remember {mutableStateOf(emptyList<MediaEntity>())}
-    var video by remember {mutableStateOf<MediaEntity?>(null)};var seconds by remember {mutableStateOf("0")}
-    var busy by remember {mutableStateOf(false)};var error by remember {mutableStateOf(false)}
-    LaunchedEffect(term,kind,page) {try {
-        delay(250);requireCatalogAccess(authorized)
-        rows=catalog.mediaDao().libraryRows(LibraryQuery(kind=kind,text=term).page(100,page*100));requireCatalogAccess(authorized)
-    }catch(c: CancellationException){throw c}catch(_: Exception){error=true}}
-    fun choose(item: MediaEntity,time: Long=0) {
-        if(busy || !authorized())return
-        busy=true;scope.launch {try {
-            val image=if(item.kind=="VIDEO")photos.frame(item,time)else photos.thumbnail(item)
-            val name=PersonPortraitStore(context,authorized).create(image)
-            requireCatalogAccess(authorized);onChoose(name)
-        }catch(c: CancellationException){throw c}catch(_: Exception){error=true}finally{busy=false}}
+    if(!authorized())return
+    val context=LocalContext.current
+    val photos=remember(catalog){PrivatePhotos(context,authorized)}
+    DisposableEffect(photos){onDispose{photos.clearMemory()}}
+    val scope=rememberCoroutineScope()
+    var term by remember {mutableStateOf("")}
+    var search by remember {mutableStateOf(false)}
+    var kind by remember {mutableStateOf(LibraryKind.IMAGE)}
+    var selected by remember {mutableStateOf<MediaEntity?>(null)}
+    var frameTime by remember {mutableFloatStateOf(0f)}
+    var image by remember {mutableStateOf<Bitmap?>(null)}
+    var busy by remember {mutableStateOf(false)}
+    var loading by remember {mutableStateOf(false)}
+    var error by remember {mutableStateOf(false)}
+    var cropping by remember {mutableStateOf(false)}
+    val query=remember(term,kind){LibraryQuery(kind=kind,text=term)}
+    val rows=remember(catalog,query){Pager(PagingConfig(60,12,enablePlaceholders=false,maxSize=240)){
+        catalog.mediaDao().libraryPages(query.build())
+    }.flow}.collectAsLazyPagingItems()
+    LaunchedEffect(selected?.id,frameTime,cropping){
+        val item=selected ?: return@LaunchedEffect
+        if(cropping)return@LaunchedEffect
+        image=null;loading=true;error=false
+        try {
+            if(item.kind=="VIDEO")delay(180)
+            requireCatalogAccess(authorized)
+            val decoded=if(item.kind=="VIDEO")photos.frame(item,frameTime.toLong().coerceAtLeast(0),1024) else photos.photo(item).bitmap
+            requireCatalogAccess(authorized); image=decoded
+            if(item.kind=="IMAGE")cropping=true
+        } catch(c:CancellationException){throw c} catch(_:Exception){error=true} finally {loading=false}
     }
-    AlertDialog(onDismissRequest={if(!busy)onClose()},title={Text("Фото человека")},text={Column {
-        OutlinedTextField(term,{term=it.take(120);page=0},label={Text("Поиск в медиатеке")},singleLine=true,enabled=!busy)
-        Row {FilterChip(kind==LibraryKind.IMAGE,{kind=LibraryKind.IMAGE;page=0},{Text("Фото")});FilterChip(kind==LibraryKind.VIDEO,{kind=LibraryKind.VIDEO;page=0},{Text("Кадр видео")})}
-        LazyColumn(Modifier.heightIn(max=300.dp)) {items(rows,key={it.id}) {item->
-            ListItem(headlineContent={Text(item.title)},leadingContent={Box(Modifier.size(48.dp)) {PrivateMediaThumbnail(item,photos,ContentScale.Crop) {}}},
-                modifier=Modifier.clickable(enabled=!busy) {if(item.kind=="VIDEO"){video=item;seconds="0"}else choose(item)})
-        }}
-        Row {TextButton(enabled=page>0 && !busy,onClick={page--}) {Text("Предыдущие")};TextButton(enabled=rows.size==100 && !busy,onClick={page++}) {Text("Следующие")}}
-        if(error)Text("Не удалось создать фото. Исходник не изменён.",color=MaterialTheme.colorScheme.error)
-        if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
-    }},confirmButton={},dismissButton={TextButton(enabled=!busy,onClick=onClose) {Text("Отмена")}})
-    video?.let {item->AlertDialog(onDismissRequest={if(!busy)video=null},title={Text("Выбрать кадр")},
-        text={OutlinedTextField(seconds,{seconds=it.take(24)},label={Text("Позиция в секундах")},singleLine=true)},
-        confirmButton={TextButton(enabled=!busy && parseSeconds(seconds)?.let {it>=0 && (item.durationMs==null || it<=item.durationMs!!)}==true,
-            onClick={choose(item,parseSeconds(seconds)!!);video=null}) {Text("Использовать кадр")}},
-        dismissButton={TextButton(enabled=!busy,onClick={video=null}) {Text("Отмена")}})}
+    fun back(){
+        if(busy)return
+        if(cropping && selected?.kind=="VIDEO")cropping=false
+        else if(selected!=null){selected=null;image=null;cropping=false;frameTime=0f;error=false}
+        else onClose()
+    }
+    Dialog(onDismissRequest=::back,properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false,securePolicy=SecureFlagPolicy.Inherit)){
+        Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background){
+            Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                Row(verticalAlignment=Alignment.CenterVertically){
+                    IconButton(onClick=::back,enabled=!busy){Icon(Icons.Outlined.ArrowBack,"Назад")}
+                    Text(if(cropping)"Настройка аватара" else if(selected!=null)"Выбрать кадр" else "Выбор аватара",Modifier.weight(1f),style=MaterialTheme.typography.titleLarge)
+                    if(selected==null)IconButton(onClick={search=!search}){Icon(Icons.Outlined.Search,"Поиск")}
+                }
+                if(error)Text("Не удалось подготовить изображение. Исходник не изменён.",color=MaterialTheme.colorScheme.error)
+                val ready=image
+                if(cropping && ready!=null){
+                    key(ready){
+                        AvatarCrop(ready,Modifier.weight(1f),busy,onApply={cropped->
+                            busy=true;scope.launch{
+                                try{requireCatalogAccess(authorized);val name=PersonPortraitStore(context,authorized).create(cropped);requireCatalogAccess(authorized);onChoose(name)}
+                                catch(c:CancellationException){throw c}catch(_:Exception){error=true}finally{if(cropped!==ready)cropped.recycle();busy=false}
+                            }
+                        })
+                    }
+                } else if(selected!=null){
+                    Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center){
+                        if(ready!=null)Image(ready.asImageBitmap(),null,Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
+                        if(loading)CircularProgressIndicator()
+                    }
+                    val duration=(selected?.durationMs ?: 0L).coerceAtLeast(0L)
+                    if(selected?.kind=="VIDEO" && duration>0){
+                        AppSlider(frameTime,{frameTime=it},Modifier.fillMaxWidth(),valueRange=0f..duration.toFloat())
+                        Text(galleryVideoClock(frameTime.toLong()))
+                    }
+                    Button(onClick={cropping=true},enabled=ready!=null && !loading,modifier=Modifier.fillMaxWidth()){Text("Использовать кадр")}
+                } else {
+                    if(search || term.isNotBlank())OutlinedTextField(term,{term=it.take(120)},placeholder={Text("Поиск в медиатеке")},singleLine=true,modifier=Modifier.fillMaxWidth())
+                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        FilterChip(kind==LibraryKind.IMAGE,{kind=LibraryKind.IMAGE},{Text("Фото")})
+                        FilterChip(kind==LibraryKind.VIDEO,{kind=LibraryKind.VIDEO},{Text("Видео")})
+                    }
+                    LazyVerticalGrid(GridCells.Adaptive(104.dp),Modifier.weight(1f),horizontalArrangement=Arrangement.spacedBy(4.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                        items(rows.itemCount,key=rows.itemKey{it.id}){index->
+                            rows[index]?.let{item->
+                                Card(Modifier.clickable{if(authorized()){selected=item;frameTime=0f;cropping=false;image=null}}){
+                                    Box(Modifier.fillMaxWidth().aspectRatio(1f)){PrivateMediaThumbnail(item,photos,ContentScale.Crop){}}
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable private fun AvatarCrop(bitmap:Bitmap,modifier:Modifier,busy:Boolean,onApply:(Bitmap)->Unit){
+    var zoom by remember(bitmap){mutableFloatStateOf(1f)}
+    // Pan is represented in crop-radius units, independent of screen size.
+    var offset by remember(bitmap){mutableStateOf(Offset.Zero)}
+    val image=remember(bitmap){bitmap.asImageBitmap()}
+    val minSide=minOf(bitmap.width,bitmap.height).toFloat()
+    fun clamp(value:Offset,z:Float):Offset {
+        val x=(bitmap.width/minSide*z-1f).coerceAtLeast(0f)
+        val y=(bitmap.height/minSide*z-1f).coerceAtLeast(0f)
+        return Offset(value.x.coerceIn(-x,x),value.y.coerceIn(-y,y))
+    }
+    Column(modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally){
+        Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center){
+            Canvas(Modifier.fillMaxSize().pointerInput(bitmap,busy){
+                if(!busy)detectTransformGestures{_,pan,scale,_->
+                    val radius=(minOf(size.width,size.height)*.43f).coerceAtLeast(1f)
+                    val z=(zoom*scale).coerceIn(1f,6f)
+                    offset=clamp(offset*(z/zoom)+pan/radius,z);zoom=z
+                }
+            }){
+                val radius=(minOf(size.width,size.height)*.43f).coerceAtLeast(1f)
+                val center=Offset(size.width/2,size.height/2)
+                val factor=radius*2/minSide*zoom
+                val width=(bitmap.width*factor).roundToInt().coerceAtLeast(1)
+                val height=(bitmap.height*factor).roundToInt().coerceAtLeast(1)
+                val cx=center.x+offset.x*radius;val cy=center.y+offset.y*radius
+                drawImage(image,dstOffset=IntOffset((cx-width/2f).roundToInt(),(cy-height/2f).roundToInt()),dstSize=IntSize(width,height))
+                val mask=Path().apply{fillType=PathFillType.EvenOdd;addRect(Rect(0f,0f,size.width,size.height));addOval(Rect(center.x-radius,center.y-radius,center.x+radius,center.y+radius))}
+                drawPath(mask,Color.Black.copy(alpha=.68f))
+                drawCircle(Color(0xFFFFC000),radius,center,style=Stroke(2.dp.toPx()))
+            }
+        }
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+            TextButton(onClick={zoom=1f;offset=Offset.Zero},enabled=!busy){Text("Сбросить")}
+            Spacer(Modifier.weight(1f))
+            Button(enabled=!busy,onClick={
+                val side=(minSide/zoom).roundToInt().coerceIn(1,minOf(bitmap.width,bitmap.height))
+                val left=(bitmap.width/2f-offset.x*minSide/(2*zoom)-side/2f).roundToInt().coerceIn(0,bitmap.width-side)
+                val top=(bitmap.height/2f-offset.y*minSide/(2*zoom)-side/2f).roundToInt().coerceIn(0,bitmap.height-side)
+                onApply(Bitmap.createBitmap(bitmap,left,top,side,side))
+            }){Text("Применить")}
+        }
+    }
 }

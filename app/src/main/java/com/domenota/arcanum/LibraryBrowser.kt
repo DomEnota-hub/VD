@@ -124,6 +124,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     var error by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val notices=LocalArcanumNotices.current
     val keyboard = LocalSoftwareKeyboardController.current
     val photos = remember(catalog) { PrivatePhotos(context, isAuthorized) }
     DisposableEffect(photos) { onDispose { photos.clearMemory() } }
@@ -164,7 +165,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 if (!isAuthorized()) throw ImportAccessDenied()
                 block()
             } catch (c: CancellationException) { throw c }
-            catch (_: Exception) { error = true }
+            catch (_: Exception) { error = true; (context.applicationContext as? ArcanumApplication)?.diagnostics?.record(DiagnosticArea.UI,DiagnosticEvent.UI_ACTION_FAILED) }
             finally { busy = false }
         }
     }
@@ -302,7 +303,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                     val inProgress=catalog.mediaDao().libraryRows(ordered.copy(scope=LibraryScope.CONTINUE).page(1,0)).firstOrNull()
                     val target=inProgress ?: catalog.mediaDao().libraryRows(ordered.page(1,0)).firstOrNull()
                     if(target!=null && isAuthorized()) {autoPlay=true;viewing=target}
-                    else if(isAuthorized()) android.widget.Toast.makeText(context,"Все серии просмотрены или нет подходящих видео",android.widget.Toast.LENGTH_SHORT).show()
+                    else if(isAuthorized()) notices?.show("Все серии просмотрены или нет подходящих видео")
                 }
             },modifier=Modifier.fillMaxWidth()) {Text("Продолжить просмотр")}
         }

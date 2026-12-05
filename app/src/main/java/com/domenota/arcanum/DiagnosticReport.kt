@@ -26,7 +26,7 @@ internal fun diagnosticReport(format: DiagnosticFormat, build: DiagnosticBuild,
     fun cell(value: String) = value.replace("|", "/").replace("\r", " ").replace("\n", " ")
     return buildString {
         if (format == DiagnosticFormat.JSON) {
-            append("{\"schema\":1,\"version\":").append(quote(build.version))
+            append("{\"schema\":2,\"version\":").append(quote(build.version))
             append(",\"versionCode\":").append(build.versionCode)
             append(",\"commit\":").append(quote(build.commit))
             append(",\"sdk\":").append(build.sdk)

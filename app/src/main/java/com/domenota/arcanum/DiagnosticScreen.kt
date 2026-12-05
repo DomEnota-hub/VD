@@ -20,6 +20,7 @@ import java.util.Locale
 @Composable
 internal fun DiagnosticScreen(journal: DiagnosticJournal, authorized: () -> Boolean,
     onExport: ((DiagnosticFormat)->Unit)? = null) {
+    var crashDetails by remember(journal){mutableStateOf<String?>(null)}
     var rows by remember(journal) { mutableStateOf(emptyList<DiagnosticEntry>()) }
     var extended by remember(journal) { mutableStateOf(journal.extended) }
     var errors by remember { mutableStateOf(false) }
@@ -36,10 +37,10 @@ internal fun DiagnosticScreen(journal: DiagnosticJournal, authorized: () -> Bool
             try {
                 val snapshot = withContext(Dispatchers.IO) {
                     if (!authorized()) throw ImportAccessDenied()
-                    journal.snapshot()
+                    journal.snapshot() to journal.crashDetails()
                 }
                 if (!authorized()) break
-                rows = snapshot.asReversed()
+                rows = snapshot.first.asReversed();crashDetails=snapshot.second
                 dropped = journal.droppedCount()
                 failed = false
             } catch (c: CancellationException) { throw c }
@@ -76,7 +77,7 @@ internal fun DiagnosticScreen(journal: DiagnosticJournal, authorized: () -> Bool
         if (dropped > 0) Text("Пропущено записей: $dropped", color = MaterialTheme.colorScheme.error)
         if (failed) Text("Журнал недоступен", color = MaterialTheme.colorScheme.error)
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if(!journal.crashDetails().isNullOrBlank())item { Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) { Text("Последний сбой",color=MaterialTheme.colorScheme.error); Text(journal.crashDetails().orEmpty(),style=MaterialTheme.typography.bodySmall) } } }
+            if(!crashDetails.isNullOrBlank())item { var expanded by remember {mutableStateOf(false)}; Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) { TextButton(onClick={expanded=!expanded}){Text(if(expanded)"Скрыть отчёт о сбое" else "Последний сбой",color=MaterialTheme.colorScheme.error)}; if(expanded)Text(crashDetails.orEmpty(),style=MaterialTheme.typography.bodySmall) } } }
             items(filtered.take(limit)) { row ->
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -111,7 +112,7 @@ internal fun DiagnosticScreen(journal: DiagnosticJournal, authorized: () -> Bool
         confirmButton = { TextButton(onClick = {
             clear = false
             if (authorized()) scope.launch {
-                try { withContext(Dispatchers.IO) { journal.clear() }; if (authorized()) rows = emptyList() }
+                try { withContext(Dispatchers.IO) { journal.clear() }; if (authorized()) { rows = emptyList(); crashDetails=null } }
                 catch (c: CancellationException) { throw c }
                 catch (_: Exception) { failed = true }
             }

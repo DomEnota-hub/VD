@@ -31,6 +31,7 @@ internal class MoveOwner: ViewModel() {
 @Composable
 internal fun MoveConfirmation(owner: MoveOwner,onConfirm: () -> Unit,onGrantWrite: () -> Unit,showMessage:Boolean=true) {
     val context=androidx.compose.ui.platform.LocalContext.current
+    val notices=LocalArcanumNotices.current
     val row=owner.target
     if(row!=null && !owner.busy && owner.prepared==null && owner.message==null) AlertDialog(onDismissRequest=owner::cancelTarget,
         title={Text("Завершить перенос?")},
@@ -39,7 +40,7 @@ internal fun MoveConfirmation(owner: MoveOwner,onConfirm: () -> Unit,onGrantWrit
         dismissButton={TextButton(enabled=!owner.busy,onClick=owner::cancelTarget) {Text("Оставить оригинал")}})
     if(showMessage && row==null)owner.message?.let { message ->
         LaunchedEffect(message) {
-            android.widget.Toast.makeText(context,message,android.widget.Toast.LENGTH_LONG).show()
+            notices?.show(message,message.startsWith("Не удалось") || message.contains("не поддерживает"))
             owner.message=null
         }
     }
