@@ -76,6 +76,20 @@ class SecuritySurfaceTest {
         compose.onNodeWithText(catalog).assertDoesNotExist()
     }
 
+    @Test fun keypadSubmitsOnlyCompletePinAndDoesNotGrantCatalogAccess() {
+        access.value = AccessState(ProtectionMode.PIN, false, pinLength = 6)
+        step.value = SetupStep.COMPLETE
+        render()
+        "24681".forEach { digit ->
+            compose.onNodeWithText(digit.toString()).assertIsEnabled().performClick()
+            compose.waitForIdle()
+            compose.runOnIdle { assertNull(submittedPin) }
+        }
+        compose.onNodeWithText("0").assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals("246810", submittedPin) }
+        compose.onNodeWithText(catalog).assertDoesNotExist()
+    }
+
     @Test fun sharedReauthorizationScreenUsesSamePinPadButDifferentRequest() {
         compose.setContent {
             ArcanumTheme {

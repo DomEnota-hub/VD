@@ -85,11 +85,28 @@ class MainActivityWakeGateTest {
     }
 
     private fun unlock() {
-        // Exercise the new real keypad, rather than relying on IME focus in the wake fixture.
-        compose.onNodeWithTag(SecurityTags.PIN).assertIsEnabled()
-        "246810".forEach { digit -> compose.onNodeWithText(digit.toString()).assertIsEnabled().performClick() }
-        compose.waitUntil(15_000) { vm.foreground && vm.access.value.unlocked && !vm.busy }
-        compose.waitUntil(15_000) { compose.onAllNodesWithTag("library_item_wake-fixture").fetchSemanticsNodes().isNotEmpty() }
+        // Keep lifecycle tests on the established editable PIN path. The pad is
+        // exercised separately by SecuritySurfaceTest. A raw VM predicate does
+        // not synchronize the Compose host; poll the actual semantics instead.
+        compose.runOnIdle {
+            assertTrue("Foreground must permit PIN submission", vm.foreground)
+            assertFalse("PIN must still be required", vm.access.value.unlocked)
+        }
+        compose.onNodeWithTag(SecurityTags.PIN).assertIsEnabled().performTextInput("246810")
+        try {
+            compose.waitUntil(15_000) {
+                compose.onAllNodesWithTag("library_item_wake-fixture").fetchSemanticsNodes().isNotEmpty()
+            }
+        } catch (timeout: ComposeTimeoutException) {
+            val state = compose.runOnIdle {
+                "foreground=${vm.foreground}, unlocked=${vm.access.value.unlocked}, busy=${vm.busy}, hasError=${vm.error != null}"
+            }
+            throw AssertionError("PIN-to-library timeout: $state", timeout)
+        }
+        compose.runOnIdle {
+            assertTrue("Catalog requires authenticated foreground", vm.foreground && vm.access.value.unlocked)
+            assertFalse("Authentication must have completed", vm.busy)
+        }
     }
     private fun signal(action: String) {
         app.sendBroadcast(Intent(action))

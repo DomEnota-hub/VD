@@ -10,6 +10,8 @@ CI150 recovery: Core/App failed on external SDK resolution (App HTTP 429); UI ex
 - Native/device: не является обязательной автоматической проверкой по решению владельца; сценарии сохранены, фактическое системное поведение не объявляется проверенным. После успешных пяти автоматических этапов допускается private signed preview прежним ключом для ручной приёмки на телефоне. Проверять update без uninstall, PIN/HOME/recents, системные permissions, SAF/MediaStore реальный MOVE, фоновые import/export, purge и восстановление только на disposable fixtures; важные данные не использовать до успешной ручной приёмки. Не считать signed preview публичным финальным release.
 - Артефакты: arcanum-TIER-STAGE-SHA; Build содержит APK, остальные свои отчёты. Не подписывать APK от failed Build или с незавершёнными обязательными Core/App/UI/Lint. Не передавать ключи/пароли в CI. Новый Full не нужен только для retry отдельного failed job; при кодовом изменении проверить зависимые этапы и точную привязку итоговых результатов.
 
+CI151: Build/Lint/Core/App and shared SDK preparation passed; UI 32/42, all ten WakeGate invocations timed out on the newly introduced raw VM predicate before lifecycle assertions. Restore established editable PIN route and synchronized semantics polling in WakeGate, retain lifecycle checks, add main-thread state assertions and non-secret diagnostic state on timeout. Add separate keypad component regression (not part of wake-only scope). No production security change. Targeted UI wake run first; new keypad regression and full UI acceptance remain required before release.
+
 ---
 
 # UI-001 mandatory preflight
