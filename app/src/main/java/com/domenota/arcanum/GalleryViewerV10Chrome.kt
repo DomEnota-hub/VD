@@ -207,11 +207,12 @@ internal fun GalleryV10Popup(
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()
         .onGloballyPositioned { rootTopPx = it.positionInRoot().y }) {
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .55f)).clickable(onClick = onDismiss))
-        val menuWidth = minOf(287.dp, maxWidth - 32.dp)
-        val bodyHeight = maxHeight * .65f
+        val menuWidth = minOf(287.dp, (maxWidth - 32.dp).coerceAtLeast(1.dp))
+        val menuBottom = viewerActionBarHeight + 8.dp
+        val bodyHeight = minOf(maxHeight * .65f,(maxHeight-menuBottom-8.dp).coerceAtLeast(1.dp))
         val menuRows = (if (isPhoto) v10PhotoRows else v10VideoRows).filter { (allowCollection || it.id != "album") && (showNotes || it.id != "notes") }
         Column(
-            modifier = Modifier.align(Alignment.TopEnd).offset(x = (-16).dp, y = maxHeight * .23f)
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end=16.dp,bottom=menuBottom)
                 .width(menuWidth).heightIn(max = bodyHeight).clip(RoundedCornerShape(17.dp))
                 .background(v10MenuSurface).verticalScroll(rememberScrollState())
                 .padding(top = 13.dp, bottom = 12.dp),

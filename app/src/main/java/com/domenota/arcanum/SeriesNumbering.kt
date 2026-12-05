@@ -52,7 +52,7 @@ internal fun SeriesNumberingDialog(catalog: CatalogDatabase,series: String,sessi
                 OutlinedTextField(season,{season=it.filter(Char::isDigit).take(10)},label={Text("Сезон")},singleLine=true,modifier=Modifier.weight(1f),enabled=!busy)
                 OutlinedTextField(start,{start=it.filter(Char::isDigit).take(10)},label={Text("Начать с")},singleLine=true,modifier=Modifier.weight(1f),enabled=!busy)
             }
-            Row {Checkbox(rename,{rename=it},enabled=!busy);Text("Изменить названия в каталоге",modifier=Modifier.padding(top=12.dp))}
+            Row {Checkbox(rename,{rename=it},enabled=!busy);Text("Переименовать",modifier=Modifier.padding(top=12.dp))}
             if(rename)Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                 OutlinedTextField(prefix,{prefix=it.take(110)},label={Text("Префикс")},singleLine=true,enabled=!busy,modifier=Modifier.weight(2f))
                 OutlinedTextField(digits,{digits=it.filter(Char::isDigit).take(1)},label={Text("Цифр")},singleLine=true,modifier=Modifier.weight(1f),enabled=!busy)
@@ -87,7 +87,7 @@ internal fun SeriesNumberingDialog(catalog: CatalogDatabase,series: String,sessi
                         requireNotNull(s),requireNotNull(n),prefix,requireNotNull(d),rename,authorized)
                     if(onApplied!=null)onApplied() else onClose()
                 }catch(c: CancellationException){throw c}
-                catch(_: Exception){error="Не удалось сохранить. Проверьте занятые номера и наличие выбранных видео."}
+                catch(_: Exception){error="Не удалось назначить номера серий."}
                 finally{busy=false}
             }
         }) {Text("Применить")}},

@@ -62,7 +62,7 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
     var revision by remember { mutableIntStateOf(0) }
     var unusedIds by remember {mutableStateOf(emptySet<String>())}
     var unused by rememberSaveable(kind) { mutableStateOf(false) }
-    var peopleGrid by rememberSaveable { mutableStateOf(true) }
+    var peopleGrid by rememberSaveable { mutableStateOf(false) }
     val scope=rememberCoroutineScope()
     fun action(block: suspend ()->Unit) {
         if(!authorized()) return
@@ -100,14 +100,25 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
                 IconButton(onClick={selected=null}) {Icon(Icons.AutoMirrored.Filled.ArrowBack,"Назад")}
                 Column(Modifier.weight(1f)) {
                     Text(group.name,style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
-                    if(kind!="PERSON" && group.id!="__uncategorized") Text(pluralStringResource(R.plurals.material_count,group.count,group.count),
+                    if(kind!="PERSON" && group.id!="__uncategorized" && !(kind=="COLLECTION" && group.kind=="SERIES")) Text(pluralStringResource(R.plurals.material_count,group.count,group.count),
                         style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if(group.id!="__uncategorized") IconButton(onClick={if(authorized())adding=group}) {Icon(Icons.Outlined.Add,"Добавить материалы")}
-                if(group.id!="__uncategorized") IconButton(onClick={if(authorized())editor=group.id}) {Icon(Icons.Outlined.Edit,"Изменить")}
+                if(group.id!="__uncategorized") {
+                    if(kind=="COLLECTION") {
+                        var menu by remember(group.id){mutableStateOf(false)}
+                        Box {
+                            IconButton(onClick={if(authorized())menu=true}){Icon(Icons.Default.MoreVert,"Действия")}
+                            DropdownMenu(menu,{menu=false}) {
+                                DropdownMenuItem(text={Text("Изменить")},onClick={menu=false;if(authorized())editor=group.id},leadingIcon={Icon(Icons.Outlined.Edit,null)})
+                                DropdownMenuItem(text={Text("Обложка")},onClick={menu=false;if(authorized())choosingCover=group},leadingIcon={Icon(Icons.Outlined.Image,null)})
+                                DropdownMenuItem(text={Text("Удалить запись")},onClick={menu=false;if(authorized())deletion=group},leadingIcon={Icon(Icons.Outlined.DeleteOutline,null)})
+                            }
+                        }
+                    } else IconButton(onClick={if(authorized())editor=group.id}) {Icon(Icons.Outlined.Edit,"Изменить")}
+                }
             }
             if(!selecting && kind=="COLLECTION" && group.kind=="SERIES") SeriesSeasonHeader(catalog,group,authorized,seasonNumber,{seasonNumber=it})
-            if(!selecting && kind=="COLLECTION") TextButton(onClick={if(authorized())choosingCover=group}) {Icon(Icons.Outlined.Image,null);Spacer(Modifier.width(6.dp));Text("Обложка")}
             if(kind=="PERSON") key(group.id) {
                 PersonDetails(catalog,group,authorized,Modifier.weight(1f),onExport,onShare,onExportSelection)
             } else LibraryBrowser(catalog,LibraryScope.ALL,authorized,Modifier.weight(1f),
@@ -283,7 +294,7 @@ private fun DirectoryEditor(catalog: CatalogDatabase,kind: String,id: String,aut
                 Row(verticalAlignment=Alignment.CenterVertically) {Switch(series,{series=it;if(it)parent=null;dirty=true},enabled=!saving && (oldCast.isEmpty() || !series));Text("Сериал")}
                 if(series) {
                     MaterialLinkChoices(catalog,"PERSON",cast,authorized,ready && !saving) {cast=it;dirty=true}
-                    if(oldCast.isNotEmpty())Text("Чтобы изменить тип сериала, сначала снимите связи с людьми и сохраните.",style=MaterialTheme.typography.bodySmall)
+                    if(oldCast.isNotEmpty())Text("У сериала есть связанные люди",style=MaterialTheme.typography.bodySmall)
                 }
                 if(!series) {
                     var menu by remember {mutableStateOf(false)}

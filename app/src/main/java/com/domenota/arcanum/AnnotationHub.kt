@@ -12,6 +12,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.domenota.arcanum.database.*
 import kotlinx.coroutines.*
@@ -70,21 +72,32 @@ internal fun AnnotationHub(catalog: CatalogDatabase,authorized: ()->Boolean,modi
         if(loading)LinearProgressIndicator(Modifier.fillMaxWidth())
         else if(rows.isEmpty())ArcanumEmptyState(title=if((externalText ?: applied).isBlank())"Нет закладок" else "Совпадений нет",description="",icon=Icons.Default.BookmarkBorder)
         LazyColumn(Modifier.fillMaxWidth().weight(1f)) {items(rows,key={it.kind+":"+it.id}) {row->
-            Column(Modifier.fillMaxWidth().padding(vertical=6.dp)) {
-                ListItem(headlineContent={Text(row.name)},supportingContent={Column {
-                    Text(row.materialTitle)
-                    Text("Страница ${row.position+1}")
-                    if(row.description.isNotBlank())Text(row.description,maxLines=3)
-                }},modifier=Modifier.clickable {open(row)})
-                Row {
-                    CatalogAction(Icons.Outlined.OpenInNew,"Открыть"){open(row)}
-                    CatalogAction(if(row.favorite)Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
-                        if(row.favorite)"Убрать избранное" else "В избранное"){action {
-                        catalog.annotationDao().setBookmarkFavorite(row.id,!row.favorite,authorized)
-                    }}
-                    CatalogAction(Icons.Outlined.DeleteOutline,"Удалить",destructive=true){removal=row}
+            Card(onClick={if(authorized())open(row)},modifier=Modifier.fillMaxWidth().padding(vertical=3.dp)) {
+                Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                    Surface(shape=MaterialTheme.shapes.small,color=MaterialTheme.colorScheme.surfaceVariant) {
+                        Box(Modifier.size(44.dp),contentAlignment=Alignment.Center) {
+                            Icon(Icons.Outlined.BookmarkBorder,null,tint=MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+                        Text(row.name,maxLines=2,overflow=TextOverflow.Ellipsis)
+                        Text(row.materialTitle,style=MaterialTheme.typography.bodySmall,maxLines=1,overflow=TextOverflow.Ellipsis)
+                        Text("Страница ${row.position+1}",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        if(row.description.isNotBlank())Text(row.description,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodySmall)
+                    }
+                    var menu by remember(row.id){mutableStateOf(false)}
+                    if(row.favorite)Icon(Icons.Outlined.Favorite,null,Modifier.size(18.dp),tint=MaterialTheme.colorScheme.primary)
+                    Box {
+                        IconButton(onClick={if(authorized())menu=true}){Icon(Icons.Outlined.MoreVert,"Действия")}
+                        DropdownMenu(menu,{menu=false}) {
+                            DropdownMenuItem(text={Text("Открыть")},onClick={menu=false;open(row)})
+                            DropdownMenuItem(text={Text(if(row.favorite)"Из избранного" else "В избранное")},onClick={
+                                menu=false;action{catalog.annotationDao().setBookmarkFavorite(row.id,!row.favorite,authorized)}
+                            })
+                            DropdownMenuItem(text={Text("Удалить закладку")},onClick={menu=false;if(authorized())removal=row})
+                        }
+                    }
                 }
-                HorizontalDivider()
             }
         }}
         if(offset>0 || rows.size==100) Row {

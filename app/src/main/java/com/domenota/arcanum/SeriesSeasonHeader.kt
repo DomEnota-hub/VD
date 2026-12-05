@@ -26,12 +26,12 @@ internal fun SeriesSeasonHeader(catalog:CatalogDatabase,group:DirectoryRow,autho
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
-                Surface(Modifier.width(90.dp).aspectRatio(1.5f),shape=MaterialTheme.shapes.small,color=MaterialTheme.colorScheme.surfaceVariant){
+                Surface(Modifier.width(96.dp).aspectRatio(2f/3f),shape=MaterialTheme.shapes.small,color=MaterialTheme.colorScheme.surfaceVariant){
                     Box(contentAlignment=Alignment.Center){first?.let{PrivateMediaThumbnail(it,photos,ContentScale.Crop){}} ?: Icon(Icons.Outlined.VideoLibrary,null)}
                 }
                 Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
                     Text("${seasons.size} сезонов · ${progress.episodes} серий")
-                    Text("Просмотрено: ${progress.watched} / ${progress.episodes}",style=MaterialTheme.typography.bodySmall)
+                    Text("${progress.watched} из ${progress.episodes} просмотрено",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                     if(progress.episodes>0)LinearProgressIndicator(progress={ (progress.watched.toFloat()/progress.episodes).coerceIn(0f,1f) },modifier=Modifier.fillMaxWidth())
                 }
             }

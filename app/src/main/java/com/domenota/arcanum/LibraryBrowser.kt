@@ -40,6 +40,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.graphics.asImageBitmap
@@ -333,8 +334,13 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                         else if(item.kind in setOf("IMAGE","VIDEO","PDF")){autoPlay=false;viewing=item} else selected=item
                     }},onLongClick={if(isAuthorized()) {selecting=true;selectItem(item)}})) {
                         if(seriesContext && collectionId!=null) Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically) {
-                            Box(Modifier.width(100.dp).height(66.dp),contentAlignment=Alignment.Center) {
-                                PrivateMediaThumbnail(item,photos,ContentScale.Fit){}
+                            Box(Modifier.width(112.dp).aspectRatio(16f/9f).clip(RoundedCornerShape(8.dp)),contentAlignment=Alignment.Center) {
+                                PrivateMediaThumbnail(item,photos,ContentScale.Crop){}
+                                item.durationMs?.let {duration->
+                                    Text(galleryVideoClock(duration),color=Color.White,style=MaterialTheme.typography.labelSmall,
+                                        modifier=Modifier.align(Alignment.BottomEnd).padding(4.dp)
+                                            .background(Color.Black.copy(alpha=.75f),RoundedCornerShape(4.dp)).padding(horizontal=4.dp,vertical=2.dp))
+                                }
                             }
                             Column(Modifier.weight(1f).padding(start=8.dp)) {
                                 Text(item.title,maxLines=2,overflow=TextOverflow.Ellipsis)
@@ -344,8 +350,14 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                                 if(episode!=null) {
                                     Text("Сезон ${episode.season?.toString() ?: "—"} · Серия ${episode.episode?.toString() ?: "—"}",style=MaterialTheme.typography.bodySmall)
                                     val duration=item.durationMs ?: 0L
-                                    val percent=if(duration>0)(episode.viewedMillis.toDouble()/duration*100).toInt().coerceIn(0,100) else 0
-                                    Text(if(episode.watched)"Просмотрено" else "Просмотрено: $percent%",style=MaterialTheme.typography.bodySmall)
+                                    val fraction=if(duration>0)(episode.viewedMillis.toDouble()/duration).toFloat().coerceIn(0f,1f) else 0f
+                                    if(episode.watched) Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                                        Icon(Icons.Outlined.CheckCircle,"Просмотрено",Modifier.size(15.dp),tint=MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text("Просмотрено",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                    } else if(fraction>0f) {
+                                        Spacer(Modifier.height(6.dp))
+                                        LinearProgressIndicator(progress={fraction},modifier=Modifier.fillMaxWidth().height(3.dp))
+                                    }
                                 }
                             }
                             if(selecting)Checkbox(item.id in selectedVisible || rangeAnchor?.id==item.id,{selectItem(item)})
