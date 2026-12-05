@@ -111,7 +111,7 @@ class PhotoImportFlowTest {
         activity=Robolectric.buildActivity(MainActivity::class.java).setup().windowFocusChanged(true)
         waitPin();unlock();waitText("0 материалов")
         compose.onNodeWithContentDescription("Из файлов").performClick()
-        compose.onNodeWithText("Из файлов").performClick()
+        compose.onNodeWithTag("import_source_files").assertHasClickAction().performClick()
         val picker=requireNotNull(shadowOf(activity!!.get()).nextStartedActivityForResult)
         assertEquals(Intent.ACTION_OPEN_DOCUMENT,picker.intent.action)
         assertEquals(0,picker.intent.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
@@ -136,8 +136,7 @@ class PhotoImportFlowTest {
         withTimeout(15_000) {
             while (app.catalog.importDao().items(batch).single().state!="COMPLETED" || app.importRuntime.runs.value.isNotEmpty()) delay(10)
         }
-        compose.onAllNodesWithText("Назад").onFirst().performClick()
-        compose.onAllNodesWithText("Назад").onFirst().performClick()
+        repeat(2) { compose.onNodeWithTag("import_queue_back").assertHasClickAction().performClick() }
         waitText("1 материал")
         compose.waitUntil(15_000) {
             compose.onAllNodesWithContentDescription("Миниатюра: $title").fetchSemanticsNodes().isNotEmpty()

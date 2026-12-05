@@ -108,6 +108,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -1099,12 +1100,12 @@ internal fun ZoomablePhoto(
         when {
             decoded != null -> {
                 val image = requireNotNull(decoded)
-                val transform = Modifier.fillMaxSize().graphicsLayer {
+                val transform = Modifier.fillMaxSize().testTag("photo_viewer_image").graphicsLayer {
                     scaleX = scale;scaleY = scale;translationX = offset.x;translationY = offset.y
                 }
                 val drawable=animation?.drawable
-                if(drawable!=null)AnimatedPhotoView(drawable,item.originalName,photos,transform)
-                else Image(bitmap=image.bitmap.asImageBitmap(),contentDescription=item.originalName,
+                if(drawable!=null)AnimatedPhotoView(drawable,"Фото: ${item.originalName}",photos,transform)
+                else Image(bitmap=image.bitmap.asImageBitmap(),contentDescription="Фото: ${item.originalName}",
                     contentScale=ContentScale.Fit,modifier=transform)
 
                 if (showMetadata) Column(

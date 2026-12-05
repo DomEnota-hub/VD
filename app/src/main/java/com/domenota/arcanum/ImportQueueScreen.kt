@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -158,7 +159,7 @@ internal fun ImportQueueScreen(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.import_queue_title), style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.weight(1f))
-            CatalogAction(Icons.Outlined.ArrowBack,stringResource(R.string.import_previous)){if(selected!=null)selected=null else onClose()}
+            CatalogAction(Icons.Outlined.ArrowBack,stringResource(R.string.import_previous),modifier=Modifier.testTag("import_queue_back")){if(selected!=null)selected=null else onClose()}
         }
         if (error) {
             Text(stringResource(R.string.import_read_error), color = MaterialTheme.colorScheme.error)

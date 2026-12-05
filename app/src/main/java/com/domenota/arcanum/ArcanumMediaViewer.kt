@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -130,11 +131,11 @@ internal fun ArcanumMediaViewer(
                         IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, "Действия с файлом", tint = Color.White) }
                     }
                 }, bottomBar = {
-                    if (chrome && !fullscreen && !locked) Row(Modifier.fillMaxWidth().padding(horizontal = 7.dp, vertical = 18.dp),
+                    if (chrome && !fullscreen && !locked) Row(Modifier.fillMaxWidth().testTag("viewer_action_bar").padding(horizontal = 7.dp, vertical = 18.dp),
                         horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically) {
                         if(onShare!=null)IconButton({ if(authorized())onShare() }) { Icon(Icons.Rounded.IosShare, "Поделиться", tint = Color.White) }
                         if(onFavorite!=null)IconButton({ if(authorized())onFavorite() }) {
-                            Icon(if(item.favorite)Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Избранное",
+                            Icon(if(item.favorite)Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, if(item.favorite) "Из избранного" else "В избранное",
                                 tint=if(item.favorite)MaterialTheme.colorScheme.primary else Color.White)
                         }
                         if(onTrash!=null)IconButton({ if(authorized())onTrash() }) { Icon(Icons.Rounded.DeleteOutline,"В корзину",tint=MaterialTheme.colorScheme.error) }

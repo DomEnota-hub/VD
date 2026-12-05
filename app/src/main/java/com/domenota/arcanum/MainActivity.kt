@@ -40,6 +40,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.ui.Modifier
@@ -322,14 +324,16 @@ class MainActivity : FragmentActivity() {
                                             if (!importInbox.hasPending) gallerySession = java.util.UUID.randomUUID().toString()
                                         }, modifier = Modifier.fillMaxWidth()) {
                                             androidx.compose.material3.Icon(Icons.Outlined.PhotoLibrary,null)
-                                            Text("  "+stringResource(R.string.import_gallery))
+                                            androidx.compose.foundation.layout.Spacer(Modifier.width(8.dp))
+                                            Text(stringResource(R.string.import_gallery))
                                         }
                                         TextButton(onClick = {
                                             chooseSource = false
                                             openDocuments()
-                                        }, modifier = Modifier.fillMaxWidth()) {
+                                        }, modifier = Modifier.fillMaxWidth().testTag("import_source_files")) {
                                             androidx.compose.material3.Icon(Icons.Outlined.FolderOpen,null)
-                                            Text("  "+stringResource(R.string.import_files))
+                                            androidx.compose.foundation.layout.Spacer(Modifier.width(8.dp))
+                                            Text(stringResource(R.string.import_files))
                                         }
                                     } },
                                     confirmButton = {},
