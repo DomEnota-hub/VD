@@ -73,7 +73,7 @@ class MainActivityPermissionGateTest {
         scenario!!.moveToState(Lifecycle.State.RESUMED)
         compose.onNodeWithText("Завершить настройку").assertExists()
         compose.onNodeWithTag(SecurityTags.PIN).assertDoesNotExist()
-        compose.onNodeWithText("1 материал").assertDoesNotExist()
+        compose.onNodeWithTag("library_item_gate-fixture").assertDoesNotExist()
         // A pending result must not exempt the next ordinary HOME, with or without an earlier hint.
         scenario!!.onActivity { InstrumentationRegistry.getInstrumentation().callActivityOnUserLeaving(it) }
         scenario!!.moveToState(Lifecycle.State.STARTED)

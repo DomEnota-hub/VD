@@ -64,13 +64,13 @@ class MainActivityGateTest {
     private fun unlock() {
         compose.onNodeWithTag(SecurityTags.PIN).performTextInput("246810")
         compose.waitUntil(15_000) {
-            compose.onAllNodesWithText("1 материал").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithTag("library_item_gate-fixture").fetchSemanticsNodes().isNotEmpty()
         }
     }
 
     @Test fun actualEntryHidesRoomCatalogUntilRealPinVerification() {
         launch()
-        compose.onNodeWithText("1 материал").assertDoesNotExist()
+        compose.onNodeWithTag("library_item_gate-fixture").assertDoesNotExist()
         compose.onNodeWithContentDescription("Открыть меню").assertDoesNotExist()
         scenario!!.onActivity {
             assertTrue(it.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
@@ -79,7 +79,7 @@ class MainActivityGateTest {
         compose.waitUntil(15_000) {
             compose.onAllNodesWithText("Неверный PIN-код.").fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithText("1 материал").assertDoesNotExist()
+        compose.onNodeWithTag("library_item_gate-fixture").assertDoesNotExist()
         unlock()
         compose.onNodeWithContentDescription("Открыть меню").assertExists()
     }
@@ -89,12 +89,12 @@ class MainActivityGateTest {
         unlock()
         scenario!!.moveToState(Lifecycle.State.CREATED)
         scenario!!.moveToState(Lifecycle.State.RESUMED)
-        compose.onNodeWithText("1 материал").assertDoesNotExist()
+        compose.onNodeWithTag("library_item_gate-fixture").assertDoesNotExist()
         compose.onNodeWithTag(SecurityTags.PIN).assertExists()
         unlock()
         scenario!!.close()
         launch()
-        compose.onNodeWithText("1 материал").assertDoesNotExist()
+        compose.onNodeWithTag("library_item_gate-fixture").assertDoesNotExist()
         compose.onNodeWithTag(SecurityTags.PIN).assertExists()
     }
 
@@ -107,7 +107,7 @@ class MainActivityGateTest {
         // Actual CI29 HOME/return had pause/resume with no onStop.
         scenario!!.moveToState(Lifecycle.State.STARTED)
         scenario!!.moveToState(Lifecycle.State.RESUMED)
-        compose.onNodeWithText("1 материал").assertDoesNotExist()
+        compose.onNodeWithTag("library_item_gate-fixture").assertDoesNotExist()
         compose.onNodeWithTag(SecurityTags.PIN).assertExists()
     }
 
@@ -116,7 +116,7 @@ class MainActivityGateTest {
         unlock()
         scenario!!.moveToState(Lifecycle.State.STARTED)
         scenario!!.moveToState(Lifecycle.State.RESUMED)
-        compose.onNodeWithText("1 материал").assertExists()
+        compose.onNodeWithTag("library_item_gate-fixture").assertExists()
         compose.onNodeWithTag(SecurityTags.PIN).assertDoesNotExist()
     }
 
@@ -125,7 +125,7 @@ class MainActivityGateTest {
         unlock()
         scenario!!.recreate()
         compose.waitUntil(15_000) {
-            compose.onAllNodesWithText("1 материал").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithTag("library_item_gate-fixture").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithTag(SecurityTags.PIN).assertDoesNotExist()
     }

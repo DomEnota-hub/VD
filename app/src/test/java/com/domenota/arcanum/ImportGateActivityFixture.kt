@@ -242,7 +242,7 @@ abstract class ImportGateActivityFixture {
         reauthScenario = ActivityScenario.launch(Intent(app, MainActivity::class.java))
         compose.waitUntil(15_000) { compose.onAllNodesWithTag(SecurityTags.PIN).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag(SecurityTags.PIN).performTextInput("246810")
-        waitText("0 материалов")
+        waitText("Нет материалов")
         // Host semantics callbacks avoid legacy-graphics pointer bounds for drawer text.
         // Actual OS taps remain covered separately by native QA.
         compose.onNodeWithContentDescription("Открыть меню")

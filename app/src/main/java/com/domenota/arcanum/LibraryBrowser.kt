@@ -44,6 +44,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -192,20 +194,14 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             var kindMenu by remember {mutableStateOf(false)}
-            @Composable fun kindLabel(value: LibraryKind): String = stringResource(when(value) {
-                LibraryKind.ALL -> R.string.import_all_type
-                LibraryKind.IMAGE -> R.string.import_images
-                LibraryKind.VIDEO -> R.string.import_videos
-                LibraryKind.PDF -> R.string.library_pdf
-            })
             Box(Modifier.weight(1f)) {
                 TextButton(onClick={kindMenu=true},contentPadding=PaddingValues(horizontal=4.dp)) {
-                    Text(kindLabel(kind),maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f,fill=false))
+                    Text(libraryKindLabel(kind),maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f,fill=false))
                     Icon(Icons.Outlined.ArrowDropDown,"Тип материалов",modifier=Modifier.size(20.dp))
                 }
                 DropdownMenu(kindMenu,{kindMenu=false}) {
                     LibraryKind.entries.forEach { value ->
-                        DropdownMenuItem(text={Text(kindLabel(value))},onClick={kind=value;kindMenu=false},
+                        DropdownMenuItem(text={Text(libraryKindLabel(value))},onClick={kind=value;kindMenu=false},
                             trailingIcon={if(kind==value)Icon(Icons.Default.Check,null)})
                     }
                 }
@@ -328,7 +324,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
             items(media.itemCount, key = media.itemKey { it.id }) { index ->
                 val item = media[index]
                 if (item != null) {
-                    Card(shape=RoundedCornerShape(14.dp),modifier=Modifier.combinedClickable(onClick={if(isAuthorized()) {
+                    Card(shape=RoundedCornerShape(14.dp),modifier=Modifier.testTag("library_item_${item.id}").combinedClickable(onClick={if(isAuthorized()) {
                         keyboard?.hide()
                         if(selecting)selectItem(item)
                         else if(item.kind in setOf("IMAGE","VIDEO","PDF")){autoPlay=false;viewing=item} else selected=item
@@ -563,6 +559,14 @@ private fun MaterialAction(icon: ImageVector,label: String,enabled: Boolean=true
     }
 }
 
+@Composable
+private fun libraryKindLabel(value: LibraryKind): String = stringResource(when(value) {
+    LibraryKind.ALL -> R.string.import_all_type
+    LibraryKind.IMAGE -> R.string.import_images
+    LibraryKind.VIDEO -> R.string.import_videos
+    LibraryKind.PDF -> R.string.library_pdf
+})
+
 private fun sortLabel(sort: LibrarySort): Int = when (sort) {
     LibrarySort.NEWEST -> R.string.library_newest
     LibrarySort.OLDEST -> R.string.library_oldest
@@ -580,18 +584,25 @@ private fun sortLabel(sort: LibrarySort): Int = when (sort) {
 @Composable
 internal fun PrivateMediaThumbnail(item: MediaEntity, photos: PrivatePhotos, scale: ContentScale,
                                   onAspect: (Float) -> Unit) {
-    var bitmap by remember(item.id, item.sha256) { mutableStateOf<android.graphics.Bitmap?>(null) }
-    var failed by remember(item.id, item.sha256) { mutableStateOf(false) }
-    LaunchedEffect(item.id, item.sha256, photos) {
-        try { bitmap = photos.thumbnail(item) }
+    var measured by remember { mutableStateOf(IntSize.Zero) }
+    var bitmap by remember(item.id, item.sha256, photos) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var failed by remember(item.id, item.sha256, photos) { mutableStateOf(false) }
+    val maxSide = thumbnailBucket(measured.width, measured.height, item.width, item.height, scale == ContentScale.Crop)
+    LaunchedEffect(item.id, item.sha256, photos, maxSide) {
+        if (maxSide == 0) return@LaunchedEffect
+        failed = false
+        try { bitmap = photos.thumbnail(item, maxSide) }
         catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { failed = true }
         catch (_: OutOfMemoryError) { failed = true }
     }
     val ready = bitmap
     LaunchedEffect(ready) { if (ready != null) onAspect(ready.width.toFloat() / ready.height) }
-    if (ready != null) Image(ready.asImageBitmap(), stringResource(R.string.photo_thumbnail, item.title),
-        modifier = Modifier.fillMaxSize().testTag("photo_thumbnail_${item.id}"), contentScale = scale)
-    else Icon(when (item.kind) { "VIDEO" -> Icons.Default.VideoLibrary; "PDF" -> Icons.Default.PictureAsPdf; else -> Icons.Default.Image }, contentDescription = if (failed) stringResource(R.string.photo_thumbnail_failed) else null,
-        modifier = Modifier.size(36.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    Box(Modifier.fillMaxSize().onSizeChanged { measured = it },contentAlignment=Alignment.Center) {
+        if (ready != null) Image(ready.asImageBitmap(), stringResource(R.string.photo_thumbnail, item.title),
+            modifier = Modifier.fillMaxSize().testTag("photo_thumbnail_${item.id}"), contentScale = scale)
+        else Icon(when (item.kind) { "VIDEO" -> Icons.Default.VideoLibrary; "PDF" -> Icons.Default.PictureAsPdf; else -> Icons.Default.Image },
+            contentDescription = if (failed) stringResource(R.string.photo_thumbnail_failed) else null,
+            modifier = Modifier.size(36.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }

@@ -59,6 +59,35 @@ class PrivatePhotosTest {
         assertArrayEquals(original,File(app.filesDir,"private-media/${row.storageName}").readBytes())
         image.bitmap.recycle()
     }
+    @Test fun measuredThumbnailBucketsAreBoundedAndAccountForCrop() {
+        assertEquals(0,thumbnailBucket(0,500,null,null,false))
+        assertEquals(320,thumbnailBucket(300,300,null,null,false))
+        assertEquals(640,thumbnailBucket(321,300,null,null,false))
+        assertEquals(640,thumbnailBucket(300,300,800,400,true))
+        assertEquals(1024,thumbnailBucket(1080,1920,1,10000,true))
+        assertEquals(320,thumbnailBucket(300,300,800,400,false))
+    }
+
+    @Test fun largeThumbnailDoesNotReuseSmallCacheAndStillRequiresAuthorization() = runBlocking {
+        val original=source(width=1600,height=800)
+        val before=original.readBytes()
+        val row=imported("large-thumbnail",original)
+        var allowed=true
+        val photos=PrivatePhotos(app){allowed}
+        val small=photos.thumbnail(row)
+        val large=photos.thumbnail(row,1024)
+        assertTrue(small.width<=320)
+        assertTrue(large.width>small.width && large.width<=1024)
+        assertSame(large,photos.thumbnail(row,1024))
+        assertEquals(2,File(app.cacheDir,"photo-thumbnails").listFiles()!!.count {it.extension=="jpg"})
+        val fresh=PrivatePhotos(app){true}.thumbnail(row,1024)
+        assertEquals(large.width,fresh.width)
+        allowed=false
+        assertTrue(runCatching {photos.thumbnail(row,1024)}.exceptionOrNull() is ImportAccessDenied)
+        assertArrayEquals(before,File(app.filesDir,"private-media/${row.storageName}").readBytes())
+        assertArrayEquals(before,original.readBytes())
+    }
+
     @Test fun prefetchedPhotoIsConsumedAndStillRequiresLiveAccess() = runBlocking {
         val original=source()
         val row=imported("prefetch",original)

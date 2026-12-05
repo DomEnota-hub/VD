@@ -48,9 +48,9 @@ internal class PrivatePhotos(context: Context, private val isAuthorized: () -> B
     }
     private fun source(media: MediaEntity): File = ownedViewerFile(app, media, media.kind)
 
-    private suspend fun decodeThumbnail(media: MediaEntity, file: File): Bitmap = when (media.kind) {
+    private suspend fun decodeThumbnail(media: MediaEntity, file: File, maxSide: Int): Bitmap = when (media.kind) {
         "IMAGE" -> try {
-            decode(file, 320).bitmap
+            decode(file, maxSide * 2).bitmap
         } catch (c: kotlinx.coroutines.CancellationException) { throw c }
         catch (_: Exception) {
             requireAccess()
@@ -58,8 +58,8 @@ internal class PrivatePhotos(context: Context, private val isAuthorized: () -> B
             // Use the same bounded path as the working full viewer, then downscale.
             decode(file, 2048).bitmap
         }
-        "VIDEO" -> videoThumbnail(file)
-        "PDF" -> PrivatePdf(app, isAuthorized).page(media, 0, 320)
+        "VIDEO" -> videoThumbnail(file, maxSide=maxSide)
+        "PDF" -> PrivatePdf(app, isAuthorized).page(media, 0, maxSide)
         else -> throw IllegalArgumentException("Unsupported thumbnail kind")
     }
 
@@ -81,8 +81,8 @@ internal class PrivatePhotos(context: Context, private val isAuthorized: () -> B
             return requireNotNull(frame) { "VIDEO_THUMBNAIL_UNAVAILABLE" }
         } finally { retriever.release() }
     }
-    private fun key(media: MediaEntity) = MessageDigest.getInstance("SHA-256")
-        .digest("media-thumbnail-v3|${media.kind}|${media.id}|${media.storageName}|${media.sha256}|${media.sizeBytes}".toByteArray())
+    private fun key(media: MediaEntity, maxSide: Int = 0) = MessageDigest.getInstance("SHA-256")
+        .digest("media-thumbnail-v4|$maxSide|${media.kind}|${media.id}|${media.storageName}|${media.sha256}|${media.sizeBytes}".toByteArray())
         .joinToString("") { "%02x".format(it.toInt() and 255) }
     private fun cacheDirectory(): File {
         val root = File(app.cacheDir.canonicalFile, "photo-thumbnails")
@@ -93,10 +93,11 @@ internal class PrivatePhotos(context: Context, private val isAuthorized: () -> B
         return root
     }
 
-    suspend fun thumbnail(media: MediaEntity): Bitmap = withContext(Dispatchers.IO) {
+    suspend fun thumbnail(media: MediaEntity, maxSide: Int = 320): Bitmap = withContext(Dispatchers.IO) {
+        require(maxSide in setOf(320, 640, 1024))
         requireAccess()
         val file = source(media) // Validate ownership even on a memory-cache hit.
-        val key = key(media)
+        val key = key(media,maxSide)
         memory.get(key)?.let { requireAccess(); return@withContext it }
         decoding.withPermit {
             requireAccess()
@@ -111,17 +112,17 @@ internal class PrivatePhotos(context: Context, private val isAuthorized: () -> B
                         if (Files.isRegularFile(cached.toPath(), NOFOLLOW_LINKS)) {
                             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                             BitmapFactory.decodeFile(cached.path, bounds)
-                            if (bounds.outWidth in 1..320 && bounds.outHeight in 1..320)
+                            if (bounds.outWidth in 1..maxSide && bounds.outHeight in 1..maxSide)
                                 BitmapFactory.decodeFile(cached.path) else null
                         } else null
                     } catch (_: Exception) { null }
                 }
                 if (bitmap == null) {
-                    bitmap = decodeThumbnail(media, file)
+                    bitmap = decodeThumbnail(media, file, maxSide)
                     val decoded = requireNotNull(bitmap)
                     val longest = max(decoded.width, decoded.height)
-                    if (longest > 320) {
-                        val factor = 320f / longest
+                    if (longest > maxSide) {
+                        val factor = maxSide.toFloat() / longest
                         bitmap = Bitmap.createScaledBitmap(decoded,
                             (decoded.width * factor).roundToInt().coerceAtLeast(1),
                             (decoded.height * factor).roundToInt().coerceAtLeast(1), true)
@@ -336,4 +337,19 @@ internal fun photoSampleSize(width: Int, height: Int, maxSide: Int): Int {
         sample *= 2
     }
     return sample
+}
+
+/** Size classes avoid a new cache entry for every pixel of a resize; requests are bounded. */
+internal fun thumbnailBucket(width: Int,height: Int,sourceWidth: Int?,sourceHeight: Int?,crop: Boolean): Int {
+    if(width<=0 || height<=0)return 0
+    var required=max(width,height).toDouble()
+    if(crop && sourceWidth!=null && sourceHeight!=null && sourceWidth>0 && sourceHeight>0) {
+        val aspect=sourceWidth.toDouble()/sourceHeight
+        required=max(required,max(width/aspect,height.toDouble())*max(1.0,aspect))
+    }
+    return when {
+        required<=320 -> 320
+        required<=640 -> 640
+        else -> 1024
+    }
 }

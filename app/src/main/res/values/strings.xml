@@ -14,8 +14,8 @@
     <string name="menu">Открыть меню</string>
     <string name="personal_library">Персональная медиатека</string>
     <string name="loading">Загрузка каталога…</string>
-    <string name="empty_library">Здесь будут ваши фотографии, видео и PDF</string>
-    <string name="empty_section">В этом разделе пока нет записей</string>
+    <string name="empty_library">Нет материалов</string>
+    <string name="empty_section">Нет записей</string>
     <string name="version">Версия %1$s</string>
     <string name="offline_description">Автономная медиатека. Материалы и каталог хранятся на устройстве.</string>
     <string name="development_status">Ранняя тестовая сборка. Реализация функций продолжается.</string>

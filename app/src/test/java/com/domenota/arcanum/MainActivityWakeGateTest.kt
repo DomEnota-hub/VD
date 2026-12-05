@@ -86,7 +86,7 @@ class MainActivityWakeGateTest {
 
     private fun unlock() {
         compose.onNodeWithTag(SecurityTags.PIN).performTextInput("246810")
-        compose.waitUntil(15_000) { compose.onAllNodesWithText("1 материал").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(15_000) { compose.onAllNodesWithTag("library_item_wake-fixture").fetchSemanticsNodes().isNotEmpty() }
     }
     private fun signal(action: String) {
         app.sendBroadcast(Intent(action))
@@ -98,7 +98,7 @@ class MainActivityWakeGateTest {
         signal(Intent.ACTION_SCREEN_OFF)
         assertFalse(vm.foreground)
         assertFalse(vm.access.value.unlocked)
-        compose.onNodeWithText("1 материал").assertDoesNotExist()
+        compose.onNodeWithTag("library_item_wake-fixture").assertDoesNotExist()
         compose.onNodeWithTag(SecurityTags.PIN).assertExists()
     }
 
@@ -110,7 +110,7 @@ class MainActivityWakeGateTest {
         assertEquals(Lifecycle.State.RESUMED, scenario!!.state)
         assertTrue(vm.foreground)
         assertFalse(vm.access.value.unlocked)
-        compose.onNodeWithText("1 материал").assertDoesNotExist()
+        compose.onNodeWithTag("library_item_wake-fixture").assertDoesNotExist()
         unlock()
     }
 
@@ -142,7 +142,7 @@ class MainActivityWakeGateTest {
         compose.waitForIdle()
         assertTrue(vm.foreground)
         assertFalse(vm.access.value.unlocked)
-        compose.onNodeWithText("1 материал").assertDoesNotExist()
+        compose.onNodeWithTag("library_item_wake-fixture").assertDoesNotExist()
         unlock()
     }
 

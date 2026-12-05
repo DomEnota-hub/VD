@@ -109,7 +109,7 @@ class PhotoImportFlowTest {
     @Test fun registeredPickerExplicitCopyCreatesRealThumbnailAndViewerThenLockHidesBoth() = runBlocking {
         val before=original.readBytes()
         activity=Robolectric.buildActivity(MainActivity::class.java).setup().windowFocusChanged(true)
-        waitPin();unlock();waitText("0 материалов")
+        waitPin();unlock();waitText("Нет материалов")
         compose.onNodeWithContentDescription("Из файлов").performClick()
         compose.onNodeWithTag("import_source_files").assertHasClickAction().performClick()
         val picker=requireNotNull(shadowOf(activity!!.get()).nextStartedActivityForResult)
@@ -137,7 +137,8 @@ class PhotoImportFlowTest {
             while (app.catalog.importDao().items(batch).single().state!="COMPLETED" || app.importRuntime.runs.value.isNotEmpty()) delay(10)
         }
         repeat(2) { compose.onNodeWithTag("import_queue_back").assertHasClickAction().performClick() }
-        waitText("1 материал")
+        assertEquals(1,app.catalog.importDao().items(batch).size)
+        assertNotNull(app.catalog.mediaDao().find(app.catalog.importDao().items(batch).single().id))
         compose.waitUntil(15_000) {
             compose.onAllNodesWithContentDescription("Миниатюра: $title").fetchSemanticsNodes().isNotEmpty()
         }
