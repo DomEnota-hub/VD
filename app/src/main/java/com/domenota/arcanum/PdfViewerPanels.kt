@@ -156,7 +156,7 @@ internal fun PdfBookmarkEditor(catalog: CatalogDatabase,bookmark: PdfBookmarkEnt
             OutlinedTextField(description,{description=it.take(8000);dirty=true},label={Text("Описание")},enabled=!saving,minLines=2,maxLines=5)
             OutlinedTextField(tags,{tags=it.take(12100);dirty=true},label={Text("Теги, каждый с новой строки")},enabled=ready && !saving,minLines=2,maxLines=5)
             if(error)Text("Не удалось сохранить. Проверьте поля и совпадения тегов.",color=MaterialTheme.colorScheme.error)
-        }},confirmButton={TextButton(enabled=ready && !saving && name.isNotBlank(),onClick={
+        }},confirmButton={PrimaryAction(enabled=ready && !saving && name.isNotBlank(),onClick={
             saving=true;scope.launch {try {
                 catalog.withTransaction {
                     requireCatalogAccess(authorized)
@@ -167,7 +167,7 @@ internal fun PdfBookmarkEditor(catalog: CatalogDatabase,bookmark: PdfBookmarkEnt
                     requireCatalogAccess(authorized)
                 };onClose()
             }catch(c: CancellationException){throw c}catch(_: Exception){error=true}finally{saving=false}}
-        }) {Text("Сохранить")}},dismissButton={TextButton(enabled=!saving,onClick=::close) {Text("Отмена")}})
+        }) {Text("Сохранить")}},dismissButton={SecondaryAction(enabled=!saving,onClick=::close) {Text("Отмена")}})
     if(discard)DiscardAnnotationDialog(onDiscard=onClose,onContinue={discard=false})
 }
 @Composable

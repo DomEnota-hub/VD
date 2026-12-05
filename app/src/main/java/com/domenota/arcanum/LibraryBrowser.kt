@@ -124,7 +124,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     var trashTarget by remember(section) { mutableStateOf<MediaEntity?>(null) }
     var purgeTarget by remember(section) { mutableStateOf<MediaEntity?>(null) }
     var undo by remember(section) { mutableStateOf<List<TrashStamp>>(emptyList()) }
-    val bulkUndo by remember(catalog,session.selectionId){catalog.selectionDao().totals(bulkUndoSession(session.selectionId))}.collectAsState(SelectionTotals(0,0))
+    val bulkUndo by remember(catalog,session.selectionId){catalog.selectionDao().undoTotals(bulkUndoSession(session.selectionId))}.collectAsState(SelectionTotals(0,0))
     var error by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()

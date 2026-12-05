@@ -100,21 +100,26 @@ internal class BulkCatalog(private val db: CatalogDatabase,private val authorize
             sql.execSQL("DELETE FROM selection_entries WHERE sessionId=? AND mediaId IN (SELECT mediaId FROM selection_entries WHERE sessionId=?)",
                 arrayOf(session,receipt))
         }
+        // Already-trashed rows from another catalog view cannot remain active.
+        sql.execSQL("DELETE FROM selection_entries WHERE sessionId=? AND mediaId IN (SELECT id FROM media WHERE trashedAt IS NOT NULL)",arrayOf(session))
         requireCatalogAccess(authorized)
         changed
     }}
-    suspend fun restore(session: String,undo: Boolean)=write {
+    suspend fun restore(session: String,undo: Boolean):Long=withContext(Dispatchers.IO) {db.withTransaction {
+        requireCatalogAccess(authorized)
         val source=if(undo)bulkUndoSession(session) else session
         val stamp=if(undo)"AND s.expectedTrashAt=m.trashedAt" else ""
-        db.openHelper.writableDatabase.execSQL("""UPDATE media SET trashedAt=NULL WHERE id IN
+        val restored=db.openHelper.writableDatabase.compileStatement("""UPDATE media SET trashedAt=NULL WHERE id IN
             (SELECT m.id FROM media m JOIN selection_entries s ON s.mediaId=m.id WHERE s.sessionId=? AND m.trashedAt IS NOT NULL $stamp
             AND NOT EXISTS(SELECT 1 FROM private_removals r WHERE r.mediaId=m.id AND r.state='PENDING')
-            AND NOT EXISTS(SELECT 1 FROM source_removal_attempts a WHERE a.itemId=m.id AND a.state IN ('REQUESTED','EXECUTING','UNKNOWN')))""",arrayOf(source))
+            AND NOT EXISTS(SELECT 1 FROM source_removal_attempts a WHERE a.itemId=m.id AND a.state IN ('REQUESTED','EXECUTING','UNKNOWN')))""").use{statement->statement.bindString(1,source);statement.executeUpdateDelete().toLong()}
         // Completed restores and receipts whose stamp has been superseded are no longer actionable.
         db.openHelper.writableDatabase.execSQL("""DELETE FROM selection_entries WHERE sessionId=?
             AND NOT EXISTS(SELECT 1 FROM media m WHERE m.id=selection_entries.mediaId AND m.trashedAt IS NOT NULL
             ${if(undo)"AND m.trashedAt=selection_entries.expectedTrashAt" else ""})""",arrayOf(source))
-    }
+        requireCatalogAccess(authorized)
+        restored
+    }}
 }
 
 internal fun bulkUndoSession(session:String):String="undo:$session"

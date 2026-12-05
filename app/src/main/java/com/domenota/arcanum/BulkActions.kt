@@ -128,7 +128,7 @@ internal fun BulkActions(catalog: CatalogDatabase,session: String,query: Library
             var message:String?=null
             when(choice){
                 "TRASH"->{val moved=bulk.trash(session);message="В корзину: $moved из $before"}
-                "RESTORE"->{bulk.restore(session,false);message="Восстановлено: ${before-catalog.selectionDao().count(session)} из $before"}
+                "RESTORE"->{val restored=bulk.restore(session,false);message="Восстановлено: $restored из $before"}
                 "FAVORITE"->bulk.favorite(session,true);"UNFAVORITE"->bulk.favorite(session,false);"NO_CATEGORY"->bulk.category(session,null)
                 "PURGE"->{
                     val result=PrivateRemovalCoordinator(context,catalog,authorized).purgeSelection(session)

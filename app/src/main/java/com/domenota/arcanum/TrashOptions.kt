@@ -91,8 +91,8 @@ internal fun TrashOptions(catalog: CatalogDatabase,authorized: ()->Boolean) {
                     ?: Text(if(error)"Не удалось рассчитать размер." else "Подсчёт материалов…")
                 Text("Смена настройки ничего не удаляет.")
             }},
-            confirmButton={TextButton(enabled=preview!=null,onClick={save(value)}) {Text("Сохранить")}},
-            dismissButton={TextButton(onClick={pending=null}) {Text("Отмена")}})
+            confirmButton={PrimaryAction(enabled=preview!=null,onClick={save(value)}) {Text("Сохранить")}},
+            dismissButton={SecondaryAction(onClick={pending=null}) {Text("Отмена")}})
     }
 }
 

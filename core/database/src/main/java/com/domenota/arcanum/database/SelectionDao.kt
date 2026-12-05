@@ -26,6 +26,8 @@ abstract class SelectionDao {
     abstract fun visible(session: String,ids: List<String>): Flow<List<String>>
     @Query("SELECT COUNT(*) AS count,COALESCE(SUM(m.sizeBytes),0) AS bytes FROM selection_entries s JOIN media m ON m.id=s.mediaId WHERE s.sessionId=:session")
     abstract fun totals(session: String): Flow<SelectionTotals>
+    @Query("SELECT COUNT(*) AS count,COALESCE(SUM(m.sizeBytes),0) AS bytes FROM selection_entries s JOIN media m ON m.id=s.mediaId WHERE s.sessionId=:session AND s.expectedTrashAt=m.trashedAt")
+    abstract fun undoTotals(session:String):Flow<SelectionTotals>
     @Query("SELECT mediaId FROM selection_entries WHERE sessionId=:session AND (:after IS NULL OR mediaId>:after) ORDER BY mediaId LIMIT :limit")
     abstract suspend fun page(session: String,after: String?=null,limit: Int=200): List<String>
     @Query("SELECT COUNT(*) FROM selection_entries WHERE sessionId=:session") abstract suspend fun count(session: String): Long
