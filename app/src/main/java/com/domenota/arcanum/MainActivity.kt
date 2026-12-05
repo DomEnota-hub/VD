@@ -1,5 +1,7 @@
 package com.domenota.arcanum
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
 import android.Manifest
 import android.app.Activity
 import android.app.KeyguardManager
@@ -318,11 +320,17 @@ class MainActivity : FragmentActivity() {
                                         TextButton(onClick = {
                                             chooseSource = false
                                             if (!importInbox.hasPending) gallerySession = java.util.UUID.randomUUID().toString()
-                                        }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.import_gallery)) }
+                                        }, modifier = Modifier.fillMaxWidth()) {
+                                            androidx.compose.material3.Icon(Icons.Outlined.PhotoLibrary,null)
+                                            Text("  "+stringResource(R.string.import_gallery))
+                                        }
                                         TextButton(onClick = {
                                             chooseSource = false
                                             openDocuments()
-                                        }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.import_files)) }
+                                        }, modifier = Modifier.fillMaxWidth()) {
+                                            androidx.compose.material3.Icon(Icons.Outlined.FolderOpen,null)
+                                            Text("  "+stringResource(R.string.import_files))
+                                        }
                                     } },
                                     confirmButton = {},
                                     dismissButton = { TextButton(onClick = { chooseSource = false }) {

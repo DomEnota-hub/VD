@@ -8,6 +8,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Collections
@@ -107,8 +108,8 @@ internal fun PersonDetails(catalog: CatalogDatabase,person: DirectoryRow,authori
                         }
                     }
                     if(offset>0 || rows.size==100) Row {
-                        TextButton(enabled=offset>0,onClick={offset=(offset-100).coerceAtLeast(0)}) {Text("Предыдущие")}
-                        TextButton(enabled=rows.size==100,onClick={offset+=100}) {Text("Следующие")}
+                        CatalogAction(Icons.Outlined.ChevronLeft,"Предыдущие",enabled=offset>0){offset=(offset-100).coerceAtLeast(0)}
+                        CatalogAction(Icons.Outlined.ChevronRight,"Следующие",enabled=rows.size==100){offset+=100}
                     }
                 }
             }

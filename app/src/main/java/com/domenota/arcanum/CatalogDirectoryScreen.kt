@@ -151,8 +151,8 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
             }
         }
         if(offset>0 || rows.size==200) Row {
-            TextButton(enabled=offset>0,onClick={offset=(offset-200).coerceAtLeast(0)}) {Text("Предыдущие")}
-            TextButton(enabled=rows.size==200,onClick={offset+=200}) {Text("Следующие")}
+            CatalogAction(Icons.Outlined.ChevronLeft,"Предыдущие",enabled=offset>0){offset=(offset-200).coerceAtLeast(0)}
+            CatalogAction(Icons.Outlined.ChevronRight,"Следующие",enabled=rows.size==200){offset+=200}
         }
     }
     merge?.let {row->DirectoryMerge(catalog,kind,row,authorized,onClose={merge=null},onMerged={merge=null;selected=null;revision++})}
@@ -208,7 +208,7 @@ private fun DirectoryEditor(catalog: CatalogDatabase,kind: String,id: String,aut
             if(kind in setOf("TAG","PERSON")) OutlinedTextField(aliases,{aliases=it.take(maxOf(32000,aliases.length));dirty=true},label={Text("Псевдонимы, каждый с новой строки")},minLines=2,maxLines=5,enabled=!saving)
             if(kind=="PERSON")Row {
                 OutlinedButton(enabled=!saving,onClick={choosePortrait=true}) {Text(if(portrait==null)"Выбрать фото" else "Изменить фото")}
-                if(portrait!=null)TextButton(enabled=!saving,onClick={portrait=null;dirty=true}) {Text("Убрать фото")}
+                if(portrait!=null)CatalogAction(Icons.Outlined.DeleteOutline,"Убрать фото",enabled=!saving){portrait=null;dirty=true}
             }
             if(kind=="PERSON" && sameNames>0)Text("Уже есть записей с таким именем: $sameNames. Создать отдельного человека можно; автоматического объединения не будет.",color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
             if(kind=="CATEGORY") Row {listOf("Folder","Movie","Image","Book").forEach {value ->

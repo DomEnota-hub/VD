@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -160,7 +161,7 @@ internal fun PrivatePdfViewer(item: MediaEntity,authorized: ()->Boolean,onClose:
                 }
                 failed->Column(Modifier.align(Alignment.Center).padding(20.dp)) {
                     Text("Не удалось открыть PDF. Файл сохранён.",color=MaterialTheme.colorScheme.error)
-                    TextButton(onClick={attempt++}) {Text("Повторить")};TextButton(onClick=::close) {Text("Назад")}
+                    CatalogAction(Icons.Outlined.Refresh,"Повторить"){attempt++};CatalogAction(Icons.Outlined.ArrowBack,"Назад",onClick=::close)
                 }
                 pdf==null || pages==0->Text("Открываем PDF…",Modifier.align(Alignment.Center),color=Color.White)
                 else->{
@@ -207,7 +208,7 @@ internal fun PrivatePdfViewer(item: MediaEntity,authorized: ()->Boolean,onClose:
                                     }
                                 }) {Text("Копировать")}
                                 TextButton(onClick={stopSelection();sheet="TEXT"}) {Text("Текст страницы")}
-                                TextButton(onClick=::stopSelection) {Text("Готово")}
+                                CatalogAction(Icons.Outlined.Check,"Готово",onClick=::stopSelection)
                             }
                         }
                         TextButton(onClick={jump=(current+1).toString();sheet="JUMP"}) {Text("Страница ${current+1} из $pages")}

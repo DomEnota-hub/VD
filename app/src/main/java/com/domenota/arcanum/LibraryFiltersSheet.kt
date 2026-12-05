@@ -5,6 +5,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.runtime.*
@@ -60,7 +61,7 @@ internal fun LibraryFiltersSheet(catalog: CatalogDatabase,current: LibraryQuery,
         catch(c: CancellationException) {throw c} catch(_: Exception) {error="Проверьте диапазоны и формат даты ГГГГ-ММ-ДД"}
     }
     ModalBottomSheet(onDismissRequest=onClose,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)) {
-        Column(Modifier.fillMaxWidth().heightIn(max=680.dp).verticalScroll(rememberScrollState()).padding(horizontal=16.dp),
+        Column(Modifier.fillMaxWidth().heightIn(max=680.dp).navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal=16.dp),
             verticalArrangement=Arrangement.spacedBy(8.dp)) {
             Text("Фильтры · ${draft.additionalFilterCount(fixedCategory,fixedCollection,fixedPerson,fixedTag,fixedWithoutCategory)}",style=MaterialTheme.typography.titleLarge)
             if(fixedCategory==null && !fixedWithoutCategory) FilterDirectoryChoice(catalog,"CATEGORY",draft.categoryId,authorized) {draft=draft.copy(categoryId=it,withoutCategory=false)}
@@ -83,17 +84,17 @@ internal fun LibraryFiltersSheet(catalog: CatalogDatabase,current: LibraryQuery,
                 Text("Только видео с известной длительностью.",style=MaterialTheme.typography.bodySmall)
             }
             FilterSwitch("Только избранное",draft.onlyFavorite) {draft=draft.copy(onlyFavorite=it)}
-            FilterSwitch("Есть метки или закладки",draft.hasAnnotations) {draft=draft.copy(hasAnnotations=it)}
+            FilterSwitch("Есть закладки",draft.hasAnnotations) {draft=draft.copy(hasAnnotations=it)}
             FilterSwitch("Не просмотрено · видео и PDF",draft.unwatched) {draft=draft.copy(unwatched=it)}
             if(fixedCategory==null && !fixedWithoutCategory) FilterSwitch("Без категории",draft.withoutCategory) {draft=draft.copy(withoutCategory=it,categoryId=if(it)null else draft.categoryId)}
             FilterSwitch("Без тегов",draft.withoutTags) {draft=draft.copy(withoutTags=it,includeTags=if(it)emptySet() else draft.includeTags)}
             error?.let {Text(it,color=MaterialTheme.colorScheme.error)}
             Row {
-                TextButton(onClick={
+                CatalogAction(Icons.Outlined.Refresh,"Сбросить",onClick={
                     draft=LibraryQuery(scope=current.scope,kind=current.kind,text=current.text,sort=current.sort,
                         categoryId=fixedCategory,collectionId=fixedCollection,personId=fixedPerson,tagId=fixedTag,ascending=current.ascending,personLinks=current.personLinks,withoutCategory=fixedWithoutCategory)
                     after="";before="";minSize="";maxSize="";minDuration="";maxDuration=""
-                }) {Text("Сбросить")}
+                })
                 Button(enabled=error==null && count!=null,onClick={if(authorized())onApply(parsed())}) {Text("Показать материалы (${count ?: "…"})")}
             }
             Spacer(Modifier.height(24.dp))
@@ -148,10 +149,22 @@ private fun FilterGroup(catalog: CatalogDatabase,kind: String,include: Set<Strin
     var expanded by remember {mutableStateOf(false)};var term by remember {mutableStateOf("")}
     var rows by remember {mutableStateOf(emptyList<DirectoryRow>())}
     LaunchedEffect(kind,term) {
-        val flow=if(kind=="TAG")catalog.relationsDao().tagDirectory(catalogKey(term),200,0) else catalog.relationsDao().people(catalogKey(term),200,0)
+        if(kind=="TAG" && term.isBlank()){rows=emptyList();return@LaunchedEffect}
+        val flow=if(kind=="TAG")catalog.relationsDao().tagDirectory(catalogKey(term),8,0) else catalog.relationsDao().people(catalogKey(term),200,0)
         flow.collect {requireCatalogAccess(authorized);rows=it}
     }
-    Row {FilterChip(mode==MatchMode.ALL,{onChange(include,exclude,MatchMode.ALL)},{Text("Все · AND")});Spacer(Modifier.width(6.dp));FilterChip(mode==MatchMode.ANY,{onChange(include,exclude,MatchMode.ANY)},{Text("Любой · OR")})}
+    Row {FilterChip(mode==MatchMode.ALL,{onChange(include,exclude,MatchMode.ALL)},{Text("Все")});Spacer(Modifier.width(6.dp));FilterChip(mode==MatchMode.ANY,{onChange(include,exclude,MatchMode.ANY)},{Text("Любой")})}
+    if(kind=="TAG") {
+        var selectedRows by remember(include,exclude){mutableStateOf(emptyList<Pair<String,String>>())}
+        LaunchedEffect(include,exclude) {
+            requireCatalogAccess(authorized)
+            selectedRows=(include+exclude).mapNotNull {id->catalog.relationsDao().tag(id)?.let {id to it.name}}
+            requireCatalogAccess(authorized)
+        }
+        selectedRows.forEach {(id,name)->InputChip(selected=true,onClick={if(authorized())onChange(include-id,exclude-id,mode)},
+            label={Text(if(id in exclude)"Не: $name" else name)},leadingIcon={Icon(ArcanumTagIcon,null,Modifier.size(16.dp))},
+            trailingIcon={Icon(Icons.Outlined.Close,"Снять фильтр",Modifier.size(16.dp))})}
+    }
     OutlinedButton(onClick={expanded=!expanded}) {Text("Включить: ${include.size} · исключить: ${exclude.size}")}
     if(expanded) {
         OutlinedTextField(term,{term=it.take(120)},singleLine=true,label={Text("Поиск")})

@@ -41,6 +41,7 @@ internal fun BulkActions(catalog: CatalogDatabase,session: String,query: Library
         busy=true;scope.launch {try {requireCatalogAccess(authorized);block();requireCatalogAccess(authorized)}
             catch(c: CancellationException){throw c}catch(_: Exception){error=true}finally{busy=false}}
     }
+    androidx.activity.compose.BackHandler {if(!busy)onClose()}
     var all by remember(query) { mutableStateOf(false) }
     LaunchedEffect(query,totals.count,busy) {
         if(authorized()) all=try { bulk.allSelected(session,query) }

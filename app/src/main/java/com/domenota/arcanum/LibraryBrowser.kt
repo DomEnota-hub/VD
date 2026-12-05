@@ -82,6 +82,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     var typed by session.typed;var applied by session.applied;var kind by session.kind;var sort by session.sort
     var ascending by session.ascending;var advanced by session.filters
     var showFilters by remember {mutableStateOf(false)}
+    var searchOpen by remember(session){mutableStateOf(typed.isNotBlank())}
     var annotationResults by remember {mutableStateOf(false)}
     val gridState=rememberLazyGridState(session.firstIndex,session.firstOffset)
     LaunchedEffect(gridState) {snapshotFlow {gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset}.collect {
@@ -171,19 +172,15 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if(!selecting) {
         if(section==LibraryScope.TRASH)TrashExpiryPanel(catalog,isAuthorized,retention)
-        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+        if(searchOpen || typed.isNotBlank()) Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
             OutlinedTextField(value=typed,onValueChange={typed=it.take(200)},
                 placeholder={Text(stringResource(R.string.library_search))},
                 leadingIcon={Icon(Icons.Default.Search,null)},
                 singleLine=true,modifier=Modifier.weight(1f),shape=RoundedCornerShape(13.dp),
-                trailingIcon={if(typed.isNotEmpty())IconButton(onClick={typed="";applied=""}) {
+                trailingIcon={IconButton(onClick={typed="";applied="";searchOpen=false;keyboard?.hide()}) {
                     Icon(Icons.Default.Close,stringResource(R.string.import_clear))
                 }})
-            FilledTonalIconButton(onClick={showFilters=true},shape=RoundedCornerShape(13.dp)) {
-                BadgedBox(badge={if(additionalFilters>0)Badge {Text(additionalFilters.toString())}}) {
-                    Icon(Icons.Outlined.FilterAlt,"Расширенные фильтры")
-                }
-            }
+        
         }
         if(additionalFilters>0) Row(verticalAlignment=Alignment.CenterVertically) {
             Text("Фильтры: $additionalFilters",modifier=Modifier.weight(1f),style=MaterialTheme.typography.bodySmall)
@@ -203,6 +200,12 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
             }
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            CatalogAction(Icons.Outlined.Search,"Поиск"){searchOpen=!searchOpen}
+            IconButton(onClick={showFilters=true}) {
+                BadgedBox(badge={if(additionalFilters>0)Badge {Text(additionalFilters.toString())}}) {
+                    Icon(Icons.Outlined.FilterAlt,"Расширенные фильтры",tint=if(additionalFilters>0)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
             var menu by remember { mutableStateOf(false) }
             Box {
                 IconButton(onClick = { menu = true }) {
@@ -304,7 +307,12 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
             is LoadState.NotLoading -> if (media.itemCount == 0) ArcanumEmptyState(
                 title=if(!hasSearchConstraints && nestedContext) "Нет связанных материалов" else stringResource(if(hasSearchConstraints) R.string.library_no_matches else if(section==LibraryScope.ALL) R.string.empty_library else R.string.empty_section),
                 description=if(hasSearchConstraints) "Измените запрос или фильтры" else if(nestedContext) "Материалы с этой связью появятся здесь." else "",
-                icon=Icons.Default.GridView)
+                icon=when(section){
+                    LibraryScope.FAVORITES->Icons.Outlined.FavoriteBorder
+                    LibraryScope.CONTINUE->Icons.Outlined.PlayCircleOutline
+                    LibraryScope.TRASH->Icons.Outlined.DeleteOutline
+                    else->Icons.Outlined.GridView
+                })
         }
         LazyVerticalGrid(columns = GridCells.Fixed(if (feed || seriesContext) 1 else columns), state=gridState, modifier = Modifier.fillMaxWidth().weight(1f),
             verticalArrangement = Arrangement.spacedBy(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

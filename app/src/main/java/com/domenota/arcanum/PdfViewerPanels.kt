@@ -1,5 +1,7 @@
 package com.domenota.arcanum
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -51,9 +53,9 @@ internal fun PdfSearchPanel(pdf: NativePdfSession,pages: Int,authorized: ()->Boo
         Text("Поиск в документе",style=MaterialTheme.typography.titleLarge)
         OutlinedTextField(query,{generation++;job?.cancel();job=null;query=it.take(200);rows=emptyList();started=false;done=false},singleLine=true,label={Text("Текст")},modifier=Modifier.fillMaxWidth())
         Row {
-            Button(onClick={search(true)},enabled=query.isNotBlank() && job?.isActive!=true) {Text("Найти")}
-            if(job?.isActive==true)TextButton(onClick={generation++;job?.cancel();job=null}) {Text("Остановить")}
-            else if(started && !done)TextButton(onClick={search(false)}) {Text("Следующие совпадения")}
+            CatalogAction(Icons.Outlined.Search,"Найти",enabled=query.isNotBlank() && job?.isActive!=true){search(true)}
+            if(job?.isActive==true)CatalogAction(Icons.Outlined.Close,"Остановить"){generation++;job?.cancel();job=null}
+            else if(started && !done)CatalogAction(Icons.Outlined.ChevronRight,"Следующие совпадения"){search(false)}
         }
         if(job?.isActive==true)Text("Проверяется страница ${(page+1).coerceAtMost(pages)} из $pages")
         if(started)Text("В текущей выдаче: ${rows.size}")
@@ -99,8 +101,8 @@ internal fun PdfTextPanel(pdf: NativePdfSession,page: Int) {
         if(failed)Text("Не удалось прочитать текст") else if(count==0)Text("Текстового слоя нет. Распознавание не выполняется.")
         SelectionContainer {Text(text,Modifier.heightIn(max=380.dp).verticalScroll(rememberScrollState()))}
         Row {
-            TextButton(enabled=start>0,onClick={start=(start-32768).coerceAtLeast(0)}) {Text("Предыдущий фрагмент")}
-            TextButton(enabled=start+32768<count,onClick={start+=32768}) {Text("Следующий фрагмент")}
+            CatalogAction(Icons.Outlined.ChevronLeft,"Предыдущий фрагмент",enabled=start>0){start=(start-32768).coerceAtLeast(0)}
+            CatalogAction(Icons.Outlined.ChevronRight,"Следующий фрагмент",enabled=start+32768<count){start+=32768}
         }
         Text("Нажмите и удерживайте текст для выделения и копирования.",style=MaterialTheme.typography.bodySmall)
     }
@@ -114,20 +116,21 @@ internal fun PdfBookmarksPanel(catalog: CatalogDatabase,item: MediaEntity,pages:
     LaunchedEffect(catalog,item.id,offset) {try {catalog.annotationDao().bookmarkPage(item.id,200,offset).collect {requireCatalogAccess(authorized);rows=it}}catch(c: CancellationException){throw c}catch(_: Exception){error=true}}
     Column(Modifier.fillMaxWidth().padding(12.dp)) {
         Row {Text("Закладки",style=MaterialTheme.typography.titleLarge,modifier=Modifier.weight(1f))
-            if(item.trashedAt==null)TextButton(onClick=onAdd) {Text("Добавить")}}
+            if(item.trashedAt==null)CatalogAction(Icons.Outlined.Add,"Добавить",onClick=onAdd)}
         if(rows.isEmpty())Text("Закладок пока нет")
         if(error)Text("Не удалось изменить закладку",color=MaterialTheme.colorScheme.error)
         LazyColumn(Modifier.heightIn(max=420.dp)) {items(rows,key={it.id}) {bookmark->
             Column(Modifier.fillMaxWidth().clickable {if(authorized())onGo(bookmark)}.padding(6.dp)) {
                 Text(bookmark.name);Text("Страница ${bookmark.page+1}",style=MaterialTheme.typography.bodySmall)
                 if(item.trashedAt==null)Row {
-                    TextButton(onClick={onEdit(bookmark)}) {Text("Изменить")}
-                    TextButton(onClick={scope.launch {try {catalog.annotationDao().saveBookmark(bookmark.copy(favorite=!bookmark.favorite),pages,authorized)}catch(c: CancellationException){throw c}catch(_: Exception){error=true}}}) {Text(if(bookmark.favorite)"Убрать избранное" else "В избранное")}
-                    TextButton(onClick={removal=bookmark}) {Text("Удалить")}
+                    CatalogAction(Icons.Outlined.Edit,"Изменить"){onEdit(bookmark)}
+                    CatalogAction(if(bookmark.favorite)Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
+                        if(bookmark.favorite)"Убрать избранное" else "В избранное"){scope.launch {try {catalog.annotationDao().saveBookmark(bookmark.copy(favorite=!bookmark.favorite),pages,authorized)}catch(c: CancellationException){throw c}catch(_: Exception){error=true}}}
+                    CatalogAction(Icons.Outlined.DeleteOutline,"Удалить",destructive=true){removal=bookmark}
                 }
             }
         }}
-        Row {TextButton(enabled=offset>0,onClick={offset-=200}) {Text("Предыдущие")};TextButton(enabled=rows.size==200,onClick={offset+=200}) {Text("Следующие")}}
+        Row {CatalogAction(Icons.Outlined.ChevronLeft,"Предыдущие",enabled=offset>0){offset-=200};CatalogAction(Icons.Outlined.ChevronRight,"Следующие",enabled=rows.size==200){offset+=200}}
     }
     removal?.let {bookmark->AlertDialog(onDismissRequest={removal=null},title={Text("Удалить закладку?")},text={Text("PDF не изменится.")},
         confirmButton={TextButton(onClick={scope.launch {try {catalog.annotationDao().removeAnnotation("PDF",bookmark.id,item.id,authorized);removal=null}catch(c: CancellationException){throw c}catch(_: Exception){error=true}}}) {Text("Удалить")}},

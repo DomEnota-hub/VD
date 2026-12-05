@@ -1,5 +1,7 @@
 package com.domenota.arcanum
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
@@ -66,6 +68,6 @@ internal fun RegrantImportScreen(pending: RegrantResult, isAuthorized: () -> Boo
                 finally { busy = false }
             }
         }) { Text(stringResource(R.string.import_regrant_check)) }
-        TextButton(onClick = onCancel, enabled = !busy) { Text(stringResource(R.string.import_cancel)) }
+        CatalogAction(Icons.Outlined.Close,stringResource(R.string.import_cancel),enabled=!busy,onClick=onCancel)
     }
 }

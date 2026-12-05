@@ -1,5 +1,7 @@
 package com.domenota.arcanum
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
 import android.os.Build
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -50,12 +52,19 @@ internal fun SecuritySettingsScreen(
         Text(stringResource(R.string.security_choose_title), style = MaterialTheme.typography.titleLarge)
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.security_current_mode), style = MaterialTheme.typography.bodySmall)
+                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Outlined.Shield,null,tint=MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.security_current_mode), style = MaterialTheme.typography.bodySmall)
+                }
                 Text(stringResource(modeTitle), style = MaterialTheme.typography.titleLarge)
                 OutlinedButton(onClick = security::beginChange, enabled = enabled,
-                    modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.security_change_mode)) }
+                    modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Outlined.Edit,null);Spacer(Modifier.width(8.dp));Text(stringResource(R.string.security_change_mode))
+                    }
                 if (access.mode.isProtected) Button(onClick = lock, enabled = enabled,
-                    modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.security_lock_now)) }
+                    modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Outlined.Lock,null);Spacer(Modifier.width(8.dp));Text(stringResource(R.string.security_lock_now))
+                    }
             }
         }
         Text(stringResource(R.string.security_auto_lock), style = MaterialTheme.typography.titleLarge)

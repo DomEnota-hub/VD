@@ -1,5 +1,7 @@
 package com.domenota.arcanum
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -64,8 +66,8 @@ internal fun SeriesNumberingDialog(catalog: CatalogDatabase,series: String,sessi
                             Text(if(rename && valid)prefix+number else "Серия $number · ${row.title}",maxLines=2)
                             Text(row.originalName,style=MaterialTheme.typography.bodySmall,maxLines=1)
                         }
-                        TextButton(enabled=!busy && index>0,onClick={move(index,-1)}) {Text("↑")}
-                        TextButton(enabled=!busy && index<videos.orEmpty().lastIndex,onClick={move(index,1)}) {Text("↓")}
+                        CatalogAction(Icons.Outlined.KeyboardArrowUp,"Выше",enabled=!busy && index>0){move(index,-1)}
+                        CatalogAction(Icons.Outlined.KeyboardArrowDown,"Ниже",enabled=!busy && index<videos.orEmpty().lastIndex){move(index,1)}
                     }
                     HorizontalDivider()
                 }
@@ -117,8 +119,8 @@ internal fun SeriesPickerDialog(catalog: CatalogDatabase,authorized: ()->Boolean
                 }
             }
             Row {
-                TextButton(enabled=ready && offset>0,onClick={offset=(offset-50).coerceAtLeast(0)}) {Text("Назад")}
-                TextButton(enabled=ready && rows.size==50,onClick={offset+=50}) {Text("Далее")}
+                CatalogAction(Icons.Outlined.ChevronLeft,"Назад",enabled=ready && offset>0){offset=(offset-50).coerceAtLeast(0)}
+                CatalogAction(Icons.Outlined.ChevronRight,"Далее",enabled=ready && rows.size==50){offset+=50}
             }
         }},
         confirmButton={TextButton(onClick=onClose) {Text("Отмена")}})
