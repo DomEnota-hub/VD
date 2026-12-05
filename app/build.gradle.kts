@@ -76,7 +76,7 @@ val uiClasses = uiImportClasses + uiWakeClasses +
     listOf("MainActivityGateTest", "MainActivityPermissionGateTest", "SecuritySurfaceTest")
 
 // Robolectric 4.14.1 DefaultSdkProvider pins preinstrumented revision 7.
-// API 26 and 35 are the existing UI suite's exact SDKs. Keep these out of
+// API 26 and 35 are the existing App and UI suites' SDKs. Keep these out of
 // testRuntimeClasspath and all production configurations.
 // These are two versions of the same module. Resolve independently so Gradle
 // cannot silently select only the newer Android platform jar.

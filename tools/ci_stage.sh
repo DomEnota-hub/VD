@@ -6,6 +6,22 @@ stage="${1:?stage}"
 tier="${2:?tier}"
 scope="${3:-all}"
 gradle=(./gradlew --no-daemon --build-cache --parallel --max-workers=2)
+prepare_robolectric_sdk() {
+  # Resolve SDK jars once, before forking Robolectric's per-class JVMs.
+  # Retry only dependency preparation; never retry or hide failing tests here.
+  sdk_ready=false
+  for attempt in 1 2 3; do
+    if "${gradle[@]}" :app:prepareRobolectricSdk; then
+      sdk_ready=true
+      break
+    fi
+    if [[ "$attempt" != 3 ]]; then sleep "$((attempt * 15))"; fi
+  done
+  if [[ "$sdk_ready" != true ]]; then
+    echo "::error::Robolectric SDK dependency preparation failed; App/UI tests not executed"
+    exit 1
+  fi
+}
 case "$stage" in
   Build)
     if [[ "$tier" == resume ]]; then
@@ -26,7 +42,8 @@ case "$stage" in
     esac
     ;;
   App)
-    "${gradle[@]}" -ParcanumTestSuite=logic :app:testDebugUnitTest
+    prepare_robolectric_sdk
+    "${gradle[@]}" -ParcanumTestSuite=logic -ParcanumLocalRobolectric=true :app:testDebugUnitTest
     ;;
   UI)
     case "$scope" in
@@ -35,20 +52,7 @@ case "$stage" in
       wake-ui) suite=ui-wake ;;
       *) echo "Invalid UI scope: $scope" >&2; exit 2 ;;
     esac
-    # Resolve SDK jars once, before forking Robolectric's per-class JVMs.
-    # Retry only dependency preparation; never retry or hide failing tests here.
-    sdk_ready=false
-    for attempt in 1 2 3; do
-      if "${gradle[@]}" :app:prepareRobolectricSdk; then
-        sdk_ready=true
-        break
-      fi
-      if [[ "$attempt" != 3 ]]; then sleep "$((attempt * 15))"; fi
-    done
-    if [[ "$sdk_ready" != true ]]; then
-      echo "::error::Robolectric SDK dependency preparation failed; UI tests not executed"
-      exit 1
-    fi
+    prepare_robolectric_sdk
     "${gradle[@]}" "-ParcanumTestSuite=$suite" -ParcanumLocalRobolectric=true :app:testDebugUnitTest
     ;;
   Visual)
