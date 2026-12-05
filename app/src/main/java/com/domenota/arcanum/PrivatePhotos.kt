@@ -78,12 +78,13 @@ internal class PrivatePhotos(context: Context, private val isAuthorized: () -> B
                     candidate?.recycle();candidate=frame
                 } else frame.recycle()
                 requireAccess()
-                if(candidate!=null && !almostBlack(candidate))break
+                if(candidate?.let{!almostBlack(it)}==true)break
             }
             return requireNotNull(candidate){"VIDEO_THUMBNAIL_UNAVAILABLE"}.also{candidate=null}
         }finally{candidate?.recycle()}
     }
     private fun almostBlack(bitmap:Bitmap):Boolean {
+        if(bitmap.config==Bitmap.Config.HARDWARE)return false
         var dark=0
         for(y in 0..7)for(x in 0..7) {
             val pixel=bitmap.getPixel(x*(bitmap.width-1)/7,y*(bitmap.height-1)/7)

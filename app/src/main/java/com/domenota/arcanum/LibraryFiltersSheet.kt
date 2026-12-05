@@ -190,14 +190,13 @@ private fun FilterGroup(catalog: CatalogDatabase,kind: String,include: Set<Strin
     Column(Modifier.heightIn(max=240.dp).verticalScroll(rememberScrollState())) {
         rows.forEach {row->
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
-                Row(Modifier.weight(1f).heightIn(min=48.dp).clickable(enabled=authorized()){onChange(
-                    if(row.id in include)include-row.id else include+row.id,exclude-row.id,mode)},
+                Row(Modifier.weight(1f).heightIn(min=48.dp).clickable(enabled=authorized()){toggleFilterTag(row.id,include,exclude,false).let{(yes,no)->onChange(yes,no,mode)}},
                     verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                     Icon(if(row.id in include)Icons.Outlined.CheckCircle else directoryIcon(kind),null,
                         tint=if(row.id in include)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(row.name,color=when(row.id){in include->MaterialTheme.colorScheme.primary;in exclude->MaterialTheme.colorScheme.error;else->MaterialTheme.colorScheme.onSurface})
                 }
-                FilterChip(row.id in exclude,{if(authorized())onChange(include-row.id,if(row.id in exclude)exclude-row.id else exclude+row.id,mode)},{Text("НЕ")},
+                FilterChip(row.id in exclude,{if(authorized())toggleFilterTag(row.id,include,exclude,true).let{(yes,no)->onChange(yes,no,mode)}},{Text("НЕ")},
                     colors=FilterChipDefaults.filterChipColors(selectedLabelColor=MaterialTheme.colorScheme.error))
             }
         }
@@ -210,3 +209,8 @@ private fun FilterGroup(catalog: CatalogDatabase,kind: String,include: Set<Strin
         FilterChip(mode==MatchMode.ANY,{if(authorized())onChange(include,exclude,MatchMode.ANY)},{Text("Любой")})
     }
 }
+
+/** A click changes one side only and removes the contradictory state. */
+internal fun toggleFilterTag(id:String,include:Set<String>,exclude:Set<String>,negative:Boolean):Pair<Set<String>,Set<String>> =
+    if(negative)(include-id) to (if(id in exclude)exclude-id else exclude+id)
+    else (if(id in include)include-id else include+id) to (exclude-id)

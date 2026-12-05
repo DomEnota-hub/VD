@@ -75,7 +75,7 @@ internal class NativeVideoHost(context:Context,private val gallery:Boolean,
                 setBackgroundColor(Color.BLACK)
             }
             child=created
-            addView(created,LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.MATCH_PARENT))
+            addView(created,FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,FrameLayout.LayoutParams.MATCH_PARENT))
             // A second native layout must finish before touching the decoder surface.
             diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.PLAYER_HOST_CREATED)
             return
