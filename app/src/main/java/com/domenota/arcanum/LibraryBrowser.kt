@@ -290,7 +290,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
             Tab(selected=!annotationResults,onClick={annotationResults=false},text={Text("Материалы",maxLines=1)})
             Tab(selected=annotationResults,onClick={annotationResults=true},text={Text("Закладки",maxLines=1)})
         }
-        if(annotationResults && section!=LibraryScope.TRASH) {
+        if(!selecting && annotationResults && section!=LibraryScope.TRASH) {
             AnnotationHub(catalog,isAuthorized,Modifier.weight(1f),context=query.copy(text=""),externalText=applied,onShare=onShare)
         } else {
         when (media.loadState.refresh) {

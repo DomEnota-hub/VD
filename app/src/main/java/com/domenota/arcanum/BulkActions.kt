@@ -43,7 +43,7 @@ internal fun BulkActions(catalog: CatalogDatabase,session: String,query: Library
     }
     var filterCount by remember(query) { mutableStateOf<Long?>(null) }
     LaunchedEffect(query,totals.count) {
-        if(authorized()) filterCount=try { catalog.mediaDao().libraryCount(query.build()).toLong() }
+        if(authorized()) filterCount=try { catalog.mediaDao().libraryCount(query.build(count=true)).toLong() }
         catch(c:CancellationException){throw c}catch(_:Exception){null}
     }
     val all=filterCount?.let { it>0 && totals.count.toLong()>=it }==true

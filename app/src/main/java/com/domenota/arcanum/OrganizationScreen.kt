@@ -9,7 +9,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Label
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.foundation.clickable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -67,7 +71,7 @@ internal fun OrganizationScreen(catalog: CatalogDatabase, tags: Boolean, authori
             items(rows, key = { it.id }) { row ->
                 Card(onClick = { if (authorized()) selected = row }) {
                     Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(if (tags) Icons.Default.Label else Icons.Default.Folder, null)
+                        Icon(if (tags) ArcanumTagIcon else Icons.Default.Folder, null)
                         Column(Modifier.weight(1f).padding(start = 12.dp)) {
                             Text(row.name)
                             Text(pluralStringResource(R.plurals.material_count, row.count, row.count),
@@ -89,6 +93,7 @@ internal fun MetadataEditor(item: MediaEntity, catalog: CatalogDatabase, authori
     var description by remember(item.id) { mutableStateOf(item.description) }
     var category by remember(item.id) { mutableStateOf("") }
     var tags by remember(item.id) { mutableStateOf("") }
+    var tagInput by remember(item.id) { mutableStateOf("") }
     var knownTags by remember(item.id) { mutableStateOf(emptySet<String>()) }
     var collections by remember(item.id) { mutableStateOf(emptySet<String>()) }
     var people by remember(item.id) { mutableStateOf(emptySet<String>()) }
@@ -101,7 +106,7 @@ internal fun MetadataEditor(item: MediaEntity, catalog: CatalogDatabase, authori
     var discard by remember(item.id) { mutableStateOf(false) }
     var failure by remember(item.id) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    fun close() {if(!saving) {if(dirty) discard=true else onClose()}}
+    fun close() {if(!saving) {if(dirty || tagInput.isNotBlank()) discard=true else onClose()}}
     LaunchedEffect(item.id, catalog) {
         try {
             requireCatalogAccess(authorized)
@@ -132,17 +137,16 @@ internal fun MetadataEditor(item: MediaEntity, catalog: CatalogDatabase, authori
             MetadataSuggestions(catalog,"CATEGORY",category,authorized) {category=it;dirty=true}
         }
         if(field in setOf(ViewerMetadataField.ALL,ViewerMetadataField.TAGS)) {
-            OutlinedTextField(tags,{tags=it.take(12100);dirty=true},label={Text("Теги, каждый с новой строки")},minLines=2,maxLines=5,enabled=ready && !saving)
-            MetadataSuggestions(catalog,"TAG",tags.lineSequence().lastOrNull().orEmpty(),authorized) {name ->
-                if(names.none {it==name}) tags=(names+name).joinToString("\n")
-                dirty=true
+            Text("Теги",style=MaterialTheme.typography.labelLarge)
+            TagNameChoices(catalog,names,tagInput,{tagInput=it},ready && !saving,authorized) {updated->
+                tags=updated.joinToString("\n");dirty=true
             }
         }
         if(field in setOf(ViewerMetadataField.ALL,ViewerMetadataField.COLLECTIONS)) MaterialLinkChoices(catalog,"COLLECTION",collections,authorized,!saving) {collections=it;dirty=true}
         if(field in setOf(ViewerMetadataField.ALL,ViewerMetadataField.PEOPLE)) MaterialLinkChoices(catalog,"PERSON",people,authorized,!saving) {people=it;dirty=true}
         Text("Изменяется только каталог. Файл остаётся в исходном качестве.",style=MaterialTheme.typography.bodySmall)
         failure?.let {Text(it,color=MaterialTheme.colorScheme.error)}
-    }},confirmButton={TextButton(enabled=ready && !saving && names.size<=100 && names.all {it.length<=120},onClick={
+    }},confirmButton={TextButton(enabled=ready && !saving && tagInput.isBlank() && names.size<=100 && names.all {it.length<=120},onClick={
         if(!authorized()) return@TextButton
         saving=true
         scope.launch {try {
@@ -165,6 +169,7 @@ internal fun MetadataEditor(item: MediaEntity, catalog: CatalogDatabase, authori
 private fun MetadataSuggestions(catalog: CatalogDatabase,kind: String,term: String,authorized: ()->Boolean,onSelect: (String)->Unit) {
     var rows by remember(kind,term) {mutableStateOf(emptyList<DirectoryRow>())}
     LaunchedEffect(catalog,kind,term) {
+        if(term.isBlank() || !authorized())return@LaunchedEffect
         val flow=if(kind=="TAG") catalog.relationsDao().tagDirectory(catalogKey(term),6,0) else catalog.relationsDao().categoryDirectory(catalogKey(term),6,0)
         flow.collect {if(authorized()) rows=it}
     }
@@ -180,13 +185,27 @@ internal fun MaterialLinkChoices(catalog: CatalogDatabase,kind: String,selected:
     var create by remember(kind) {mutableStateOf(false)}
     val scope=rememberCoroutineScope()
     var error by remember {mutableStateOf(false)}
-    LaunchedEffect(kind,term) {
+    LaunchedEffect(kind,term,expanded) {
+        rows=emptyList()
+        if(!expanded || (kind=="TAG" && term.isBlank()))return@LaunchedEffect
         try {
-            val flow=when(kind){"PERSON"->catalog.relationsDao().people(catalogKey(term),200,0);"TAG"->catalog.relationsDao().tagDirectory(catalogKey(term),200,0);else->catalog.relationsDao().collections(catalogKey(term),200,0)}
+            val flow=when(kind){"PERSON"->catalog.relationsDao().people(catalogKey(term),200,0);"TAG"->catalog.relationsDao().tagDirectory(catalogKey(term),8,0);else->catalog.relationsDao().collections(catalogKey(term),200,0)}
             flow.collect {requireCatalogAccess(authorized);rows=it}
         }catch(c: CancellationException){throw c}catch(_: Exception){error=true}
     }
-    OutlinedButton(enabled=enabled,onClick={expanded=!expanded}) {Text((when(kind){"PERSON"->"Люди";"TAG"->"Теги";else->"Подборки"})+": ${selected.size}")}
+    var selectedTags by remember(kind,selected) {mutableStateOf(emptyList<Pair<String,String>>())}
+    LaunchedEffect(kind,selected) {
+        if(kind=="TAG")try {
+            requireCatalogAccess(authorized)
+            selectedTags=selected.mapNotNull {id->catalog.relationsDao().tag(id)?.let {id to it.name}}
+            requireCatalogAccess(authorized)
+        }catch(c:CancellationException){throw c}catch(_:Exception){error=true}
+    }
+    OutlinedButton(enabled=enabled,onClick={expanded=!expanded}) {
+        Icon(directoryIcon(kind),null,Modifier.size(18.dp));Spacer(Modifier.width(8.dp))
+        Text((when(kind){"PERSON"->"Люди";"TAG"->"Теги";else->"Подборки"})+": ${selected.size}")
+    }
+    if(kind=="TAG") TagChips(selectedTags,enabled,authorized){id->onChange(selected-id)}
     if(expanded) {
         OutlinedTextField(term,{term=it.take(120)},label={Text("Поиск")},singleLine=true,enabled=enabled)
         Column(Modifier.heightIn(max=220.dp).verticalScroll(rememberScrollState())) {rows.forEach {row ->
@@ -195,7 +214,9 @@ internal fun MaterialLinkChoices(catalog: CatalogDatabase,kind: String,selected:
                 Text(row.name,modifier=Modifier.weight(1f))
             }
         }}
-        TextButton(enabled=enabled && term.isNotBlank(),onClick={create=true}) {Text("Создать «$term»")}
+        if(term.isNotBlank() && rows.none {catalogKey(it.name)==catalogKey(term)})TextButton(enabled=enabled,onClick={create=true}) {
+            Icon(Icons.Default.Add,null,Modifier.size(18.dp));Text("Создать «$term»")
+        }
         if(error) Text("Не удалось создать запись",color=MaterialTheme.colorScheme.error)
     }
     if(create) AlertDialog(onDismissRequest={create=false},title={Text("Создать запись?")},text={Text(term)},
@@ -204,7 +225,58 @@ internal fun MaterialLinkChoices(catalog: CatalogDatabase,kind: String,selected:
             if(kind=="PERSON")catalog.relationsDao().savePerson(PersonEntity(id,term,catalogKey(term)),emptyList(),emptyList(),authorized)
             else if(kind=="TAG")catalog.relationsDao().saveTag(id,term,emptyList(),emptyList(),authorized)
             else catalog.relationsDao().saveCollection(CollectionEntity(id,term),authorized)
-            requireCatalogAccess(authorized);onChange(selected+id);create=false
+            requireCatalogAccess(authorized);onChange(selected+id);create=false;term=""
         } catch(c: CancellationException) {throw c} catch(_: Exception) {error=true;create=false}}}) {Text("Создать и выбрать")}},
         dismissButton={TextButton(onClick={create=false}) {Text("Отмена")}})
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TagChips(entries:List<Pair<String,String>>,enabled:Boolean,authorized:()->Boolean,onRemove:(String)->Unit) {
+    if(entries.isNotEmpty())FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+        entries.forEach {(id,name)->
+            InputChip(selected=true,enabled=enabled,onClick={if(authorized())onRemove(id)},label={Text(name)},
+                leadingIcon={Icon(ArcanumTagIcon,null,Modifier.size(16.dp))},
+                trailingIcon={Icon(Icons.Default.Close,"Удалить тег",Modifier.size(16.dp))})
+        }
+    }
+}
+
+@Composable
+private fun TagNameChoices(catalog:CatalogDatabase,names:List<String>,term:String,onTerm:(String)->Unit,
+    enabled:Boolean,authorized:()->Boolean,onChange:(List<String>)->Unit) {
+    var rows by remember(term){mutableStateOf(emptyList<DirectoryRow>())}
+    var loaded by remember(term){mutableStateOf(false)}
+    LaunchedEffect(term) {
+        if(term.isBlank())return@LaunchedEffect
+        try {
+            requireCatalogAccess(authorized)
+            delay(180)
+            catalog.relationsDao().tagDirectory(catalogKey(term),8,0).collect {
+                requireCatalogAccess(authorized);rows=it;loaded=true
+            }
+        }catch(c:CancellationException){throw c}catch(_:Exception){loaded=false}
+    }
+    fun add(value:String) {
+        if(!enabled || !authorized())return
+        val name=catalogName(value)
+        if(name.isNotEmpty() && name.length<=120 && names.size<100 && names.none {catalogKey(it)==catalogKey(name)})
+            onChange(names+name)
+        onTerm("")
+    }
+    TagChips(names.map {it to it},enabled,authorized){onChange(names-it)}
+    OutlinedTextField(term,{onTerm(it.take(120))},singleLine=true,enabled=enabled,
+        placeholder={Text("Найти или создать тег")},leadingIcon={Icon(ArcanumTagIcon,null)},
+        trailingIcon={if(term.isNotBlank())IconButton(onClick={onTerm("")}){Icon(Icons.Default.Close,"Очистить")}},
+        modifier=Modifier.fillMaxWidth())
+    if(term.isNotBlank() && loaded) {
+        rows.filter {row->names.none {catalogKey(it)==catalogKey(row.name)}}.forEach {row->
+            ListItem(headlineContent={Text(row.name)},leadingContent={Icon(ArcanumTagIcon,null)},
+                trailingContent={Icon(Icons.Default.Add,null)},modifier=Modifier.clickable(enabled=enabled){add(row.name)})
+        }
+        if(rows.none {catalogKey(it.name)==catalogKey(term)} && names.none {catalogKey(it)==catalogKey(term)})
+            TextButton(enabled=enabled && names.size<100,onClick={add(term)}) {
+                Icon(Icons.Default.Add,null);Text("Создать «${catalogName(term)}»")
+            }
+    }
 }

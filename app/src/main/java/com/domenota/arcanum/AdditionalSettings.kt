@@ -61,7 +61,6 @@ internal fun photoPrefs(context: Context)=context.getSharedPreferences("photo_op
 @Composable internal fun PhotoOptions(authorized: ()->Boolean) {
     val context=LocalContext.current;val prefs=remember(context){photoPrefs(context)}
     Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-        BooleanSetting("Лента миниатюр при открытии",prefs,"strip",false,authorized)
         BooleanSetting("Предзагрузка соседних фотографий",prefs,"prefetch",true,authorized)
         BooleanSetting("Воспроизводить GIF и WebP",prefs,"animation",true,authorized)
     }
