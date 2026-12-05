@@ -50,6 +50,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.core.content.ContextCompat
@@ -406,7 +407,7 @@ class MainActivity : FragmentActivity() {
                             val session = requireNotNull(gallerySession)
                             val data = remember(session) { GallerySources(this@MainActivity, ::canUseImportUi) }
                             val thumbnails = remember(session) { GalleryThumbnailLoader(this@MainActivity, ::canUseImportUi) }
-                            Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                            Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
                                 GalleryPickerScreen(data, ::canUseImportUi, ::requestGalleryPermissions,
                                     onCancel = { gallerySession = null },
                                     onConfirm = { sources, mode -> confirmGalleryImport(session, sources, mode) },

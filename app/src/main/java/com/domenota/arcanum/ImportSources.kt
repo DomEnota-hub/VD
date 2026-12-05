@@ -73,7 +73,7 @@ internal fun summarizeSources(sources: Collection<ImportSource>): SourceSummary 
 internal enum class GalleryAccess { NONE, SELECTED, FULL }
 internal data class GalleryPermissions(val images: GalleryAccess, val videos: GalleryAccess)
 
-internal data class GalleryScope(val volume: String, val kind: SourceKind, val bucket: String? = null) {
+internal data class GalleryScope(val volume: String, val kind: SourceKind, val bucket: String? = null, val nameQuery: String = "") {
     init { require(volume.isNotBlank() && kind != SourceKind.PDF) }
 }
 internal data class GalleryAlbum(val scope: GalleryScope, val name: String?, val count: Long)
@@ -143,6 +143,12 @@ internal class GallerySources(context: Context, private val isAuthorized: () -> 
             if (scope.bucket.isEmpty()) clauses += "bucket_id IS NULL"
             else { clauses += "bucket_id = ?"; args += scope.bucket }
         }
+        // Bound search term, never SQL assembled from a filename.
+        if (scope.nameQuery.isNotBlank()) {
+            val literal=scope.nameQuery.take(160).replace("!","!!").replace("%","!%").replace("_","!_")
+            clauses += "_display_name LIKE ? ESCAPE '!'"
+            args += "%$literal%"
+        }
         if (beforeId != null) { clauses += "_id < ?"; args += beforeId.toString() }
         return clauses.joinToString(" AND ").ifBlank { null } to args.toTypedArray()
     }
@@ -195,7 +201,7 @@ internal class GallerySources(context: Context, private val isAuthorized: () -> 
     override suspend fun albums(scope: GalleryScope): List<GalleryAlbum> = withContext(Dispatchers.IO) {
         requireAccess()
         requireGalleryGrant(scope.kind)
-        val root = scope.copy(bucket = null)
+        val root = scope.copy(bucket = null,nameQuery="")
         val (where, args) = selection(root, null)
         val counts = linkedMapOf<String, Pair<String?, Long>>()
         resolver.query(collection(root), arrayOf("bucket_id", "bucket_display_name"),

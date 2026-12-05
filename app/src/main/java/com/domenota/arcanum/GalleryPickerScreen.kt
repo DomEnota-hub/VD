@@ -2,6 +2,10 @@ package com.domenota.arcanum
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -74,6 +78,12 @@ internal fun GalleryPickerScreen(
     var grants by remember(data) { mutableStateOf(GalleryPermissions(GalleryAccess.NONE, GalleryAccess.NONE)) }
     var albums by remember(data) { mutableStateOf(emptyList<GalleryAlbum>()) }
     var showAlbums by remember { mutableStateOf(false) }
+    var albumLabel by remember { mutableStateOf<String?>(null) }
+    var searchOpen by remember { mutableStateOf(false) }
+    var term by remember { mutableStateOf("") }
+    var searchQuery by remember { mutableStateOf("") }
+    var columns by remember { mutableIntStateOf(3) }
+    LaunchedEffect(term) { kotlinx.coroutines.delay(220); searchQuery=term.trim() }
     var reload by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(true) }
     var bulkJob by remember { mutableStateOf<Job?>(null) }
@@ -85,8 +95,9 @@ internal fun GalleryPickerScreen(
     DisposableEffect(selection, thumbnailLoader) {
         onDispose { selection.clear(); thumbnailLoader?.clear() }
     }
-    fun chooseScope(scope: GalleryScope) {
-        active = scope
+    fun chooseScope(scope: GalleryScope, label:String?=null) {
+        active = scope.copy(nameQuery="")
+        albumLabel=label
         showAlbums = false
         reload++
     }
@@ -100,6 +111,7 @@ internal fun GalleryPickerScreen(
         selection.clear()
         thumbnailLoader?.clear()
         showAlbums = false
+        albumLabel=null;term="";searchQuery=""
         active = null
         scopes = emptyList()
         albums = emptyList()
@@ -129,8 +141,8 @@ internal fun GalleryPickerScreen(
         catch (_: Exception) { error = true }
         finally { loading = false }
     }
-    val mediaFlow = remember(data, active, reload, permissionRevision, showAlbums) {
-        val chosen = active
+    val mediaFlow = remember(data, active, reload, permissionRevision, showAlbums,searchQuery) {
+        val chosen = active?.copy(nameQuery=searchQuery)
         if (chosen == null || showAlbums) flowOf(PagingData.empty<ImportSource>())
         else Pager(PagingConfig(pageSize = 100, initialLoadSize = 100,
             prefetchDistance = 18, maxSize = 400, enablePlaceholders = false)) {
@@ -153,10 +165,13 @@ internal fun GalleryPickerScreen(
 
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            CatalogAction(Icons.Outlined.Close,stringResource(R.string.import_cancel),enabled=!submitting,onClick=::cancelOrBack)
             Text(stringResource(R.string.import_gallery), style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.weight(1f))
-            CatalogAction(Icons.Outlined.Close,stringResource(R.string.import_cancel),enabled=!submitting,onClick=::cancelOrBack)
+            CatalogAction(Icons.Outlined.Search,"Поиск",enabled=!busy && active!=null && !showAlbums){searchOpen=!searchOpen}
+            CatalogAction(Icons.Outlined.GridView,"Столбцов: $columns",enabled=!busy){columns=if(columns==4)2 else columns+1}
         }
+        if (searchOpen || term.isNotBlank()) OutlinedTextField(term,{term=it.take(160)},modifier=Modifier.fillMaxWidth(),singleLine=true,enabled=bulkJob==null && !submitting,placeholder={Text("Название файла")},trailingIcon={IconButton(onClick={term="";searchOpen=false},enabled=bulkJob==null && !submitting){Icon(Icons.Outlined.Close,"Очистить поиск")}})
         if (grants.images == GalleryAccess.SELECTED || grants.videos == GalleryAccess.SELECTED) {
             Text(stringResource(R.string.import_partial_access), style = MaterialTheme.typography.bodySmall)
         }
@@ -182,12 +197,16 @@ internal fun GalleryPickerScreen(
                         })
                 }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                CatalogAction(if(showAlbums)Icons.Outlined.GridView else Icons.Outlined.Folder,
-                    stringResource(if(showAlbums)R.string.import_materials else R.string.import_albums),
-                    enabled=!busy && active!=null){showAlbums=!showAlbums}
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                OutlinedButton(onClick={showAlbums=!showAlbums},enabled=!busy && active!=null,modifier=Modifier.weight(1f),contentPadding=PaddingValues(horizontal=10.dp,vertical=5.dp)) {
+                    Icon(if(showAlbums)Icons.Outlined.GridView else Icons.Outlined.Folder,null,Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if(showAlbums)"К материалам" else albumLabel ?: "Все альбомы",modifier=Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis)
+                    Icon(Icons.Outlined.ExpandMore,null,Modifier.size(18.dp))
+                }
                 CatalogAction(Icons.Outlined.Collections,stringResource(R.string.import_all_type),
                     enabled=!busy && active?.bucket!=null){active?.let {chooseScope(it.copy(bucket=null))}}
+                CatalogAction(Icons.Outlined.Clear,stringResource(R.string.import_clear),enabled=!busy && selection.count>0,onClick=selection::clear)
             }
         }
 
@@ -196,47 +215,15 @@ internal fun GalleryPickerScreen(
             CatalogAction(Icons.Outlined.Refresh,stringResource(R.string.import_retry),enabled=!busy && active!=null){reload++}
         }
 
-        Box(Modifier.fillMaxWidth().weight(1f)) {
-            when {
-                loading || refreshing -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-                scopes.isEmpty() -> Text(stringResource(R.string.import_no_gallery),
-                    Modifier.align(Alignment.Center))
-                showAlbums -> LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(albums, key = { it.scope.bucket.orEmpty() }) { album ->
-                        Card(onClick = { chooseScope(album.scope) }, enabled = !busy) {
-                            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(album.name ?: stringResource(R.string.import_unnamed_album),
-                                    Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Text(stringResource(R.string.import_album_count, album.count))
-                            }
-                        }
-                    }
-                }
-                media.loadState.refresh is LoadState.Error -> TextButton(
-                    onClick = { media.retry() }, modifier = Modifier.align(Alignment.Center)) {
-                    Text(stringResource(R.string.import_retry))
-                }
-                media.itemCount == 0 -> Text(stringResource(R.string.import_no_items), Modifier.align(Alignment.Center))
-                else -> LazyVerticalGrid(columns = GridCells.Fixed(3), modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    items(media.itemCount, key = media.itemKey { it.uri }) { index ->
-                        val source = media[index]
-                        if (source != null) GalleryTile(source, selection.contains(source), !busy, thumbnailLoader) {
-                            selection.toggle(source)
-                        }
-                    }
-                }
-            }
-        }
         if (!showAlbums && active != null) {
             if (media.loadState.append is LoadState.Error || media.loadState.prepend is LoadState.Error)
                 TextButton(onClick = { media.retry() }) { Text(stringResource(R.string.import_retry)) }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 CatalogAction(Icons.Outlined.Checklist,stringResource(R.string.import_select_loaded),
                     enabled=!busy && media.itemCount>0){selection.togglePage(media.itemSnapshotList.items)}
-                CatalogAction(Icons.Outlined.SelectAll,stringResource(if(active?.bucket!=null)R.string.import_select_album else R.string.import_select_all),
+                CatalogAction(Icons.Outlined.SelectAll,if(searchQuery.isNotBlank())"Выбрать все результаты поиска" else stringResource(if(active?.bucket!=null)R.string.import_select_album else R.string.import_select_all),
                     enabled=!busy,onClick={
-                    val scope = active ?: return@CatalogAction
+                    val scope = active?.copy(nameQuery=searchQuery) ?: return@CatalogAction
                     bulkCount = 0
                     error = false
                     bulkJob = coroutineScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
@@ -251,6 +238,38 @@ internal fun GalleryPickerScreen(
                 })
             }
         }
+        Box(Modifier.fillMaxWidth().weight(1f)) {
+            when {
+                loading || refreshing -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                scopes.isEmpty() -> Text(stringResource(R.string.import_no_gallery),
+                    Modifier.align(Alignment.Center))
+                showAlbums -> LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(albums, key = { it.scope.bucket.orEmpty() }) { album ->
+                        Card(onClick = { chooseScope(album.scope,album.name ?: "Без названия") }, enabled = !busy) {
+                            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(album.name ?: stringResource(R.string.import_unnamed_album),
+                                    Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(stringResource(R.string.import_album_count, album.count))
+                            }
+                        }
+                    }
+                }
+                media.loadState.refresh is LoadState.Error -> TextButton(
+                    onClick = { media.retry() }, modifier = Modifier.align(Alignment.Center)) {
+                    Text(stringResource(R.string.import_retry))
+                }
+                media.itemCount == 0 -> Text(stringResource(R.string.import_no_items), Modifier.align(Alignment.Center))
+                else -> LazyVerticalGrid(columns = GridCells.Fixed(columns), modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    items(media.itemCount, key = media.itemKey { it.uri }) { index ->
+                        val source = media[index]
+                        if (source != null) GalleryTile(source, selection.contains(source), !busy, thumbnailLoader) {
+                            selection.toggle(source)
+                        }
+                    }
+                }
+            }
+        }
         if (bulkJob != null) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
             Text(stringResource(R.string.import_scanned, bulkCount))
@@ -259,13 +278,15 @@ internal fun GalleryPickerScreen(
 
         HorizontalDivider()
         val summary = selection.summary()
-        Text(pluralStringResource(R.plurals.import_selected_count, summary.count, summary.count))
-        Text(importSizeText(summary), style = MaterialTheme.typography.bodySmall)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            CatalogAction(Icons.Outlined.Clear,stringResource(R.string.import_clear),enabled=!busy && selection.count>0,onClick=selection::clear)
-            Button(onClick = { confirming = true }, enabled = !busy && selection.count > 0,
-                modifier = Modifier.weight(1f)) {
-                Text(stringResource(R.string.import_continue))
+        Surface(shape=RoundedCornerShape(14.dp),color=MaterialTheme.colorScheme.surfaceVariant) {
+            Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text(pluralStringResource(R.plurals.import_selected_count, summary.count, summary.count),style=MaterialTheme.typography.titleSmall,maxLines=2)
+                    Text(importSizeText(summary), style = MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Button(onClick = { confirming = true }, enabled = !busy && selection.count > 0,shape=RoundedCornerShape(12.dp)) {
+                    Text(stringResource(R.string.import_continue))
+                }
             }
         }
     }
@@ -305,16 +326,23 @@ private fun GalleryTile(source: ImportSource, selected: Boolean, enabled: Boolea
         bitmap = loader?.load(source)
     }
     Card(Modifier.fillMaxWidth().semantics { this.selected = selected; contentDescription = source.name }
-        .clickable(enabled = enabled, role = Role.Checkbox, onClick = onClick)) {
+        .clickable(enabled = enabled, role = Role.Checkbox, onClick = onClick),
+        shape=RoundedCornerShape(10.dp),border=if(selected)BorderStroke(2.dp,MaterialTheme.colorScheme.primary) else null) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f).background(MaterialTheme.colorScheme.surfaceVariant)) {
             val image = bitmap
             if (image != null) Image(image.asImageBitmap(), contentDescription = null,
                 modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             else Icon(if (source.kind == SourceKind.IMAGE) Icons.Default.Image else Icons.Default.VideoLibrary,
                 contentDescription = null, modifier = Modifier.align(Alignment.Center).size(32.dp))
-            if (selected) Icon(Icons.Default.CheckCircle, contentDescription = stringResource(R.string.import_selected),
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(24.dp))
+            if (source.kind==SourceKind.VIDEO)Surface(Modifier.align(Alignment.BottomStart).padding(5.dp),shape=RoundedCornerShape(5.dp),color=Color.Black.copy(alpha=.65f)) {
+                Icon(Icons.Outlined.PlayArrow,null,Modifier.padding(3.dp).size(18.dp),tint=Color.White)
+            }
+            Surface(Modifier.align(Alignment.TopEnd).padding(6.dp).size(23.dp),shape=CircleShape,
+                color=if(selected)MaterialTheme.colorScheme.primary else Color.Black.copy(alpha=.35f),
+                border=BorderStroke(1.5.dp,if(selected)MaterialTheme.colorScheme.primary else Color.White.copy(alpha=.8f))) {
+                if(selected)Icon(Icons.Outlined.Check,contentDescription=stringResource(R.string.import_selected),modifier=Modifier.padding(3.dp),tint=MaterialTheme.colorScheme.onPrimary)
+                else Box(Modifier.fillMaxSize())
+            }
         }
      }
 }

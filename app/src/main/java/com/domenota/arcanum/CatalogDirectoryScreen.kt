@@ -181,14 +181,27 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
                     }
                 }
             }
-        } else if(kind=="PERSON" && peopleGrid) LazyVerticalGrid(GridCells.Fixed(3),Modifier.weight(1f),
+        } else if(kind=="PERSON" && peopleGrid) LazyVerticalGrid(GridCells.Adaptive(144.dp),Modifier.weight(1f),
             horizontalArrangement=Arrangement.spacedBy(6.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
             items(visible,key={it.id}) {row ->
                 Card(onClick={if(authorized()) selected=row}) {
-                    Column(Modifier.fillMaxWidth().padding(8.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-                        PersonPortrait(catalog,row.id,authorized,Modifier.fillMaxWidth().aspectRatio(1f))
-                        Text(row.name)
-                        Text(pluralStringResource(R.plurals.material_count,row.count,row.count),style=MaterialTheme.typography.bodySmall)
+                    Box(Modifier.fillMaxWidth()) {
+                        Column(Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=14.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+                            PersonPortrait(catalog,row.id,authorized,Modifier.size(88.dp))
+                            Spacer(Modifier.height(6.dp))
+                            Text(row.name,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            Text(pluralStringResource(R.plurals.material_count,row.count,row.count),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        var menu by remember(row.id){mutableStateOf(false)}
+                        Box(Modifier.align(Alignment.TopEnd)) {
+                            IconButton(onClick={menu=true},modifier=Modifier.size(40.dp)){Icon(Icons.Default.MoreVert,"Действия")}
+                            ArcanumMenu(menu,{menu=false}) {
+                                ArcanumMenuAction("Изменить",{menu=false;editor=row.id},{Icon(Icons.Outlined.Edit,null)})
+                                ArcanumMenuAction("Добавить материалы",{menu=false;adding=row},{Icon(Icons.Outlined.Add,null)})
+                                ArcanumMenuAction("Объединить с другой записью",{menu=false;merge=row},{Icon(Icons.Outlined.MergeType,null)})
+                                ArcanumMenuAction("Удалить запись",{menu=false;deletion=row},{Icon(Icons.Outlined.DeleteOutline,null,tint=MaterialTheme.colorScheme.error)})
+                            }
+                        }
                     }
                 }
             }
@@ -196,7 +209,7 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
             items(visible,key={it.id}) {row ->
                 Card(onClick={if(authorized()) selected=row},shape=RoundedCornerShape(12.dp)) {
                     Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically) {
-                        if(kind=="PERSON")PersonPortrait(catalog,row.id,authorized,Modifier.size(48.dp))
+                        if(kind=="PERSON")PersonPortrait(catalog,row.id,authorized,Modifier.size(52.dp))
                         else if(kind=="COLLECTION")Box(Modifier.size(48.dp),contentAlignment=Alignment.Center){CollectionCover(catalog,row,photos,authorized)}
                         else Icon(directoryIcon(kind),null,tint=MaterialTheme.colorScheme.onSurfaceVariant)
                         Column(Modifier.weight(1f).padding(start=8.dp)) {
