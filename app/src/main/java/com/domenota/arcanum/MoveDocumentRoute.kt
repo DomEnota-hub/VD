@@ -10,7 +10,16 @@ private val systemDocumentAuthorities=setOf("com.android.externalstorage.documen
 /** Previously accepted providers may finish a fresh explicit MOVE in a batch.
  * Other platform DocumentsProviders require an individual foreground confirmation.
  */
-internal fun automaticMoveDocument(uri:Uri):Boolean=uri.authority in systemDocumentAuthorities
+internal fun automaticMoveDocumentAuthority(authority:String?):Boolean=authority in systemDocumentAuthorities
+internal fun automaticMoveDocument(uri:Uri):Boolean=uri.scheme=="content" && automaticMoveDocumentAuthority(uri.authority)
+
+internal fun documentProviderHasContract(exported:Boolean,grants:Boolean,read:String?,write:String?):Boolean =
+    exported && grants && read=="android.permission.MANAGE_DOCUMENTS" && write=="android.permission.MANAGE_DOCUMENTS"
+
+internal fun documentMoveMetadataEligible(id:String,actualId:String,size:Long,mime:String,modified:Long,flags:Int):Boolean =
+    id.isNotBlank() && id==actualId && size>=0L && modified>0L && sourceKind(mime)!=null &&
+        flags and DocumentsContract.Document.FLAG_SUPPORTS_DELETE!=0 &&
+        flags and DocumentsContract.Document.FLAG_VIRTUAL_DOCUMENT==0
 
 /** Structural admission only, never grants write or establishes removal proof.
  * Ordinary FileProvider/share URLs, tree/folder URIs, web links and virtual documents
@@ -26,9 +35,7 @@ internal fun supportedMoveDocument(context:Context,uri:Uri):Boolean = runCatchin
     if(id.isBlank() || DocumentsContract.buildDocumentUri(authority,id)!=uri)return@runCatching false
     if(automaticMoveDocument(uri))return@runCatching true
     val provider=context.packageManager.resolveContentProvider(authority,0) ?: return@runCatching false
-    provider.exported && provider.grantUriPermissions &&
-        provider.readPermission=="android.permission.MANAGE_DOCUMENTS" &&
-        provider.writePermission=="android.permission.MANAGE_DOCUMENTS"
+    documentProviderHasContract(provider.exported,provider.grantUriPermissions,provider.readPermission,provider.writePermission)
 }.getOrDefault(false)
 
 /** Read-only capability/revision check. No path, name, or provider result is logged.
@@ -42,15 +49,13 @@ internal fun readMoveDocumentRevision(context:Context,target:Uri):MoveSourceRevi
         DocumentsContract.Document.COLUMN_SIZE,DocumentsContract.Document.COLUMN_MIME_TYPE,
         DocumentsContract.Document.COLUMN_LAST_MODIFIED,DocumentsContract.Document.COLUMN_FLAGS)
     return context.contentResolver.query(target,cols,null,null,null)?.use {c->
-        check(c.moveToFirst() && (0..4).none{c.isNull(it)} && c.getString(0)==id)
-        val flags=c.getInt(4)
-        check(flags and DocumentsContract.Document.FLAG_SUPPORTS_DELETE!=0 &&
-            flags and DocumentsContract.Document.FLAG_VIRTUAL_DOCUMENT==0)
+        check(c.moveToFirst() && (0..4).none{c.isNull(it)})
         val modified=c.getLong(3)
         val mime=c.getString(2)
-        check(modified>0L && sourceKind(mime)!=null)
-        val revision=MoveSourceRevision("document:${target.authority}:$id:$modified",c.getLong(1),mime)
-        check(revision.size>=0L && !c.moveToNext())
+        val size=c.getLong(1)
+        check(documentMoveMetadataEligible(id,c.getString(0),size,mime,modified,c.getInt(4)))
+        val revision=MoveSourceRevision("document:${target.authority}:$id:$modified",size,mime)
+        check(!c.moveToNext())
         revision
     } ?: throw IOException("SOURCE_IDENTITY_UNAVAILABLE")
 }

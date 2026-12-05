@@ -322,7 +322,9 @@ internal fun ImportQueueScreen(
                 if(active==null && work==0 && value.moveWaitingCount==0 && value.duplicateCount==0 && handled==value.totalCount && value.totalCount>0) Button(onClick=onClose,modifier=Modifier.fillMaxWidth()){Text("В медиатеку")}
                 if (active == null && work == 0 && value.runState == "READY" && !moveBusy) {
                     nextMove?.let { row ->
-                        if (onFinishMove != null && TransferAcceptance.EXTERNAL_SOURCE_REMOVAL && (row.sourceUri.startsWith("content://media/") || supportedMoveDocument(context,android.net.Uri.parse(row.sourceUri)))) {
+                        val mediaSource=row.sourceUri.startsWith("content://media/") && android.os.Build.VERSION.SDK_INT>=30
+                        val documentSource=supportedMoveDocument(context,android.net.Uri.parse(row.sourceUri))
+                        if (onFinishMove != null && TransferAcceptance.EXTERNAL_SOURCE_REMOVAL && (mediaSource || documentSource)) {
                             if (!row.sourceUri.startsWith("content://media/")) Text(row.originalName, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Button(onClick = { if (isAuthorized()) onFinishMove(row) },
                                 enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Завершить перенос") }

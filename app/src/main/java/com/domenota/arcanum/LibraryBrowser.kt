@@ -460,7 +460,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 viewerPosition=navigator.position(navigationQuery,item)
                 contextRows=navigator.window(navigationQuery,item)
                 previous=navigator.neighbor(navigationQuery,item,-1);next=navigator.neighbor(navigationQuery,item,1)
-            } catch(c: CancellationException) {throw c} catch(_: Exception) {contextRows=listOf(item);error=true}
+            } catch(c: CancellationException) {throw c} catch(_: Exception) {if(contextRows==null)contextRows=listOf(item);error=true}
         }
         fun navigate(delta: Int,play: Boolean=false) {
             if(!isAuthorized())return

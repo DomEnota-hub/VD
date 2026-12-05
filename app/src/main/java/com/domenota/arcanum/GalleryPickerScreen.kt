@@ -163,7 +163,9 @@ internal fun GalleryPickerScreen(
     }
     BackHandler { cancelOrBack() }
 
-    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val compactHeader=if(maxHeight<480.dp) Modifier.heightIn(max=maxHeight*.44f).verticalScroll(rememberScrollState()) else Modifier
+    Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             CatalogAction(Icons.Outlined.Close,stringResource(R.string.import_cancel),enabled=!submitting,onClick=::cancelOrBack)
             Text(stringResource(R.string.import_gallery), style = MaterialTheme.typography.titleLarge,
@@ -171,6 +173,7 @@ internal fun GalleryPickerScreen(
             CatalogAction(Icons.Outlined.Search,"Поиск",enabled=!busy && active!=null && !showAlbums){searchOpen=!searchOpen}
             CatalogAction(Icons.Outlined.GridView,"Столбцов: $columns",enabled=!busy){columns=if(columns==4)2 else columns+1}
         }
+        Column(Modifier.fillMaxWidth().then(compactHeader),verticalArrangement=Arrangement.spacedBy(4.dp)) {
         if (searchOpen || term.isNotBlank()) OutlinedTextField(term,{term=it.take(160)},modifier=Modifier.fillMaxWidth(),singleLine=true,enabled=bulkJob==null && !submitting,placeholder={Text("Название файла")},trailingIcon={IconButton(onClick={term="";searchOpen=false},enabled=bulkJob==null && !submitting){Icon(Icons.Outlined.Close,"Очистить поиск")}})
         if (grants.images == GalleryAccess.SELECTED || grants.videos == GalleryAccess.SELECTED) {
             Text(stringResource(R.string.import_partial_access), style = MaterialTheme.typography.bodySmall)
@@ -238,6 +241,7 @@ internal fun GalleryPickerScreen(
                 })
             }
         }
+        }
         Box(Modifier.fillMaxWidth().weight(1f)) {
             when {
                 loading || refreshing -> CircularProgressIndicator(Modifier.align(Alignment.Center))
@@ -291,6 +295,7 @@ internal fun GalleryPickerScreen(
         }
     }
 
+    }
     if (confirming) {
         fun submit(mode: ImportMode,plan: ImportSeriesPlan?,policy:ImportDuplicatePolicy=ImportDuplicatePolicy.ASK) {
             if (!submitting) {

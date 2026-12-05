@@ -3,6 +3,8 @@ package com.domenota.arcanum
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -65,7 +67,9 @@ internal fun DirectoryMaterialPicker(catalog:CatalogDatabase,kind:String,group:D
     fun close(){action{catalog.selectionDao().clear(session);onClose()}}
     ProtectedFullscreenWindow(onDismissRequest=::close){
         Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background){
-            Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(12.dp)) {
+            val compactHeader=if(maxHeight<400.dp)Modifier.heightIn(max=maxHeight*.44f).verticalScroll(rememberScrollState()) else Modifier
+            Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(6.dp)){
                 Row(verticalAlignment=Alignment.CenterVertically){
                     IconButton(onClick=::close,enabled=!busy){Icon(Icons.Outlined.Close,"Закрыть")}
                     Column(Modifier.weight(1f)){
@@ -74,6 +78,7 @@ internal fun DirectoryMaterialPicker(catalog:CatalogDatabase,kind:String,group:D
                     IconButton(onClick={searchOpen=!searchOpen},enabled=!busy){Icon(Icons.Outlined.Search,"Поиск")}
                     IconButton(enabled=!busy,onClick={action{BulkCatalog(catalog,authorized).selectAll(session,query)}}){Icon(Icons.Outlined.SelectAll,"Выбрать все по фильтру")}
                 }
+                Column(Modifier.fillMaxWidth().then(compactHeader),verticalArrangement=Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment=Alignment.CenterVertically) {
                     Surface(shape=androidx.compose.foundation.shape.RoundedCornerShape(12.dp),color=MaterialTheme.colorScheme.surfaceVariant) {
                         Row(Modifier.padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
@@ -89,6 +94,7 @@ internal fun DirectoryMaterialPicker(catalog:CatalogDatabase,kind:String,group:D
                     }
                 }
                 if(failed)Text("Не удалось выполнить операцию",color=MaterialTheme.colorScheme.error)
+                }
                 LazyVerticalGrid(GridCells.Adaptive(104.dp),Modifier.weight(1f),horizontalArrangement=Arrangement.spacedBy(4.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
                     items(paged.itemCount,key=paged.itemKey{it.id}){index->
                         paged[index]?.let{item->
@@ -112,6 +118,7 @@ internal fun DirectoryMaterialPicker(catalog:CatalogDatabase,kind:String,group:D
                     }){Text(if(serial)"Далее" else "Добавить")}
                 }
             }
+        }
         }
         if(numbering)SeriesNumberingDialog(catalog,group.id,session,authorized,onClose={numbering=false},onApplied={numbering=false;close()})
     }

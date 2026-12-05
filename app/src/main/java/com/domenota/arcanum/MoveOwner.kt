@@ -1,6 +1,7 @@
 package com.domenota.arcanum
 
 import android.content.Intent
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.lifecycle.ViewModel

@@ -494,7 +494,11 @@ internal fun LocalVideoPlayer(
                 }
             },
             update = {
-                if (it.player !== player) it.player = player
+                playerView[0] = it
+                if (it.player !== player) {
+                    it.player = player
+                    diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.PLAYER_BOUND)
+                }
                 if (it.resizeMode != videoResizeMode) it.resizeMode = videoResizeMode
                 it.findViewById<AspectRatioFrameLayout>(androidx.media3.ui.R.id.exo_content_frame)
                     ?.setAspectRatio(forcedAspectRatio ?: sourceAspectRatio)

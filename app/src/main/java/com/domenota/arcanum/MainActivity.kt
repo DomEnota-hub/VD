@@ -607,7 +607,7 @@ class MainActivity : FragmentActivity() {
                         moveOwner.target=null
                         arcanum.diagnostics.record(DiagnosticArea.MOVE,DiagnosticEvent.MOVE_RESULT,row.batchId,removed.toLong(),total.toLong())
                         moveOwner.messageBatch=row.batchId
-                        moveOwner.message="Перемещено: $removed из $total. Не подтверждённые исходники сохранены."
+                        moveOwner.message=if(removed==total)"Перемещено: $removed из $total." else "Перемещено: $removed из $total. При неподтверждённом результате проверьте исходник в провайдере. Копии в Аркануме сохранены."
                     }
                     else -> {
                         arcanum.diagnostics.record(DiagnosticArea.MOVE,DiagnosticEvent.MOVE_ROUTE_UNSUPPORTED,row.batchId)
