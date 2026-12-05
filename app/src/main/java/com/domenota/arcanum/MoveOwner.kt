@@ -35,7 +35,11 @@ internal fun MoveConfirmation(owner: MoveOwner,onConfirm: () -> Unit,onGrantWrit
     val row=owner.target
     if(row!=null && !owner.busy && owner.prepared==null && owner.message==null) AlertDialog(onDismissRequest=owner::cancelTarget,
         title={Text("Завершить перенос?")},
-        text={Text(row.originalName)},
+        text={Column {
+            Text(row.originalName)
+            val uri=android.net.Uri.parse(row.sourceUri)
+            if(uri.authority!="media" && !automaticMoveDocument(uri))Text("Удаление через сторонний источник может затронуть синхронизированную копию. Подтверждение относится только к этому файлу.",style=MaterialTheme.typography.bodySmall)
+        }},
         confirmButton={TextButton(enabled=!owner.busy,onClick=onConfirm) {Text("Проверить и переместить")}},
         dismissButton={TextButton(enabled=!owner.busy,onClick=owner::cancelTarget) {Text("Оставить оригинал")}})
     if(showMessage && row==null)owner.message?.let { message ->

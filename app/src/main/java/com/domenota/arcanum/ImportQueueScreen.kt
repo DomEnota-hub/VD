@@ -201,7 +201,7 @@ internal fun ImportQueueScreen(
         val candidate=nextMove
         if(automaticBatch!=null && automaticBatch==selected && candidate!=null && candidate.batchId==selected &&
             ((candidate.sourceUri.startsWith("content://media/") && android.os.Build.VERSION.SDK_INT>=30) ||
-                AndroidMoveSources(context,com.domenota.arcanum.database.SourceRemovalRoute.DOCUMENT).hasDocumentWrite(candidate.sourceUri)) &&
+                (automaticMoveDocument(android.net.Uri.parse(candidate.sourceUri)) && AndroidMoveSources(context,com.domenota.arcanum.database.SourceRemovalRoute.DOCUMENT).hasDocumentWrite(candidate.sourceUri))) &&
             TransferAcceptance.EXTERNAL_SOURCE_REMOVAL && value!=null && value.runState=="READY" &&
             value.queuedCount+value.copyingCount+value.verifiedCount+value.committedCount==0 &&
             value.duplicateCount==0 && runs.none{it.batchId==selected} && isAuthorized())onAutoFinish?.invoke(candidate)

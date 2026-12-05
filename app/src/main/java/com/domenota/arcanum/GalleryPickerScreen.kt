@@ -419,6 +419,7 @@ internal fun ImportConfirmationDialog(summary: SourceSummary, busy: Boolean,
                     Text(if(check==null)"Проверяем доступ к источникам…" else
                         "Кандидаты на перенос: ${check.candidates} · Нужен доступ: ${check.needsAccess} · Неподдерживаемые: ${check.unsupported}",
                         style=MaterialTheme.typography.bodySmall)
+                    if(check!=null && check.manual>0)Text("С отдельным подтверждением: ${check.manual}",style=MaterialTheme.typography.bodySmall)
                     if(check!=null && check.needsAccess+check.unsupported>0) {
                         Text("Без подтверждённого доступа исходники останутся.",style=MaterialTheme.typography.bodySmall)
                         if(check.unsupported>0)TextButton(onClick={mode=ImportMode.COPY},enabled=!busy){Text("Копировать вместо переноса")}

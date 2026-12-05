@@ -39,9 +39,9 @@ internal interface MoveSourceReader {
 /**
  * First concrete Android routes. No broad storage/write permission or raw-path delete.
  * MediaStore 30+: exact mounted external image/video item.
- * SAF: local ExternalStorageProvider document, exact persisted READ+WRITE and delete flag.
- * No cloud/unknown provider or guessed URI fallback.
- * No production call site until provider/device acceptance.
+ * SAF: exact persisted READ+WRITE, stable metadata and delete capability.
+ * Other standard DocumentsProviders use individual confirmation, never automatic batching.
+ * No guessed URI or raw filesystem fallback.
  */
 internal class AndroidMoveSources(context: Context, override val route: SourceRemovalRoute) : MoveSourceReader {
     private val app = context.applicationContext
@@ -102,20 +102,8 @@ internal class AndroidMoveSources(context: Context, override val route: SourceRe
                 }
             }
             SourceRemovalRoute.DOCUMENT -> {
-                val id = document(target)
-                val cols = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-                    DocumentsContract.Document.COLUMN_SIZE, DocumentsContract.Document.COLUMN_MIME_TYPE,
-                    DocumentsContract.Document.COLUMN_LAST_MODIFIED, DocumentsContract.Document.COLUMN_FLAGS)
-                resolver.query(target, cols, null, null, null)?.use { c ->
-                    check(c.moveToFirst() && (0..4).none { c.isNull(it) } && c.getString(0) == id)
-                    check(c.getInt(4) and DocumentsContract.Document.FLAG_SUPPORTS_DELETE != 0)
-                    val modified = c.getLong(3)
-                    check(modified > 0L)
-                    val value = MoveSourceRevision("document:${target.authority}:$id:$modified",
-                        c.getLong(1), c.getString(2))
-                    check(value.size >= 0L && !c.moveToNext())
-                    value
-                } ?: throw IOException("SOURCE_IDENTITY_UNAVAILABLE")
+                document(target)
+                readMoveDocumentRevision(app,target)
             }
         }
     }
@@ -368,7 +356,7 @@ internal class MoveCompletion(private val db: CatalogDatabase, private val files
         TransferCoordinator.consumer.withLock {
             access();check(removalEnabled());require(source.route==SourceRemovalRoute.DOCUMENT)
             val rows=db.importDao().documentMoveCandidates(batchId,500)
-            val eligible=rows.filter{source.hasDocumentWrite(it.sourceUri)}
+            val eligible=rows.filter{automaticMoveDocument(Uri.parse(it.sourceUri)) && source.hasDocumentWrite(it.sourceUri)}
             diagnostics?.record(DiagnosticArea.MOVE,DiagnosticEvent.MOVE_CANDIDATES,batchId,rows.size.toLong())
             diagnostics?.record(DiagnosticArea.MOVE,DiagnosticEvent.MOVE_PREPARED,batchId,eligible.size.toLong(),rows.size.toLong())
             if(eligible.size<rows.size)diagnostics?.record(DiagnosticArea.MOVE,DiagnosticEvent.MOVE_PERMISSION_DENIED,batchId,(rows.size-eligible.size).toLong())

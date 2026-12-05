@@ -11,11 +11,11 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /** Advisory only: never grants permissions, records removal intent or deletes files. */
-internal data class MovePreflight(val candidates:Int=0,val needsAccess:Int=0,val unsupported:Int=0)
+internal data class MovePreflight(val candidates:Int=0,val needsAccess:Int=0,val unsupported:Int=0,val manual:Int=0)
 
 internal suspend fun inspectMoveSources(context:Context,sources:List<ImportSource>,
     offeredWrites:Set<String>,authorized:()->Boolean):MovePreflight=withContext(Dispatchers.IO) {
-    var candidates=0;var needsAccess=0;var unsupported=0
+    var candidates=0;var needsAccess=0;var unsupported=0;var manual=0
     val resolver=context.contentResolver
     for(source in sources) {
         currentCoroutineContext().ensureActive()
@@ -40,19 +40,20 @@ internal suspend fun inspectMoveSources(context:Context,sources:List<ImportSourc
             }
             supportedMoveDocument(context,uri) && DocumentsContract.isDocumentUri(context,uri) &&
                 path.size==2 && path[0]=="document" && uri.query==null && uri.fragment==null -> {
-                val supports=runCatching {
-                    resolver.query(uri,arrayOf(DocumentsContract.Document.COLUMN_FLAGS),null,null,null)?.use { c ->
-                        c.moveToFirst() && !c.isNull(0) && c.getInt(0) and DocumentsContract.Document.FLAG_SUPPORTS_DELETE!=0
-                    }==true
-                }.getOrDefault(false)
-                if(!supports)unsupported++
-                else if(source.uri in offeredWrites || AndroidMoveSources(context,
-                    com.domenota.arcanum.database.SourceRemovalRoute.DOCUMENT).hasDocumentWrite(source.uri))candidates++
-                else needsAccess++
+                try {
+                    val revision=readMoveDocumentRevision(context,uri)
+                    if((source.size!=null && source.size!=revision.size) || !source.mime.equals(revision.mime,ignoreCase=true))unsupported++
+                    else if(source.uri in offeredWrites || AndroidMoveSources(context,
+                        com.domenota.arcanum.database.SourceRemovalRoute.DOCUMENT).hasDocumentWrite(source.uri)) {
+                        if(automaticMoveDocument(uri))candidates++ else manual++
+                    } else needsAccess++
+                }catch(c:kotlinx.coroutines.CancellationException){throw c}
+                catch(_:SecurityException){needsAccess++}
+                catch(_:Exception){unsupported++}
             }
             else -> unsupported++
         }
     }
     if(!authorized())throw ImportAccessDenied()
-    MovePreflight(candidates,needsAccess,unsupported)
+    MovePreflight(candidates,needsAccess,unsupported,manual)
 }

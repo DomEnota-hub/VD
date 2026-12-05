@@ -289,7 +289,7 @@ class MainActivity : FragmentActivity() {
                         val candidate=dao.nextMoveConfirmation(autoBatch) ?: return@collect
                         val eligible=withContext(Dispatchers.IO) {
                             (Uri.parse(candidate.sourceUri).authority=="media" && Build.VERSION.SDK_INT>=30) ||
-                                AndroidMoveSources(this@MainActivity,SourceRemovalRoute.DOCUMENT).hasDocumentWrite(candidate.sourceUri)
+                                (automaticMoveDocument(Uri.parse(candidate.sourceUri)) && AndroidMoveSources(this@MainActivity,SourceRemovalRoute.DOCUMENT).hasDocumentWrite(candidate.sourceUri))
                         }
                         if(eligible && canUseImportUi() && moveOwner.autoBatch==autoBatch &&
                             !moveOwner.busy && moveOwner.prepared==null &&
@@ -436,7 +436,7 @@ class MainActivity : FragmentActivity() {
                                         if (canUseImportUi() && moveOwner.reconciled && !moveOwner.busy && moveOwner.prepared == null) {
                                             moveOwner.target = row
                                             if ((Uri.parse(row.sourceUri).authority == "media" && Build.VERSION.SDK_INT >= 30) ||
-                                                AndroidMoveSources(this@MainActivity,SourceRemovalRoute.DOCUMENT).hasDocumentWrite(row.sourceUri)) confirmMove()
+                                                (automaticMoveDocument(Uri.parse(row.sourceUri)) && AndroidMoveSources(this@MainActivity,SourceRemovalRoute.DOCUMENT).hasDocumentWrite(row.sourceUri))) confirmMove()
                                         }
                                     },
                                     onSkipMove = ::skipMove,onSkipDuplicate=::skipDuplicate,onCancelQueued=::cancelQueued,
@@ -591,8 +591,18 @@ class MainActivity : FragmentActivity() {
                             moveOwner.writeResult = null
                         }
                         val source = AndroidMoveSources(this@MainActivity, SourceRemovalRoute.DOCUMENT)
-                        val (removed,total)=moveCompletion().completeDocumentBatch(row.batchId,source) { done,count ->
-                            moveOwner.progress=MoveProgress(row.batchId,"Проверка и удаление",done,count)
+                        val (removed,total)=if(automaticMoveDocument(uri)) {
+                            moveCompletion().completeDocumentBatch(row.batchId,source) { done,count ->
+                                moveOwner.progress=MoveProgress(row.batchId,"Проверка и удаление",done,count)
+                            }
+                        } else {
+                            // Third-party/remote provider: explicit one-item confirmation only.
+                            // The same exact URI, revision, persisted rights, private copy and SHA
+                            // are rechecked by MoveCompletion. No automatic batch deletion.
+                            moveOwner.progress=MoveProgress(row.batchId,"Проверка исходника",0,1)
+                            val ok=moveCompletion().completeDocument(row.id,source)
+                            moveOwner.progress=MoveProgress(row.batchId,"Проверка завершена",1,1)
+                            (if(ok)1 else 0) to 1
                         }
                         moveOwner.target=null
                         arcanum.diagnostics.record(DiagnosticArea.MOVE,DiagnosticEvent.MOVE_RESULT,row.batchId,removed.toLong(),total.toLong())
