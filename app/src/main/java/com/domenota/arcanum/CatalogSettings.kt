@@ -102,7 +102,21 @@ private data class SettingLink(val key: String,val title: String,val subtitle: S
     Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
         Text("Размер сетки")
         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            (2..4).forEach {n->FilterChip(columns==n,{if(authorized()){columns=n;prefs.edit().putInt("grid",n).apply()}},{Text("$n")})}
+            (2..4).forEach {n->
+                Surface(Modifier.weight(1f).clickable(enabled=authorized()){if(authorized()){columns=n;prefs.edit().putInt("grid",n).apply()}},
+                    shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surface,
+                    border=androidx.compose.foundation.BorderStroke(1.dp,if(columns==n)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)) {
+                    Column(Modifier.padding(12.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                        repeat(2) {
+                            Row(horizontalArrangement=Arrangement.spacedBy(3.dp)) {
+                                repeat(n){Surface(Modifier.weight(1f).aspectRatio(1f),shape=RoundedCornerShape(2.dp),
+                                    color=MaterialTheme.colorScheme.surfaceVariant){}}
+                            }
+                        }
+                        Text("$n")
+                    }
+                }
+            }
         }
         OptionSwitch("Крупная лента",feed) {if(authorized()){feed=it;prefs.edit().putBoolean("feed",it).apply()}}
         OptionSwitch("Показывать названия",labels) {if(authorized()){labels=it;prefs.edit().putBoolean("labels",it).apply()}}
@@ -127,7 +141,9 @@ private data class SettingLink(val key: String,val title: String,val subtitle: S
     }
 }
 @Composable private fun OptionSwitch(label: String,value: Boolean,onChange: (Boolean)->Unit) {
-    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {Text(label,Modifier.weight(1f));Switch(value,onChange)}
+    Surface(shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surface) {
+        Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically) {Text(label,Modifier.weight(1f));Switch(value,onChange)}
+    }
 }
 
 /** Catalog totals and actual file lengths are separate; cleanup is restricted to generated thumbnails. */
@@ -199,7 +215,6 @@ internal fun CatalogStorage(catalog: CatalogDatabase,authorized: ()->Boolean,mod
                 }
             }
             cache?.let {Row(Modifier.fillMaxWidth()) {Text("Восстанавливаемые миниатюры",Modifier.weight(1f));Text(size(it))}}
-            Text("Размеры файлов могут отличаться от объёма, занимаемого на диске. Незавершённые переносы и оригиналы при очистке не удаляются.",style=MaterialTheme.typography.bodySmall)
             OutlinedButton(onClick={refresh()},enabled=!refreshing && authorized(),modifier=Modifier.fillMaxWidth()) {Text("Обновить статистику")}
             Button(onClick={confirmClear=true},enabled=!refreshing && authorized() && (cache ?: 0L)>0L,modifier=Modifier.fillMaxWidth()) {Text("Очистить кэш миниатюр")}
             if(refreshing) LinearProgressIndicator(Modifier.fillMaxWidth())

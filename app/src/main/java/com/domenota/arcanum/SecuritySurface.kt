@@ -4,6 +4,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -73,7 +76,6 @@ internal fun SecuritySurface(
             EntryScreen.CATALOG -> catalog()
             EntryScreen.WELCOME -> SecurityFrame(R.string.security_welcome_title,
                 R.string.security_step_welcome, busy, error) {
-                Text(stringResource(R.string.security_welcome_description))
                 Card {
                     Text(stringResource(R.string.security_data_warning),
                         modifier = Modifier.padding(16.dp),
@@ -88,16 +90,21 @@ internal fun SecuritySurface(
                 R.string.security_step_protection, busy, error) {
                 ProtectionForm(biometricAvailable, busy, actions.configure)
             }
-            EntryScreen.UNLOCK -> SecurityFrame(R.string.security_locked, null, busy, error) {
-                UnlockForm(access, biometricAvailable, busy, remainingBlockMillis, actions, unlockPromptWaiting)
+            EntryScreen.UNLOCK -> Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background) {
+                Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
+                    horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
+                    Icon(Icons.Outlined.Lock,null,tint=MaterialTheme.colorScheme.primary,modifier=Modifier.size(44.dp))
+                    Spacer(Modifier.height(20.dp))
+                    Text(stringResource(R.string.security_locked),style=MaterialTheme.typography.titleLarge)
+                    Spacer(Modifier.height(24.dp))
+                    UnlockForm(access, biometricAvailable, busy, remainingBlockMillis, actions, unlockPromptWaiting)
+                    if(error!=null)Text(error,color=MaterialTheme.colorScheme.error,modifier=Modifier.padding(top=12.dp))
+                }
             }
             EntryScreen.PERMISSIONS -> SecurityFrame(R.string.security_permissions_title,
                 R.string.security_step_permissions, busy, error) {
-                Text(stringResource(R.string.security_permissions_description))
                 Text(stringResource(R.string.security_permissions_media))
                 Text(stringResource(R.string.security_permissions_notifications))
-                Text(stringResource(R.string.security_permissions_files),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                 OutlinedButton(onClick = actions.requestPermissions, enabled = !busy,
                     modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.security_request_permissions))
@@ -156,7 +163,6 @@ internal fun ProtectionForm(
     var pin by remember { mutableStateOf("") }
     var confirmation by remember { mutableStateOf("") }
 
-    Text(stringResource(R.string.security_choose_description))
     ProtectionMode.entries.filter { it != ProtectionMode.UNCONFIGURED }.forEach { mode ->
         val enabled = !busy && (!mode.hasBiometric || biometricAvailable)
         val (title, description) = when (mode) {
@@ -184,9 +190,6 @@ internal fun ProtectionForm(
                 RadioButton(selected = selected == mode, onClick = null, enabled = enabled)
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(title))
-                    Text(stringResource(description),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
@@ -248,7 +251,6 @@ private fun UnlockForm(
     actions: SecurityActions,
     unlockPromptWaiting: Boolean
 ) {
-    Text(stringResource(R.string.security_unlock_description))
     if (unlockPromptWaiting) {
         Text(stringResource(R.string.security_waiting_biometric), color = MaterialTheme.colorScheme.onSurfaceVariant)
         OutlinedButton(onClick = actions.cancelUnlockPrompt, modifier = Modifier.fillMaxWidth()) {
@@ -263,8 +265,7 @@ private fun UnlockForm(
     var pin by remember { mutableStateOf("") }
     val blocked = remainingBlockMillis > 0L
     if (access.mode.hasPin) {
-        PinField(pin, access.pinLength, !busy && !blocked,
-            R.string.security_enter_pin, SecurityTags.PIN) { value ->
+        UnlockPinPad(pin, access.pinLength, !busy && !blocked) { value ->
             if (!busy && !blocked) {
                 if (value.length == access.pinLength) {
                     pin = ""
@@ -314,4 +315,44 @@ internal fun PinField(
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword,
             imeAction = ImeAction.Done, autoCorrectEnabled = false)
     )
+}
+
+
+/** Masked input retains editable accessibility semantics and the existing PIN tag.
+ * Digits are never saveable. Both keyboard and pad feed the same authorization callback. */
+@Composable
+private fun UnlockPinPad(value: String,digits: Int,enabled: Boolean,onChange: (String)->Unit) {
+    BasicTextField(value=value,onValueChange={next->
+        if(enabled && next.length<=digits && next.all {it in '0'..'9'})onChange(next)
+    },enabled=enabled,singleLine=true,visualTransformation=PasswordVisualTransformation(),
+        keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.NumberPassword,imeAction=ImeAction.Done,autoCorrectEnabled=false),
+        modifier=Modifier.fillMaxWidth().testTag(SecurityTags.PIN),
+        decorationBox={inner->
+            Box(Modifier.fillMaxWidth().height(48.dp),contentAlignment=Alignment.Center) {
+                Box(Modifier.alpha(0f)){inner()}
+                Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                    repeat(digits){index->
+                        Surface(Modifier.size(12.dp),shape=CircleShape,
+                            color=if(index<value.length)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant){}
+                    }
+                }
+            }
+        })
+    Spacer(Modifier.height(20.dp))
+    Column(Modifier.widthIn(max=300.dp).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+        listOf(listOf("1","2","3"),listOf("4","5","6"),listOf("7","8","9"),listOf("","0","←")).forEach { row->
+            Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                row.forEach { key->
+                    Box(Modifier.weight(1f),contentAlignment=Alignment.Center) {
+                        if(key.isNotEmpty()) FilledTonalButton(
+                            onClick={if(enabled){if(key=="←")onChange(value.dropLast(1)) else if(value.length<digits)onChange(value+key)}},
+                            enabled=enabled,shape=CircleShape,modifier=Modifier.size(68.dp),contentPadding=PaddingValues(0.dp)) {
+                            if(key=="←")Icon(Icons.Outlined.Backspace,"Удалить цифру")
+                            else Text(key,style=MaterialTheme.typography.headlineSmall)
+                        } else Spacer(Modifier.size(68.dp))
+                    }
+                }
+            }
+        }
+    }
 }

@@ -8,6 +8,8 @@ import android.net.Uri
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -25,7 +27,7 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
     val defaults=remember(context){transferPrefs(context)}
-    var mode by rememberSaveable(draft.id) { mutableStateOf(if(draft.copyOnly || !TransferAcceptance.PRIVATE_SOURCE_REMOVAL) "COPY" else defaults.getString("export_mode","MOVE").takeIf {it in setOf("COPY","MOVE")} ?: "MOVE") }
+    var mode by rememberSaveable(draft.id) { mutableStateOf(if(draft.copyOnly || !TransferAcceptance.PRIVATE_SOURCE_REMOVAL) "COPY" else defaults.getString("export_mode","COPY").takeIf {it in setOf("COPY","MOVE")} ?: "COPY") }
     var naming by rememberSaveable(draft.id) { mutableStateOf(defaults.getString("export_naming","ORIGINAL").takeIf {it in setOf("ORIGINAL","CATALOG")} ?: "ORIGINAL") }
     var layout by rememberSaveable(draft.id) { mutableStateOf(defaults.getString("export_layout","FLAT").takeIf {it in setOf("FLAT","KIND","CATEGORY","COLLECTION","SERIES")} ?: "FLAT") }
     var conflictPolicy by rememberSaveable(draft.id) { mutableStateOf(defaults.getString("export_conflict","KEEP_BOTH").takeIf {it in setOf("KEEP_BOTH","SKIP")} ?: "KEEP_BOTH") }
@@ -75,30 +77,21 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
         if(serviceError?.batchId==selected)serviceError?.let {
             Text("Экспорт приостановлен: "+it.code,color=MaterialTheme.colorScheme.error)
         }
-        if(runs.isNotEmpty())Text("Экспорт выполняется, в том числе при свёрнутом приложении.",style=MaterialTheme.typography.bodySmall)
-        if((draft.mediaIds.isNotEmpty() || draft.selectionId!=null) && !added) {
+        if(runs.isNotEmpty())Text("Выполняется",style=MaterialTheme.typography.bodySmall)
+        val editing = (draft.mediaIds.isNotEmpty() || draft.selectionId!=null) && !added
+        if(editing) Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             Text("Выбрано: ${draftTotals.count} · ${Formatter.formatFileSize(context,draftTotals.bytes)}")
-            if(draft.copyOnly) Text("Для передачи создаётся проверенная копия в выбранной папке. Исходник не удаляется.")
-            if(!draft.copyOnly && TransferAcceptance.PRIVATE_SOURCE_REMOVAL) Row { FilterChip(mode=="MOVE",{mode="MOVE"},{Text("Переместить")});Spacer(Modifier.width(8.dp));FilterChip(mode=="COPY",{mode="COPY"},{Text("Копировать")}) }
-            if(mode=="MOVE") Text("После проверки внешнего файла внутренний оригинал и его каталожные связи будут удалены. История экспорта сохранится.",style=MaterialTheme.typography.bodySmall)
-            Row { FilterChip(naming=="ORIGINAL",{naming="ORIGINAL"},{Text("Исходное имя")});Spacer(Modifier.width(8.dp));FilterChip(naming=="CATALOG",{naming="CATALOG"},{Text("Название каталога")}) }
-            Row { listOf("FLAT" to "В одну папку","KIND" to "По типу","CATEGORY" to "По категории").forEach { (id,label) ->
-                FilterChip(layout==id,{layout=id},{Text(label)},modifier=Modifier.weight(1f))
-            } }
-            Row {
-                listOf("COLLECTION" to "По коллекции","SERIES" to "По сериалу / сезону").forEach {(id,label)->
-                    FilterChip(layout==id,{layout=id},{Text(label)},modifier=Modifier.weight(1f))
-                }
-            }
-            Text("При совпадении имени")
-            Row {
-                FilterChip(conflictPolicy=="KEEP_BOTH",{conflictPolicy="KEEP_BOTH"},{Text("Оба файла")})
-                FilterChip(conflictPolicy=="SKIP",{conflictPolicy="SKIP"},{Text("Пропустить")})
-            }
-            if(TransferAcceptance.PRIVATE_SOURCE_REMOVAL)FilterChip(conflictPolicy=="REPLACE_BACKUP",
-                {conflictPolicy="REPLACE_BACKUP"},{Text("Заменить с резервной копией")})
-            if(conflictPolicy=="REPLACE_BACKUP")Text("Существующий файл будет переименован в резервный. Новый файл займёт исходное имя. Резерв остаётся в выбранной папке.",style=MaterialTheme.typography.bodySmall)
-            Text("Правило действует для всей очереди. Запущенная очередь продолжается в фоне. После остановки процесса продолжите явно.",style=MaterialTheme.typography.bodySmall)
+            if(!draft.copyOnly && TransferAcceptance.PRIVATE_SOURCE_REMOVAL)
+                SettingsChoiceRow("Операция",mode,listOf("COPY" to "Копировать","MOVE" to "Переместить"),authorized()){mode=it}
+            if(mode=="MOVE") Text("Внутренние оригиналы и связи будут удалены после проверки.",color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
+            SettingsChoiceRow("Имя файла",naming,listOf("ORIGINAL" to "Исходное","CATALOG" to "Название каталога"),authorized()){naming=it}
+            SettingsChoiceRow("Структура",layout,listOf("FLAT" to "В одну папку","KIND" to "По типу","CATEGORY" to "По категории",
+                "COLLECTION" to "По коллекции","SERIES" to "По сериалу / сезону"),authorized()){layout=it}
+            SettingsChoiceRow("При совпадении имени",conflictPolicy,buildList {
+                add("KEEP_BOTH" to "Переименовать");add("SKIP" to "Пропустить")
+                if(TransferAcceptance.PRIVATE_SOURCE_REMOVAL)add("REPLACE_BACKUP" to "Заменить с резервной копией")
+            },authorized()){conflictPolicy=it}
+            if(conflictPolicy=="REPLACE_BACKUP")Text("Предыдущий файл сохранится под резервным именем.",style=MaterialTheme.typography.bodySmall)
             OutlinedButton(onClick=onChooseFolder) {
                 androidx.compose.material3.Icon(Icons.Outlined.FolderOpen,null);Spacer(Modifier.width(8.dp))
                 Text(if(draft.folder==null) "Выбрать папку" else "Выбрать другую папку")
@@ -123,7 +116,7 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
                 selected=draft.id;added=true
             } }) { Text("Добавить в очередь") }
         }
-        if(selected==null) {
+        if(!editing && selected==null) {
             Text("Журнал экспорта",style=MaterialTheme.typography.titleMedium)
             if(batchRows.isEmpty()) Text("Экспорт ещё не выполнялся")
             LazyColumn(Modifier.weight(1f)) { items(batchRows,key={it.id}) { batch ->
@@ -131,7 +124,7 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
                     Column(Modifier.padding(10.dp)) { Text(if(batch.mode=="COPY") "Копирование" else "Перенос");Text(exportBatchLabel(batch.state)) }
                 }
             } }
-        } else {
+        } else if(!editing) {
             val id=requireNotNull(selected)
             val state=batchRows.firstOrNull { it.id==id }?.state
             Text(exportBatchLabel(if(state=="RUNNING" && runs.none {it.batchId==id}) "PAUSED" else state ?: "PAUSED"))
@@ -153,7 +146,6 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
                     if(dao.setState(id,"CANCELLED")!=1)failure="Сначала завершите начатое удаление внутреннего оригинала или приостановите операцию."
                 } }) { Text("Отменить остаток") }
             }
-            Text("Отмена не удаляет уже записанные или частичные файлы.",style=MaterialTheme.typography.bodySmall)
             LazyColumn(Modifier.weight(1f)) { items(rows,key={it.id}) { row ->
                 OutlinedCard(Modifier.fillMaxWidth().padding(vertical=3.dp)) {
                     Column(Modifier.padding(10.dp)) {

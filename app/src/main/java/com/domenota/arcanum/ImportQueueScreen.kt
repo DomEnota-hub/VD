@@ -177,15 +177,25 @@ internal fun ImportQueueScreen(
                 color = MaterialTheme.colorScheme.error)
             if (value != null) {
                 val handled = value.completedCount + value.retainedCount + value.failedCount + value.duplicateCount + value.skippedCount
-                Text(stringResource(R.string.import_handled, handled, value.totalCount))
-                Text(stringResource(R.string.import_saved_bytes, Formatter.formatFileSize(context, value.publishedBytes)))
+                Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(14.dp)) {
+                    Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                        Text("$handled / ${value.totalCount}",style=MaterialTheme.typography.headlineSmall)
+                        Text(Formatter.formatFileSize(context,value.publishedBytes) + if(value.unknownSizeCount==0) " / "+Formatter.formatFileSize(context,value.knownSourceBytes) else "",
+                            style=MaterialTheme.typography.bodySmall)
+                        val total=value.knownSourceBytes
+                        if(value.unknownSizeCount==0 && total>0) {
+                            val partial=active?.progress?.takeIf{it.phase=="COPYING"}?.copiedBytes ?: 0L
+                            val fraction=((value.publishedBytes.toDouble()+partial.toDouble())/total.toDouble()).toFloat().coerceIn(0f,1f)
+                            LinearProgressIndicator(progress={fraction},modifier=Modifier.fillMaxWidth())
+                        } else if(active!=null)LinearProgressIndicator(Modifier.fillMaxWidth())
+                    }
+                }
                 Text(stringResource(if (value.mode == "MOVE") R.string.import_move_counts else R.string.import_counts,
                     value.completedCount, value.retainedCount, value.failedCount, value.duplicateCount),
                     style = MaterialTheme.typography.bodySmall)
                 if(value.skippedCount>0)Text("Пропущено: ${value.skippedCount}",style=MaterialTheme.typography.bodySmall)
                 if (value.unknownSizeCount > 0) Text(stringResource(R.string.import_unknown_count, value.unknownSizeCount))
                 if (value.runState == "PAUSED") Text(stringResource(R.string.import_paused))
-                if (active != null) CurrentImportProgress(active.progress)
                 val work = value.queuedCount + value.copyingCount + value.verifiedCount + value.committedCount
                 
                 if (active == null && work == 0 && value.runState == "READY") {

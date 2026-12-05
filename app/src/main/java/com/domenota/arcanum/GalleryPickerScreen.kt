@@ -167,7 +167,6 @@ internal fun GalleryPickerScreen(
         if(onRequestOriginal!=null && android.os.Build.VERSION.SDK_INT>=29 &&
             !remember(permissionRevision){hasOriginalMediaAccess(originalContext)}) {
             OutlinedButton(onClick=onRequestOriginal,enabled=!busy) {Text("Доступ к оригиналам")}
-            Text("Для точного переноса из галереи Android запрашивает доступ к исходным метаданным фото. Разрешение необязательно; без него оригинал может остаться на месте. После изменения прав выберите файлы заново.",style=MaterialTheme.typography.bodySmall)
         }
         if (scopes.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -365,7 +364,6 @@ internal fun ImportConfirmationDialog(summary: SourceSummary, busy: Boolean,
                             OutlinedTextField(episode,{episode=it.filter(Char::isDigit).take(10)},label={Text("Первая серия")},modifier=Modifier.weight(1f),singleLine=true,enabled=!busy)
                         }
                         val sorted=remember(sources){orderedSeriesSources(sources)}
-                        Text("Порядок по имени файла",style=MaterialTheme.typography.bodySmall)
                         sorted.take(5).forEachIndexed {index,row->
                             Text("${if(plan!=null)plan.firstEpisode.toLong()+index else "—"} · ${row.name}",maxLines=1)
                         }

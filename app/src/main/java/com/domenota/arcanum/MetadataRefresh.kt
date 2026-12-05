@@ -66,15 +66,13 @@ internal suspend fun refreshCatalogMetadata(context: Context,catalog: CatalogDat
     val scope=rememberCoroutineScope()
     var message by remember {mutableStateOf<String?>(null)}
     Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-        Text("Длительность, разрешение и число страниц определяются локально, пока приложение разблокировано.")
-        Text("Не удалось прочитать: $failed")
-        Button(enabled=failed>0,onClick={scope.launch {
+        Text(if(failed==0)"Ошибок нет" else "Не удалось прочитать: $failed")
+        if(failed>0) Button(onClick={scope.launch {
             if(authorized())try {
                 catalog.metadataDao().retryFailures()
                 message="Повтор поставлен в очередь."
             }catch(c: CancellationException){throw c}catch(_: Exception){message="Не удалось поставить повтор."}
         }},modifier=Modifier.fillMaxWidth()) {Text("Повторить")}
         message?.let {Text(it)}
-        Text("PDF с паролем может требовать открытия вручную. Исходники не изменяются.",style=MaterialTheme.typography.bodySmall)
     }
 }

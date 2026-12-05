@@ -74,7 +74,6 @@ internal fun TrashOptions(catalog: CatalogDatabase,authorized: ()->Boolean) {
                 Text(retentionLabel(value),Modifier.padding(top=14.dp))
             }
         }
-        Text("По окончании срока материал будет предложен к очистке. Без подтверждения файлы не удаляются.",style=MaterialTheme.typography.bodySmall)
         if(error)Text("Не удалось сохранить настройку или получить размер корзины.",color=MaterialTheme.colorScheme.error)
     }
     pending?.let {value->

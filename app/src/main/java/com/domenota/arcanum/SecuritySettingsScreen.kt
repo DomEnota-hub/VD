@@ -49,7 +49,6 @@ internal fun SecuritySettingsScreen(
     }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(stringResource(R.string.security_choose_title), style = MaterialTheme.typography.titleLarge)
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -154,7 +153,6 @@ internal fun SecuritySettingsScreen(
                             ChangeStage.CLOSED -> Unit
                         }
                     }
-                    if (security.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                     security.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     OutlinedButton(onClick = dismiss, modifier = Modifier.fillMaxWidth()) {
                         Text(stringResource(R.string.security_cancel))

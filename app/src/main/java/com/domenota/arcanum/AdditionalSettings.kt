@@ -27,35 +27,58 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 internal fun transferPrefs(context: Context)=context.getSharedPreferences("transfer_options",Context.MODE_PRIVATE)
 internal fun photoPrefs(context: Context)=context.getSharedPreferences("photo_options",Context.MODE_PRIVATE)
 
+@Composable
+internal fun SettingsChoiceRow(title: String,value: String,values: List<Pair<String,String>>,
+    enabled: Boolean=true,onChange: (String)->Unit) {
+    var open by remember { mutableStateOf(false) }
+    Surface(shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surface,
+        modifier=Modifier.fillMaxWidth()) {
+        Box {
+            Row(Modifier.fillMaxWidth().clickable(enabled=enabled){open=true}.padding(14.dp),
+                verticalAlignment=Alignment.CenterVertically) {
+                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+                    Text(title,style=MaterialTheme.typography.bodyMedium)
+                    Text(values.firstOrNull{it.first==value}?.second ?: value,
+                        style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Icon(Icons.Outlined.ExpandMore,null,tint=MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            DropdownMenu(expanded=open,onDismissRequest={open=false}) {
+                values.forEach {(id,label)->
+                    DropdownMenuItem(text={Text(label)},onClick={open=false;if(enabled)onChange(id)},
+                        trailingIcon={if(value==id)Icon(Icons.Outlined.Check,null,tint=MaterialTheme.colorScheme.primary)})
+                }
+            }
+        }
+    }
+}
+
 @Composable private fun ChoiceSetting(title: String,prefs: android.content.SharedPreferences,key: String,default: String,
     values: List<Pair<String,String>>,authorized: ()->Boolean) {
-    var selected by remember(prefs,key){mutableStateOf(prefs.getString(key,default))}
-    Text(title,style=MaterialTheme.typography.titleMedium)
-    values.forEach {(value,label)->
-        Row(verticalAlignment=Alignment.CenterVertically) {
-            RadioButton(selected==value,onClick={if(authorized()){selected=value;prefs.edit().putString(key,value).apply()}})
-            Text(label)
-        }
+    var selected by remember(prefs,key){mutableStateOf(prefs.getString(key,default) ?: default)}
+    SettingsChoiceRow(title,selected,values,authorized()) { value ->
+        if(authorized()){selected=value;prefs.edit().putString(key,value).apply()}
     }
 }
 @Composable private fun BooleanSetting(title: String,prefs: android.content.SharedPreferences,key: String,default: Boolean,authorized: ()->Boolean) {
     var value by remember(prefs,key){mutableStateOf(prefs.getBoolean(key,default))}
-    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-        Text(title,Modifier.weight(1f))
-        Switch(value,{if(authorized()){value=it;prefs.edit().putBoolean(key,it).apply()}})
+    Surface(shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surface) {
+        Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically) {
+            Text(title,Modifier.weight(1f))
+            Switch(value,{if(authorized()){value=it;prefs.edit().putBoolean(key,it).apply()}},enabled=authorized())
+        }
     }
 }
 @Composable internal fun TransferOptions(authorized: ()->Boolean) {
     val context=LocalContext.current
     val prefs=remember(context){transferPrefs(context)}
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         ChoiceSetting("Импорт по умолчанию",prefs,"import_mode","MOVE",listOf("MOVE" to "Переместить","COPY" to "Копировать"),authorized)
-        ChoiceSetting("Экспорт по умолчанию",prefs,"export_mode","MOVE",listOf("MOVE" to "Переместить","COPY" to "Копировать"),authorized)
+        ChoiceSetting("Экспорт по умолчанию",prefs,"export_mode","COPY",listOf("MOVE" to "Переместить","COPY" to "Копировать"),authorized)
         ChoiceSetting("Имена файлов",prefs,"export_naming","ORIGINAL",listOf("ORIGINAL" to "Исходное","CATALOG" to "Каталожное"),authorized)
         ChoiceSetting("Структура экспорта",prefs,"export_layout","FLAT",listOf("FLAT" to "Одна папка","KIND" to "По типу",
             "CATEGORY" to "По категории","COLLECTION" to "По коллекции","SERIES" to "По сериалу и сезону"),authorized)
-        ChoiceSetting("При конфликте",prefs,"export_conflict","KEEP_BOTH",listOf("KEEP_BOTH" to "Сохранить оба","SKIP" to "Пропустить"),authorized)
-        Text("Замена с резервом выбирается отдельно в конкретной очереди.",style=MaterialTheme.typography.bodySmall)
+        ChoiceSetting("При конфликте",prefs,"export_conflict","KEEP_BOTH",listOf("KEEP_BOTH" to "Переименовать","SKIP" to "Пропустить"),authorized)
     }
 }
 @Composable internal fun PhotoOptions(authorized: ()->Boolean) {
@@ -68,7 +91,26 @@ internal fun photoPrefs(context: Context)=context.getSharedPreferences("photo_op
 @Composable internal fun PdfOptions(authorized: ()->Boolean) {
     val context=LocalContext.current;val prefs=remember(context){context.getSharedPreferences("pdf_display",Context.MODE_PRIVATE)}
     Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-        BooleanSetting("Горизонтальная прокрутка",prefs,"horizontal",false,authorized)
+        var horizontal by remember {mutableStateOf(prefs.getBoolean("horizontal",false))}
+        Text("Прокрутка",style=MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            listOf(false to "Вертикальная",true to "Горизонтальная").forEach {(value,label)->
+                val active=horizontal==value
+                Surface(Modifier.weight(1f).clickable(enabled=authorized()) {
+                    if(authorized()){horizontal=value;prefs.edit().putBoolean("horizontal",value).apply()}
+                },shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surface,
+                    border=androidx.compose.foundation.BorderStroke(1.dp,if(active)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)) {
+                    Column(Modifier.padding(12.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                        if(value) Row(horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                            repeat(2){Surface(Modifier.width(28.dp).height(42.dp),shape=MaterialTheme.shapes.extraSmall,color=MaterialTheme.colorScheme.onSurfaceVariant){}}
+                        } else Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                            repeat(2){Surface(Modifier.width(42.dp).height(20.dp),shape=MaterialTheme.shapes.extraSmall,color=MaterialTheme.colorScheme.onSurfaceVariant){}}
+                        }
+                        Text(label,style=MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
         BooleanSetting("Ночной режим",prefs,"night",false,authorized)
     }
 }
@@ -158,7 +200,6 @@ internal fun photoPrefs(context: Context)=context.getSharedPreferences("photo_op
             TextButton(onClick={selected=name}){Text(label)}
         }
         if(entries.isEmpty())Text("Уведомления не найдены в этой сборке.",color=MaterialTheme.colorScheme.error)
-        Text("Лицензии и уведомления хранятся локально. Подключение к интернету не требуется.",style=MaterialTheme.typography.bodySmall)
     }
     selected?.let {name->
         var lines by remember(name){mutableStateOf<List<String>?>(null)}
