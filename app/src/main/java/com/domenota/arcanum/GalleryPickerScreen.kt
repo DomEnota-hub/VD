@@ -151,7 +151,7 @@ internal fun GalleryPickerScreen(
     }
     val media = mediaFlow.collectAsLazyPagingItems()
     val refreshing = !showAlbums && media.loadState.refresh is LoadState.Loading
-    val busy = loading || refreshing || bulkJob != null || submitting
+    val busy = loading || refreshing || bulkJob != null || submitting || term.trim()!=searchQuery
     fun cancelOrBack() {
         when {
             submitting -> Unit

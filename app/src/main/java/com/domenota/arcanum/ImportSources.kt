@@ -143,12 +143,6 @@ internal class GallerySources(context: Context, private val isAuthorized: () -> 
             if (scope.bucket.isEmpty()) clauses += "bucket_id IS NULL"
             else { clauses += "bucket_id = ?"; args += scope.bucket }
         }
-        // Bound search term, never SQL assembled from a filename.
-        if (scope.nameQuery.isNotBlank()) {
-            val literal=scope.nameQuery.take(160).replace("!","!!").replace("%","!%").replace("_","!_")
-            clauses += "_display_name LIKE ? ESCAPE '!'"
-            args += "%$literal%"
-        }
         if (beforeId != null) { clauses += "_id < ?"; args += beforeId.toString() }
         return clauses.joinToString(" AND ").ifBlank { null } to args.toTypedArray()
     }
@@ -187,7 +181,8 @@ internal class GallerySources(context: Context, private val isAuthorized: () -> 
                         scanned++
                         val name = cursor.stringOrNull(1)
                         val mime = cursor.stringOrNull(2)
-                        if (!name.isNullOrBlank() && mime != null && sourceKind(mime) == scope.kind) {
+                        if (!name.isNullOrBlank() && mime != null && sourceKind(mime) == scope.kind &&
+                            (scope.nameQuery.isBlank() || name.contains(scope.nameQuery,ignoreCase=true))) {
                             items += ImportSource(ContentUris.withAppendedId(uri, id).toString(),
                                 name, mime, cursor.sizeOrNull(3), scope.kind)
                         }

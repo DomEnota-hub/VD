@@ -187,7 +187,7 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
                 Card(onClick={if(authorized()) selected=row}) {
                     Box(Modifier.fillMaxWidth()) {
                         Column(Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=14.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-                            PersonPortrait(catalog,row.id,authorized,Modifier.size(88.dp))
+                            PersonPortrait(catalog,row.id,authorized,Modifier.size(88.dp),revision)
                             Spacer(Modifier.height(6.dp))
                             Text(row.name,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                             Text(pluralStringResource(R.plurals.material_count,row.count,row.count),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
@@ -209,7 +209,7 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
             items(visible,key={it.id}) {row ->
                 Card(onClick={if(authorized()) selected=row},shape=RoundedCornerShape(12.dp)) {
                     Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically) {
-                        if(kind=="PERSON")PersonPortrait(catalog,row.id,authorized,Modifier.size(52.dp))
+                        if(kind=="PERSON")PersonPortrait(catalog,row.id,authorized,Modifier.size(52.dp),revision)
                         else if(kind=="COLLECTION")Box(Modifier.size(48.dp),contentAlignment=Alignment.Center){CollectionCover(catalog,row,photos,authorized)}
                         else Icon(directoryIcon(kind),null,tint=MaterialTheme.colorScheme.onSurfaceVariant)
                         Column(Modifier.weight(1f).padding(start=8.dp)) {

@@ -450,7 +450,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
             seasonNumber=if(seriesContext)null else query.seasonNumber)
         val navigator=remember(catalog,isAuthorized) {LibraryNavigator(catalog,isAuthorized)}
         var viewerPosition by remember(item.id,navigationQuery) {mutableStateOf(0 to -1)}
-        var contextRows by remember(item.id,navigationQuery) {mutableStateOf(emptyList<MediaEntity>())}
+        var contextRows by remember(item.id,navigationQuery) {mutableStateOf<List<MediaEntity>?>(null)}
         var series by remember(collectionId) {mutableStateOf(false)}
         LaunchedEffect(collectionId) {try {series=collectionId!=null && catalog.relationsDao().collection(collectionId)?.kind=="SERIES"}catch(c: CancellationException){throw c}catch(_: Exception){error=true}}
         var previous by remember(item.id,navigationQuery) {mutableStateOf<MediaEntity?>(null)}
@@ -460,7 +460,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 viewerPosition=navigator.position(navigationQuery,item)
                 contextRows=navigator.window(navigationQuery,item)
                 previous=navigator.neighbor(navigationQuery,item,-1);next=navigator.neighbor(navigationQuery,item,1)
-            } catch(c: CancellationException) {throw c} catch(_: Exception) {error=true}
+            } catch(c: CancellationException) {throw c} catch(_: Exception) {contextRows=listOf(item);error=true}
         }
         fun navigate(delta: Int,play: Boolean=false) {
             if(!isAuthorized())return
@@ -480,8 +480,8 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
             }}
         }
         when (item.kind) {
-            "IMAGE", "VIDEO" -> key(item.id) {
-                ArcanumMediaViewer(item, contextRows, photos, catalog, isAuthorized,
+            "IMAGE", "VIDEO" -> RootViewerPortal { key(item.id) {
+                ArcanumMediaViewer(item, contextRows.orEmpty(), photos, catalog, isAuthorized,
                     onBack = { viewing = null },
                     onShare = if(onShare!=null && active) ({onShare(listOf(item.id))}) else null,
                     onFavorite = onFavorite, onTrash = onTrash, onMetadata = onMetadata,
@@ -495,8 +495,9 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                     playOnOpen = autoPlay,
                     onAutoNext = if(series && next!=null) ({navigate(1,true)}) else null,
                     onVideoNeighbor={delta,playing->navigate(delta,playing)},
-                    hasPreviousVideo=previous?.kind=="VIDEO",hasNextVideo=next?.kind=="VIDEO")
-            }
+                    hasPreviousVideo=previous?.kind=="VIDEO",hasNextVideo=next?.kind=="VIDEO",
+                    mediaReady=contextRows!=null)
+            } }
             "PDF" -> PrivatePdfViewer(item, isAuthorized, onClose = { viewing = null },
                 onInfo = { selected = item }, catalog=catalog)
         }

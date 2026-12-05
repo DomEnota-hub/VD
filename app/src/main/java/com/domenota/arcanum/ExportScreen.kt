@@ -38,7 +38,7 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
     var currentBatch by remember(selected) {mutableStateOf<ExportBatchEntity?>(null)}
     var rows by remember(selected) { mutableStateOf(emptyList<ExportItemEntity>()) }
     var itemLimit by remember(selected) { mutableIntStateOf(50) }
-    var showPending by remember(selected){mutableStateOf(true)}
+    var showPending by remember(selected){mutableStateOf(false)}
     var showDone by remember(selected){mutableStateOf(false)}
     var showProblems by remember(selected){mutableStateOf(true)}
     var progress by remember(selected) { mutableStateOf<com.domenota.arcanum.database.ExportProgress?>(null) }
@@ -77,7 +77,7 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
         if(!authorized() || runs.isNotEmpty())return
         onStartBatch(id)
     }
-    Column(Modifier.fillMaxSize().padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
             CatalogAction(Icons.Outlined.ArrowBack,"Назад",onClick={if(selected!=null)selected=null else onClose()})
             Text("Экспорт",style=MaterialTheme.typography.titleLarge)
@@ -142,7 +142,16 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
         } else if(!editing) {
             val id=requireNotNull(selected)
             val state=currentBatch?.state
-            Card(Modifier.fillMaxWidth()) {
+            val activeProgress=runs.firstOrNull{it.batchId==id}?.progress
+            var activeRow by remember(activeProgress?.itemId){mutableStateOf<ExportItemEntity?>(null)}
+            LaunchedEffect(activeProgress?.itemId) {
+                val key=activeProgress?.itemId
+                if(key!=null && authorized())activeRow=dao.item(key).takeIf{authorized() && it?.batchId==id}
+            }
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            item {
+            Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            Card(Modifier.fillMaxWidth(),shape=androidx.compose.foundation.shape.RoundedCornerShape(14.dp)) {
                 Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                     Text(exportBatchLabel(if(state=="RUNNING" && runs.none {it.batchId==id}) "PAUSED" else state ?: "PAUSED"))
                     progress?.let { p ->
@@ -156,12 +165,6 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
                         if(p.review>0)Text("Требуется проверка: ${p.review}",color=MaterialTheme.colorScheme.error)
                     }
                 }
-            }
-            val activeProgress=runs.firstOrNull{it.batchId==id}?.progress
-            var activeRow by remember(activeProgress?.itemId){mutableStateOf<ExportItemEntity?>(null)}
-            LaunchedEffect(activeProgress?.itemId) {
-                val key=activeProgress?.itemId
-                if(key!=null && authorized())activeRow=dao.item(key).takeIf{authorized() && it?.batchId==id}
             }
             if(activeProgress!=null)Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
@@ -196,17 +199,18 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
                     if(dao.setState(id,"CANCELLED")!=1)failure="Сначала завершите начатое удаление внутреннего оригинала или приостановите операцию."
                 } }) { Text("Отменить остаток") }
             }
+            }
+            }
             val visible=rows.filter{it.id!=activeProgress?.itemId}
             val problems=visible.filter{it.state=="REVIEW_REQUIRED" || (it.errorCode!=null && it.state !in setOf("SKIPPED","SOURCE_RETAINED"))}
             val done=visible.filter{it.state in setOf("COPIED","MOVED","SKIPPED") && it !in problems}
             val pending=visible.filter{it !in problems && it !in done}
-            LazyColumn(Modifier.weight(1f)) {
-                if(problems.isNotEmpty())item {TextButton(onClick={showProblems=!showProblems}){Text("Требуют проверки · "+problems.size);Icon(if(showProblems)Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,null)}}
+                if(problems.isNotEmpty())item {TransferSection("Требуют проверки",problems.size,showProblems){showProblems=!showProblems}}
                 val problemRows=if(showProblems)problems else emptyList()
                 items(problemRows,key={it.id}) {row->ExportQueueRow(row,context,catalog,authorized,::action)}
-                item {TextButton(onClick={showPending=!showPending}){Text("В очереди");Icon(if(showPending)Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,null)}}
+                if(pending.isNotEmpty())item {TransferSection("В очереди",pending.size,showPending){showPending=!showPending}}
                 if(showPending)items(pending,key={it.id}) {row->ExportQueueRow(row,context,catalog,authorized,::action)}
-                item {TextButton(onClick={showDone=!showDone}){Text("Обработано · "+(progress?.processed ?: 0));Icon(if(showDone)Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,null)}}
+                if(done.isNotEmpty())item {TransferSection("Обработано",progress?.processed ?: done.size,showDone){showDone=!showDone}}
                 if(showDone)items(done,key={it.id}) { row ->
                     ExportQueueRow(row,context,catalog,authorized,::action)
             }

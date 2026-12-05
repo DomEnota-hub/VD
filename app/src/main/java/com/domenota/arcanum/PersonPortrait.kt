@@ -86,12 +86,12 @@ internal class PersonPortraitStore(context: Context,private val authorized: ()->
     }
 }
 
-@Composable internal fun PersonPortrait(catalog: CatalogDatabase,id: String,authorized: ()->Boolean,modifier: Modifier) {
-    var bitmap by remember(id) {mutableStateOf<Bitmap?>(null)}
+@Composable internal fun PersonPortrait(catalog: CatalogDatabase,id: String,authorized: ()->Boolean,modifier: Modifier,revision:Int=0) {
+    var bitmap by remember(id,revision) {mutableStateOf<Bitmap?>(null)}
     val context=LocalContext.current
-    LaunchedEffect(catalog,id) {try {
+    LaunchedEffect(catalog,id,revision) {try {
         requireCatalogAccess(authorized);val name=catalog.relationsDao().person(id)?.portraitStorageName
-        if(name!=null)bitmap=PersonPortraitStore(context,authorized).read(name)
+        if(name!=null){val decoded=PersonPortraitStore(context,authorized).read(name);requireCatalogAccess(authorized);bitmap=decoded}
     }catch(c: CancellationException){throw c}catch(_: Throwable){bitmap=null}}
     Box(modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant),contentAlignment=Alignment.Center) {
         bitmap?.let {Image(it.asImageBitmap(),null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)}

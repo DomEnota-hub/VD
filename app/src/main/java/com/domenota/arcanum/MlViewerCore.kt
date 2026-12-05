@@ -32,6 +32,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
@@ -174,6 +175,7 @@ internal fun LocalVideoPlayer(
     menuOpen: Boolean = false,
     galleryChromeState:MutableState<Boolean>?=null,
     galleryChromeOpacity:()->Float={1f},
+    onGallerySwipe:((Int)->Unit)?=null,
 ) {
     val context = LocalContext.current
     val diagnostics=(context.applicationContext as? ArcanumApplication)?.diagnostics
@@ -229,6 +231,7 @@ internal fun LocalVideoPlayer(
     var trackCount by remember(uri) { mutableStateOf(0) }
     var showTracks by remember(uri) { mutableStateOf(false) }
     val liveVisibility by rememberUpdatedState(onControlsVisibilityChanged)
+    val liveGallerySwipe by rememberUpdatedState(onGallerySwipe)
     val liveTrackCount by rememberUpdatedState(onAudioTrackCountChanged)
     LaunchedEffect(chromeVisible,controlsLocked) { liveVisibility(chromeVisible && !controlsLocked) }
     LaunchedEffect(isPlaying,chromeVisible,controlsLocked,controlRevision,menuOpen,aspectPanelOpen,showTracks,showTimePicker,timelineDragging) {
@@ -520,6 +523,17 @@ internal fun LocalVideoPlayer(
                             val event = awaitPointerEvent(pass = PointerEventPass.Initial)
                             if (event.changes.none { it.pressed }) break
                         }
+                    }
+                }
+                .pointerInput(galleryPagingEnabled,fullscreen,gestureThresholdPx) {
+                    if(galleryPagingEnabled && !fullscreen && liveGallerySwipe!=null) {
+                        var horizontal=0f
+                        detectHorizontalDragGestures(
+                            onDragStart={horizontal=0f},
+                            onHorizontalDrag={change,delta->horizontal+=delta;change.consume()},
+                            onDragEnd={if(kotlin.math.abs(horizontal)>gestureThresholdPx*2 && authorized())liveGallerySwipe?.invoke(if(horizontal<0)1 else -1)},
+                            onDragCancel={horizontal=0f}
+                        )
                     }
                 }
                 .pointerInput(player, playableDurationMs, activity, audioManager, gestureThresholdPx, videoViewportSize, galleryPagingEnabled, fullscreen) {

@@ -2,6 +2,10 @@ package com.domenota.arcanum
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
@@ -85,6 +89,8 @@ fun ArcanumRoot(
     }
     val chrome = remember { RootChrome() }
     CompositionLocalProvider(LocalRootChrome provides chrome) {
+    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().then(if(chrome.viewer!=null)Modifier.clearAndSetSemantics{} else Modifier)) {
     ModalNavigationDrawer(
         drawerState = drawer,
         gesturesEnabled = !chrome.hidden,
@@ -270,6 +276,16 @@ fun ArcanumRoot(
                 }
             }
         }
+    }
+    }
+    if(libraryAuthorized?.invoke()==true) chrome.viewer?.let { slot ->
+        Box(Modifier.matchParentSize().background(Color.Black).pointerInput(slot.token) {
+            // Keep empty letterbox space in this hit path, never pass taps to the catalog.
+            awaitPointerEventScope { while(true) awaitPointerEvent(PointerEventPass.Final) }
+        }) {
+            CompositionLocalProvider(LocalViewerInActivity provides true) {slot.content()}
+        }
+    }
     }
     }
 }

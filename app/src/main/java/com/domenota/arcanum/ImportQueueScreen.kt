@@ -130,7 +130,7 @@ internal fun ImportQueueScreen(
     var skipDecision by remember(selected) { mutableStateOf<ImportItemEntity?>(null) }
     var page by remember(selected) { mutableStateOf(emptyList<ImportItemEntity>()) }
     var itemLimit by remember(selected) { mutableIntStateOf(50) }
-    var showWaiting by remember(selected) { mutableStateOf(true) }
+    var showWaiting by remember(selected) { mutableStateOf(false) }
     var showFinished by remember(selected) { mutableStateOf(false) }
     var revision by remember { mutableIntStateOf(0) }
     var error by remember { mutableStateOf(false) }
@@ -247,6 +247,9 @@ internal fun ImportQueueScreen(
         } else {
             val active = runs.firstOrNull { it.batchId == id }
             val value = summary
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item {
+            Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             if (serviceError?.batchId == id) Text(stringResource(R.string.import_service_error),
                 color = MaterialTheme.colorScheme.error)
             if (value != null) {
@@ -261,8 +264,11 @@ internal fun ImportQueueScreen(
                             else->0L
                         } } ?: 0L
                         val copied=if(value.publishedBytes>Long.MAX_VALUE-partial)Long.MAX_VALUE else value.publishedBytes+partial
-                        Text(Formatter.formatFileSize(context,copied) + if(value.unknownSizeCount==0) " / "+Formatter.formatFileSize(context,value.knownSourceBytes) else "",
-                            style=MaterialTheme.typography.bodySmall)
+                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                            Text(if(value.mode=="MOVE")"Перемещение" else "Копирование",style=MaterialTheme.typography.labelMedium,modifier=Modifier.weight(1f))
+                            Text(Formatter.formatFileSize(context,copied) + if(value.unknownSizeCount==0) " / "+Formatter.formatFileSize(context,value.knownSourceBytes) else "",
+                                style=MaterialTheme.typography.bodySmall)
+                        }
                         val total=value.knownSourceBytes
                         val completed=value.totalCount>0 && value.completedCount==value.totalCount
                         val fraction=if(value.unknownSizeCount==0 && total>0)(copied.toDouble()/total.toDouble()).toFloat() else if(value.totalCount>0) handled.toFloat()/value.totalCount else null
@@ -288,8 +294,14 @@ internal fun ImportQueueScreen(
                 active?.progress?.let { progress ->
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                            Text(when(progress.phase) {"VERIFYING"->"Проверка SHA-256";"VERIFIED"->"Сохранение";else->"Копирование"},style=MaterialTheme.typography.labelLarge)
-                            page.firstOrNull{it.id==progress.itemId}?.let { Text(it.originalName,maxLines=1,overflow=TextOverflow.Ellipsis) }
+                            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                                Icon(Icons.Outlined.InsertDriveFile,null,tint=MaterialTheme.colorScheme.onSurfaceVariant)
+                                Column(Modifier.weight(1f)) {
+                                    page.firstOrNull{it.id==progress.itemId}?.let { Text(it.originalName,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.titleSmall) }
+                                    Text(when(progress.phase) {"VERIFYING"->"Проверка SHA-256";"VERIFIED"->"Сохранение";else->"Копирование"},style=MaterialTheme.typography.bodySmall)
+                                }
+                                progress.expectedBytes?.takeIf{it>0L}?.let{total->Text("${(100*progress.copiedBytes.toDouble()/total).toInt().coerceIn(0,100)}%",color=MaterialTheme.colorScheme.primary)}
+                            }
                             CurrentImportProgress(progress)
                         }
                     }
@@ -327,10 +339,10 @@ internal fun ImportQueueScreen(
                         Text("Требуется проверка переноса",
                             style = MaterialTheme.typography.bodySmall)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if(active!=null)TextButton(onClick=onClose){Text("Продолжить в фоне")}
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if(active!=null)Button(onClick=onClose,modifier=Modifier.weight(1f),shape=RoundedCornerShape(12.dp)){Text("Продолжить в фоне")}
                     if (value.runState == "READY" && active != null)
-                        CatalogAction(Icons.Outlined.Pause,stringResource(R.string.import_pause),enabled=!busy){action {onPause(id)}}
+                        FilledTonalIconButton(onClick={action {onPause(id)}},enabled=!busy){Icon(Icons.Outlined.Pause,stringResource(R.string.import_pause))}
                     if(onCancelQueued!=null && active==null && value.queuedCount>0)
                         TextButton(enabled=!busy,onClick={cancelRemainder=true}) {Text("Отменить остаток")}
                     if (active == null && work > 0)
@@ -339,20 +351,23 @@ internal fun ImportQueueScreen(
                         }
                 }
             } else if (!error) CircularProgressIndicator()
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            }
+            }
                 val currentId=active?.progress?.itemId
                 val unresolved=page.filter { it.id!=currentId && (it.state !in setOf("COMPLETED","SOURCE_RETAINED","SKIPPED") || (it.state=="SOURCE_RETAINED" && it.errorCode=="SOURCE_DELETE_NOT_ENABLED")) }
                 val doneRows=page.filter { it.id!=currentId && it.state in setOf("COMPLETED","SOURCE_RETAINED","SKIPPED") && !(it.state=="SOURCE_RETAINED" && it.errorCode=="SOURCE_DELETE_NOT_ENABLED") }
                 if(unresolved.isNotEmpty()) item {
-                    TextButton(onClick={showWaiting=!showWaiting}) {
-                        Text(if(showWaiting)"Скрыть очередь" else "В очереди")
-                        Spacer(Modifier.width(6.dp));Icon(if(showWaiting)Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,null)
-                    }
+                    TransferSection("В очереди",unresolved.size,showWaiting){showWaiting=!showWaiting}
                 }
-                if(showWaiting)items(unresolved, key = { it.id }) { item ->
-                    Column(Modifier.fillMaxWidth()) {
-                        Text(item.originalName, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(stringResource(importStatus(item, value?.mode)), style = MaterialTheme.typography.bodySmall)
+                items(if(showWaiting)unresolved else unresolved.filter{it.state in setOf("FAILED","DUPLICATE_PENDING","DUPLICATE_SKIPPING") || (it.state=="CATALOG_COMMITTED" && it.errorCode!=null)}, key = { it.id }) { item ->
+                    Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(12.dp)) { Column(Modifier.padding(10.dp)) {
+                        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                            Icon(if(item.state=="FAILED")Icons.Outlined.ErrorOutline else Icons.Outlined.Schedule,null,tint=if(item.state=="FAILED")MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                            Column(Modifier.weight(1f)) {
+                                Text(item.originalName, maxLines = 1, overflow = TextOverflow.Ellipsis,style=MaterialTheme.typography.titleSmall)
+                                Text(stringResource(importStatus(item, value?.mode)), style = MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                         if(item.seriesIssue!=null)Text("Номер не назначен",
                             style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.error)
                         if (item.state == "FAILED" || (item.state == "CATALOG_COMMITTED" && item.errorCode != null)) {
@@ -375,13 +390,10 @@ internal fun ImportQueueScreen(
                                 Text(if(item.state=="DUPLICATE_SKIPPING")"Завершить пропуск" else "Пропустить дубликат")
                             }
                         }
-                    }
+                    } }
                 }
                 if(doneRows.isNotEmpty()) item {
-                    TextButton(onClick={showFinished=!showFinished}) {
-                        Text("Обработано · ${value?.let{it.completedCount+it.retainedCount+it.skippedCount} ?: 0}")
-                        Spacer(Modifier.width(6.dp));Icon(if(showFinished)Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,null)
-                    }
+                    TransferSection("Обработано",value?.let{it.completedCount+it.retainedCount+it.skippedCount} ?: 0,showFinished){showFinished=!showFinished}
                 }
                 if(showFinished)items(doneRows,key={it.id}) { item ->
                     Card(Modifier.fillMaxWidth()) {

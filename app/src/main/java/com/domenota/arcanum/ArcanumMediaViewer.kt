@@ -64,6 +64,7 @@ internal fun ArcanumMediaViewer(
     playOnOpen: Boolean = false, onAutoNext: (() -> Unit)? = null,
     onVideoNeighbor: ((Int,Boolean)->Unit)? = null,
     hasPreviousVideo: Boolean = false, hasNextVideo: Boolean = false,
+    mediaReady:Boolean=true,
 ) {
     if (!authorized()) return
     val queue = remember(media, item.id) {
@@ -120,11 +121,12 @@ internal fun ArcanumMediaViewer(
         if (pagerReady && !pager.isScrollInProgress && authorized())
             queue.getOrNull(pager.settledPage)?.takeIf { it.id != item.id }?.let(onSelect)
     }
-    ProtectedFullscreenWindow(onDismissRequest = onBack, immersive = true) {
+    ViewerViewportWindow(onBack) {
         val context = LocalContext.current
         val view = LocalView.current
         val activity = remember(context) { context.findMlViewerActivity() }
-        val window = (view.parent as? DialogWindowProvider)?.window
+        val dialogWindow = (view.parent as? DialogWindowProvider)?.window
+        val window = dialogWindow ?: activity?.window
         val isLandscape=LocalConfiguration.current.orientation==Configuration.ORIENTATION_LANDSCAPE
         // Explicit full-window geometry: only the overlays consume insets.
         // Never modify FLAG_SECURE or transfer the viewer to a different Activity.
@@ -140,7 +142,7 @@ internal fun ArcanumMediaViewer(
             val oldNav=window?.navigationBarColor
             val oldStatusContrast=if(Build.VERSION.SDK_INT>=29)window?.isStatusBarContrastEnforced else null
             val oldNavContrast=if(Build.VERSION.SDK_INT>=29)window?.isNavigationBarContrastEnforced else null
-            window?.setLayout(WindowManager.LayoutParams.MATCH_PARENT,WindowManager.LayoutParams.MATCH_PARENT)
+            dialogWindow?.setLayout(WindowManager.LayoutParams.MATCH_PARENT,WindowManager.LayoutParams.MATCH_PARENT)
             onDispose {
                 if(oldOrientation!=null)activity?.requestedOrientation=oldOrientation
                 if(window!=null && bars!=null) {
@@ -187,7 +189,7 @@ internal fun ArcanumMediaViewer(
                 else ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
             onDispose {if(fullscreen && prior!=null)activity?.requestedOrientation=prior}
         }
-        BackHandler(fullscreen || locked) { if(locked)locked=false else fullscreen=false }
+        BackHandler { if(locked)locked=false else if(fullscreen)fullscreen=false else onBack() }
         Box(Modifier.fillMaxSize().background(Color.Black).testTag("viewer_viewport").onSizeChanged { size ->
             diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIEWER_BOUNDS,value=size.width.toLong(),total=size.height.toLong(),verbose=true)
         }) {
@@ -206,7 +208,7 @@ internal fun ArcanumMediaViewer(
                         Icon(Icons.Rounded.PlayArrow,null,Modifier.size(48.dp),Color.White)
                     }
                 }
-                if(item.kind=="VIDEO" && pagerReady && !pager.isScrollInProgress && queue.getOrNull(pager.settledPage)?.id==item.id && authorized()) key(item.id) {
+                if(item.kind=="VIDEO" && mediaReady && pagerReady && !pager.isScrollInProgress && queue.getOrNull(pager.settledPage)?.id==item.id && authorized()) key(item.id) {
                         val row=item
                         var uri by remember(row.id) { mutableStateOf<Uri?>(null) }
                         var failed by remember(row.id) { mutableStateOf(false) }
@@ -228,7 +230,8 @@ internal fun ArcanumMediaViewer(
                             onPreviousVideo=if(hasPreviousVideo && onVideoNeighbor!=null){{playing->if(authorized())onVideoNeighbor(-1,playing)}} else null,
                             onNextVideo=if(hasNextVideo && onVideoNeighbor!=null){{playing->if(authorized())onVideoNeighbor(1,playing)}} else null,
                             repeatOne=repeatOne,requestedSpeed=speed,onAudioTrackCountChanged={audioTrackCount=it},
-                            galleryCommand=command,menuOpen=menu,galleryChromeState=chromeState,galleryChromeOpacity={chromeOpacity.value})
+                            galleryCommand=command,menuOpen=menu,galleryChromeState=chromeState,galleryChromeOpacity={chromeOpacity.value},
+                            onGallerySwipe={delta-> if(authorized() && !locked && !fullscreen) queue.getOrNull(pager.settledPage+delta)?.let(onSelect) })
                         else Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
                             if(failed)TextButton(onClick={failed=false;revision++}) {Text("Не удалось открыть. Повторить")}
                             else CircularProgressIndicator()
@@ -272,6 +275,11 @@ internal fun ArcanumMediaViewer(
             { field -> info=false;edit(field) }
         })
     }
+}
+
+@Composable
+private fun ViewerViewportWindow(onBack:()->Unit,content:@Composable ()->Unit) {
+    if(LocalViewerInActivity.current)content() else ProtectedFullscreenWindow(onBack,immersive=true,content=content)
 }
 
 @Composable
