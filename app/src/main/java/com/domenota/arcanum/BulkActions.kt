@@ -2,6 +2,14 @@ package com.domenota.arcanum
 
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -10,9 +18,12 @@ import androidx.compose.ui.unit.dp
 import com.domenota.arcanum.database.*
 import kotlinx.coroutines.*
 
+private data class BulkTile(val label:String,val icon:ImageVector,val run:()->Unit,val danger:Boolean=false)
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun BulkActions(catalog: CatalogDatabase,session: String,query: LibraryQuery,authorized: ()->Boolean,
-    onClose: ()->Unit,onExportSelection: ((String,Boolean)->Unit)?,seriesId: String?=null) {
+    onClose: ()->Unit,onExportSelection: ((String,Boolean)->Unit)?,seriesId: String?=null,rangeMode:Boolean=false,onRange:()->Unit={}) {
     val totals by catalog.selectionDao().totals(session).collectAsState(SelectionTotals(0,0))
     val context=LocalContext.current
     var removalResult by remember {mutableStateOf<String?>(null)}
@@ -30,47 +41,68 @@ internal fun BulkActions(catalog: CatalogDatabase,session: String,query: Library
         busy=true;scope.launch {try {requireCatalogAccess(authorized);block();requireCatalogAccess(authorized)}
             catch(c: CancellationException){throw c}catch(_: Exception){error=true}finally{busy=false}}
     }
+    var filterCount by remember(query) { mutableStateOf<Long?>(null) }
+    LaunchedEffect(query,totals.count) {
+        if(authorized()) filterCount=try { catalog.mediaDao().libraryCount(query.build()).toLong() }
+        catch(c:CancellationException){throw c}catch(_:Exception){null}
+    }
+    val all=filterCount?.let { it>0 && totals.count.toLong()>=it }==true
     Column(verticalArrangement=Arrangement.spacedBy(2.dp)) {
-        Row {
-            Text("Выбрано: ${totals.count} · ${Formatter.formatFileSize(LocalContext.current,totals.bytes)}",modifier=Modifier.weight(1f))
-            TextButton(enabled=!busy,onClick=onClose) {Text("Готово")}
-        }
-        Row {
-            TextButton(enabled=!busy,onClick={action {bulk.selectAll(session,query)}}) {Text("Все по фильтру")}
-            TextButton(enabled=!busy,onClick={action {catalog.selectionDao().clear(session);undo=false}}) {Text("Снять все")}
-            Box {
-                TextButton(enabled=!busy && totals.count>0,onClick={menu=true}) {Text("Действия")}
-                DropdownMenu(menu,{menu=false}) {
-                    fun choose(value: String){menu=false;confirmation=value}
-                    if(query.scope==LibraryScope.TRASH) {
-                        DropdownMenuItem(text={Text("Восстановить")},onClick={choose("RESTORE")})
-                        if(TransferAcceptance.PERMANENT_TRASH_PURGE)
-                            DropdownMenuItem(text={Text("Удалить навсегда",color=MaterialTheme.colorScheme.error)},onClick={choose("PURGE")})
-                    } else {
-                        DropdownMenuItem(text={Text(if(seriesId!=null)"Нумерация серий" else "Добавить сезон / серии")},onClick={
-                            menu=false
-                            if(seriesId!=null){numberSeries=seriesId;numbering=true}else chooseSeries=true
-                        })
-                        DropdownMenuItem(text={Text("В избранное")},onClick={choose("FAVORITE")})
-                        DropdownMenuItem(text={Text("Убрать из избранного")},onClick={choose("UNFAVORITE")})
-                        listOf("TAG" to "Теги","PERSON" to "Люди","COLLECTION" to "Подборки").forEach {(kind,label)->
-                            DropdownMenuItem(text={Text(label)},onClick={menu=false;links=kind;chosen=emptySet();removing=false})
-                        }
-                        DropdownMenuItem(text={Text("Назначить категорию")},onClick={menu=false;categoryId=null;categoryPicker=true})
-                        DropdownMenuItem(text={Text("Убрать категорию")},onClick={choose("NO_CATEGORY")})
-                        if(onExportSelection!=null) {
-                            DropdownMenuItem(text={Text("Экспорт")},onClick={menu=false;onExportSelection(session,false)})
-                            DropdownMenuItem(text={Text("Поделиться через копию")},onClick={menu=false;onExportSelection(session,true)})
-                        }
-                        DropdownMenuItem(text={Text("В корзину")},onClick={choose("TRASH")})
-                    }
-                }
+        Row(verticalAlignment=Alignment.CenterVertically) {
+            IconButton(enabled=!busy,onClick=onClose) {Icon(Icons.Outlined.Close,"Выйти из выбора")}
+            Column(Modifier.weight(1f)) {
+                Text("${totals.count}",style=MaterialTheme.typography.titleMedium)
+                Text(Formatter.formatFileSize(context,totals.bytes),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if(undo)TextButton(enabled=!busy,onClick={action {bulk.restore(session,true);undo=false}}) {Text("Отменить корзину")}
+            IconButton(enabled=!busy,onClick={action {
+                if(all){catalog.selectionDao().clear(session);undo=false}else bulk.selectAll(session,query)
+            }}) {Icon(if(all)Icons.Outlined.CheckBox else Icons.Outlined.SelectAll,if(all)"Снять все" else "Выбрать все по фильтру")}
+            IconButton(enabled=!busy,onClick=onRange) {Icon(Icons.Outlined.CropFree,"Выбрать диапазон",tint=if(rangeMode)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)}
+            IconButton(enabled=!busy && totals.count>0,onClick={menu=true}) {Icon(Icons.Outlined.MoreVert,"Действия")}
+            if(undo)IconButton(enabled=!busy,onClick={action {bulk.restore(session,true);undo=false}}) {Icon(Icons.Outlined.Undo,"Отменить корзину")}
         }
         if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
         if(error)Text("Операция завершена не полностью. Проверьте оставшиеся материалы.",color=MaterialTheme.colorScheme.error)
         removalResult?.let {Text(it,style=MaterialTheme.typography.bodySmall)}
+    }
+    if(menu) ModalBottomSheet(onDismissRequest={menu=false},sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)) {
+        fun choose(value:String){menu=false;confirmation=value}
+        val tiles=buildList {
+            if(query.scope==LibraryScope.TRASH) {
+                add(BulkTile("Восстановить",Icons.Outlined.Restore,{choose("RESTORE")}))
+                if(TransferAcceptance.PERMANENT_TRASH_PURGE)add(BulkTile("Удалить навсегда",Icons.Outlined.DeleteForever,{choose("PURGE")},true))
+            } else {
+                add(BulkTile("Серии",Icons.Outlined.VideoLibrary,{menu=false;if(seriesId!=null){numberSeries=seriesId;numbering=true}else chooseSeries=true}))
+                add(BulkTile("В избранное",Icons.Outlined.FavoriteBorder,{choose("FAVORITE")}))
+                add(BulkTile("Из избранного",Icons.Outlined.HeartBroken,{choose("UNFAVORITE")}))
+                listOf("TAG" to "Теги","PERSON" to "Люди","COLLECTION" to "Подборки").forEach {(kind,label)->
+                    add(BulkTile(label,directoryIcon(kind),{menu=false;links=kind;chosen=emptySet();removing=false}))
+                }
+                add(BulkTile("Категория",Icons.Outlined.Folder,{menu=false;categoryId=null;categoryPicker=true}))
+                add(BulkTile("Без категории",Icons.Outlined.FolderOff,{choose("NO_CATEGORY")}))
+                if(onExportSelection!=null){
+                    add(BulkTile("Экспорт",Icons.Outlined.FileDownload,{menu=false;onExportSelection(session,false)}))
+                    add(BulkTile("Поделиться",Icons.Outlined.Share,{menu=false;onExportSelection(session,true)}))
+                }
+                add(BulkTile("В корзину",Icons.Outlined.DeleteOutline,{choose("TRASH")},true))
+            }
+        }
+        Column(Modifier.fillMaxWidth().padding(horizontal=16.dp).navigationBarsPadding().verticalScroll(rememberScrollState())) {
+            tiles.chunked(3).forEach {row->
+                Row(Modifier.fillMaxWidth()) {
+                    row.forEach {tile->
+                        Column(Modifier.weight(1f).clickable(enabled=!busy && authorized(),onClick=tile.run).padding(vertical=12.dp,horizontal=3.dp),
+                            horizontalAlignment=Alignment.CenterHorizontally) {
+                            val tint=if(tile.danger)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                            Icon(tile.icon,null,tint=tint,modifier=Modifier.size(24.dp))
+                            Spacer(Modifier.height(6.dp))
+                            Text(tile.label,style=MaterialTheme.typography.labelSmall,textAlign=TextAlign.Center,color=tint)
+                        }
+                    }
+                    repeat(3-row.size){Spacer(Modifier.weight(1f))}
+                }
+            }
+        }
     }
     if(chooseSeries)SeriesPickerDialog(catalog,authorized,onClose={chooseSeries=false},onSelect={
         chooseSeries=false;numberSeries=it;numbering=true

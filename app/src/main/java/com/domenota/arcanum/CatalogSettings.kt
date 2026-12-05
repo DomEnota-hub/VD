@@ -25,6 +25,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun CatalogSettings(catalog: CatalogDatabase,authorized: ()->Boolean,security: (@Composable ()->Unit)?) {
     var page by remember {mutableStateOf("MAIN")}
+    HideRootChrome(page!="MAIN")
     if(page!="MAIN") androidx.activity.compose.BackHandler {page="MAIN"}
     Column(Modifier.fillMaxSize()) {
         if(page!="MAIN") Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
@@ -79,9 +80,9 @@ private data class SettingLink(val key: String,val title: String,val subtitle: S
                 if(index>0)HorizontalDivider(Modifier.padding(start=56.dp),color=MaterialTheme.colorScheme.outlineVariant)
                 ListItem(headlineContent={Text(link.title)},
                     leadingContent={
-                        Surface(shape=RoundedCornerShape(10.dp),color=MaterialTheme.colorScheme.primaryContainer) {
+                        Surface(shape=RoundedCornerShape(10.dp),color=MaterialTheme.colorScheme.surfaceVariant) {
                             Box(Modifier.size(36.dp),contentAlignment=Alignment.Center) {
-                                Icon(link.icon,null,tint=MaterialTheme.colorScheme.primary,modifier=Modifier.size(20.dp))
+                                Icon(link.icon,null,tint=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.size(20.dp))
                             }
                         }
                     },trailingContent={Icon(Icons.Default.ChevronRight,null,tint=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.size(20.dp))},

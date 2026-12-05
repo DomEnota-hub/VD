@@ -65,6 +65,8 @@ fun ArcanumRoot(
         catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { catalogError = true }
     }
+    val chrome = remember { RootChrome() }
+    CompositionLocalProvider(LocalRootChrome provides chrome) {
     ModalNavigationDrawer(
         drawerState = drawer,
         drawerContent = {
@@ -135,7 +137,7 @@ fun ArcanumRoot(
     ) {
         Scaffold(
             topBar = {
-                TopAppBar(
+                if(!chrome.hidden) TopAppBar(
                     title = { Text(stringResource(if (destination == Destination.LIBRARY) R.string.app_name else destination.title),fontWeight=FontWeight.Medium,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                     navigationIcon = { IconButton(onClick = { scope.launch { drawer.open() } }) {
                         Icon(Icons.Default.Menu, contentDescription = stringResource(R.string.menu),modifier=Modifier.size(24.dp))
@@ -144,7 +146,7 @@ fun ArcanumRoot(
                 )
             },
             floatingActionButton = {
-                if (destination == Destination.LIBRARY && onImportFiles != null && !catalogError) {
+                if (!chrome.selecting && destination == Destination.LIBRARY && onImportFiles != null && !catalogError) {
                     FloatingActionButton(onClick = onImportFiles, shape=RoundedCornerShape(15.dp), containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary) {
                         Icon(Icons.Default.Add, contentDescription = stringResource(R.string.import_files))
@@ -157,15 +159,17 @@ fun ArcanumRoot(
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 when (destination) {
                     Destination.LIBRARY -> {
-                        importNotice?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }
-                        importPanel?.invoke()
+                        if(!chrome.selecting) {
+                            importNotice?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }
+                            importPanel?.invoke()
+                        }
                         if (catalogError) Text(stringResource(R.string.catalog_error), color = MaterialTheme.colorScheme.error)
                         else if (count == null) {
                             CircularProgressIndicator()
                             Text(stringResource(R.string.loading))
                         }
                         else {
-                            Text(pluralStringResource(R.plurals.material_count, count!!, count!!),
+                            if(!chrome.selecting) Text(pluralStringResource(R.plurals.material_count, count!!, count!!),
                                 style = MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
                             val gate = libraryAuthorized
                             if (gate != null && gate()) {
@@ -215,6 +219,7 @@ fun ArcanumRoot(
                 }
             }
         }
+    }
     }
 }
 

@@ -93,6 +93,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     var viewing by session.viewing
     var autoPlay by session.autoPlay
     var selecting by session.selecting
+    HideRootChrome(selecting, selection=true)
     var rangeMode by remember(session){mutableStateOf(false)}
     var rangeAnchor by remember(session){mutableStateOf<MediaEntity?>(null)}
     var selectedVisible by remember(session) {mutableStateOf(emptySet<String>())}
@@ -163,7 +164,9 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
         }
     }
 
+    androidx.activity.compose.BackHandler(selecting) {selecting=false;rangeMode=false;rangeAnchor=null}
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if(!selecting) {
         if(section==LibraryScope.TRASH)TrashExpiryPanel(catalog,isAuthorized,retention)
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
             OutlinedTextField(value=typed,onValueChange={typed=it.take(200)},
@@ -181,7 +184,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
         }
         if(additionalFilters>0) Row(verticalAlignment=Alignment.CenterVertically) {
             Text("Фильтры: $additionalFilters",modifier=Modifier.weight(1f),style=MaterialTheme.typography.bodySmall)
-            TextButton(onClick={advanced=LibraryQuery()}) {Text("Сбросить фильтры")}
+            IconButton(onClick={advanced=LibraryQuery()}) {Icon(Icons.Outlined.Clear,"Сбросить фильтры")}
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -199,10 +202,8 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             var menu by remember { mutableStateOf(false) }
             Box {
-                TextButton(onClick = { menu = true },contentPadding=PaddingValues(horizontal=6.dp)) {
-                    Icon(Icons.Outlined.Sort,contentDescription=null,modifier=Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(sortLabel(sort)),maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.widthIn(max=112.dp))
+                IconButton(onClick = { menu = true }) {
+                    Icon(Icons.Outlined.Sort, "Сортировка: "+stringResource(sortLabel(sort)))
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text={Text(if(ascending==true)"По возрастанию" else "По убыванию")},
@@ -254,6 +255,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 }
             }
         }
+        }
         if (error) {
             Text(stringResource(R.string.catalog_error), color = MaterialTheme.colorScheme.error)
             TextButton(onClick = { error = false; media.retry() }) { Text(stringResource(R.string.import_retry)) }
@@ -269,11 +271,9 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
         }
         if(selecting) {
             BulkActions(catalog,session.selectionId,query,isAuthorized,onClose={selecting=false;rangeMode=false;rangeAnchor=null},onExportSelection=onExportSelection,
-                seriesId=collectionId.takeIf {seriesContext})
-            Row(verticalAlignment=Alignment.CenterVertically) {
-                TextButton(enabled=!busy,onClick={rangeMode=!rangeMode;rangeAnchor=null}) {Text(if(rangeMode)"Отменить диапазон" else "Выбрать диапазон")}
-                if(rangeMode)Text(if(rangeAnchor==null)"Выберите начало" else "Выберите конец",style=MaterialTheme.typography.bodySmall)
-            }
+                seriesId=collectionId.takeIf {seriesContext},rangeMode=rangeMode,
+                onRange={rangeMode=!rangeMode;rangeAnchor=null})
+            if(rangeMode)Text(if(rangeAnchor==null)"Выберите начало диапазона" else "Выберите конец диапазона",style=MaterialTheme.typography.bodySmall)
         }
         else if(seriesContext && collectionId!=null) Row {
             TextButton(enabled=!busy,onClick={
@@ -286,7 +286,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 }
             }) {Text("Продолжить сериал")}
         }
-        if(section!=LibraryScope.TRASH && !compactAnnotationToggle) TabRow(selectedTabIndex=if(annotationResults)1 else 0,containerColor=MaterialTheme.colorScheme.background) {
+        if(!selecting && section!=LibraryScope.TRASH && !compactAnnotationToggle) TabRow(selectedTabIndex=if(annotationResults)1 else 0,containerColor=MaterialTheme.colorScheme.background) {
             Tab(selected=!annotationResults,onClick={annotationResults=false},text={Text("Материалы",maxLines=1)})
             Tab(selected=annotationResults,onClick={annotationResults=true},text={Text("Закладки",maxLines=1)})
         }
@@ -330,7 +330,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                                 }
                             }
                             if(selecting)Checkbox(item.id in selectedVisible || rangeAnchor?.id==item.id,{selectItem(item)})
-                            IconButton(onClick={if(isAuthorized())selected=item}) {Icon(Icons.Default.MoreVert,"Действия")}
+                            if(!selecting) IconButton(onClick={if(isAuthorized())selected=item}) {Icon(Icons.Default.MoreVert,"Действия")}
                         } else Column(Modifier.fillMaxWidth()) {
                             var aspect by remember(item.id, item.sha256) { mutableFloatStateOf(1f) }
                             Box(Modifier.fillMaxWidth().aspectRatio(if (feed) aspect.coerceIn(.35f, 4f) else 1f),
@@ -347,7 +347,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                                     modifier = Modifier.align(Alignment.BottomStart).padding(6.dp)
                                         .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = .75f), RoundedCornerShape(4.dp)).padding(4.dp))
                                 if(selecting)Checkbox(checked=item.id in selectedVisible || rangeAnchor?.id==item.id,onCheckedChange={selectItem(item)},modifier=Modifier.align(Alignment.TopStart))
-                                IconButton(onClick = { if (isAuthorized()) selected = item },
+                                if(!selecting) IconButton(onClick = { if (isAuthorized()) selected = item },
                                     modifier = Modifier.align(Alignment.TopEnd).size(48.dp)) {
                                     Box(Modifier.size(24.dp).background(androidx.compose.ui.graphics.Color.Black.copy(alpha = .6f), CircleShape),
                                         contentAlignment = Alignment.Center) {

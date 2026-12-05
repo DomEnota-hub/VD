@@ -8,6 +8,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.People
@@ -49,8 +50,9 @@ internal fun PersonDetails(catalog: CatalogDatabase,person: DirectoryRow,authori
             }catch(c: CancellationException){throw c}catch(_: Exception){failed=true}
         }
     }
+    val selecting=LocalRootChrome.current?.selecting==true
     Column(modifier,verticalArrangement=Arrangement.spacedBy(4.dp)) {
-        Row(verticalAlignment=Alignment.CenterVertically) {
+        if(!selecting) Row(verticalAlignment=Alignment.CenterVertically) {
             PersonPortrait(catalog,person.id,authorized,Modifier.size(48.dp))
             Column(Modifier.weight(1f).padding(start=12.dp)) {
                 Text(pluralStringResource(R.plurals.material_count,person.count,person.count),style=MaterialTheme.typography.titleSmall)
@@ -58,7 +60,7 @@ internal fun PersonDetails(catalog: CatalogDatabase,person: DirectoryRow,authori
             }
         }
         val tabs=listOf("MEDIA" to "Материалы","COLLECTIONS" to "Коллекции")
-        TabRow(selectedTabIndex=tabs.indexOfFirst {it.first==tab}.coerceAtLeast(0),containerColor=MaterialTheme.colorScheme.background) {
+        if(!selecting) TabRow(selectedTabIndex=tabs.indexOfFirst {it.first==tab}.coerceAtLeast(0),containerColor=MaterialTheme.colorScheme.background) {
             tabs.forEach {(value,label)->
                 Tab(selected=tab==value,onClick={tab=value;collection=null},text={Text(label,maxLines=1)})
             }
@@ -67,7 +69,7 @@ internal fun PersonDetails(catalog: CatalogDatabase,person: DirectoryRow,authori
             "MEDIA" -> {
                 val linkOptions=listOf("ALL" to "Все связи","DIRECT" to "Прямые связи","DERIVED" to "Через метки и сериалы")
                 var linkMenu by remember {mutableStateOf(false)}
-                Box {
+                if(!selecting) Box {
                     TextButton(onClick={linkMenu=true}) {
                         Text(linkOptions.first {it.first==links}.second,maxLines=1)
                         Icon(Icons.Default.ExpandMore,null)
@@ -85,7 +87,10 @@ internal fun PersonDetails(catalog: CatalogDatabase,person: DirectoryRow,authori
                 val group=collection
                 if(group!=null) {
                     BackHandler {collection=null}
-                    TextButton(onClick={collection=null}) {Text("Назад · ${group.name}")}
+                    if(!selecting) Row(verticalAlignment=Alignment.CenterVertically) {
+                        IconButton(onClick={collection=null}) {Icon(androidx.compose.material.icons.Icons.Filled.ArrowBack,"Назад")}
+                        Text(group.name,style=MaterialTheme.typography.titleMedium)
+                    }
                     key(group.id) {LibraryBrowser(catalog,LibraryScope.ALL,authorized,Modifier.weight(1f),collectionId=group.id,
                         onExport=onExport,onShare=onShare,onExportSelection=onExportSelection)}
                 }else {

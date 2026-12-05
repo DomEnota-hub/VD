@@ -71,10 +71,12 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
         }.map {it.id}.toSet()
     }
     val group=selected
+    HideRootChrome(group!=null)
+    val selecting=LocalRootChrome.current?.selecting==true
     if(group!=null) {
         BackHandler {selected=null}
         Column(modifier,verticalArrangement=Arrangement.spacedBy(4.dp)) {
-            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+            if(!selecting) Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                 IconButton(onClick={selected=null}) {Icon(Icons.AutoMirrored.Filled.ArrowBack,"Назад")}
                 Column(Modifier.weight(1f)) {
                     Text(group.name,style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
@@ -83,7 +85,7 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
                 }
                 if(group.id!="__uncategorized") IconButton(onClick={if(authorized())editor=group.id}) {Icon(Icons.Outlined.Edit,"Изменить")}
             }
-            if(group.description.isNotBlank()) Text(group.description,modifier=Modifier.padding(horizontal=8.dp),maxLines=3,overflow=TextOverflow.Ellipsis,
+            if(!selecting && group.description.isNotBlank()) Text(group.description,modifier=Modifier.padding(horizontal=8.dp),maxLines=3,overflow=TextOverflow.Ellipsis,
                 style=MaterialTheme.typography.bodySmall)
             if(kind=="PERSON") key(group.id) {
                 PersonDetails(catalog,group,authorized,Modifier.weight(1f),onExport,onShare,onExportSelection)
