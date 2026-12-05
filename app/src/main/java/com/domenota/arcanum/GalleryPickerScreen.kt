@@ -391,7 +391,10 @@ internal fun ImportConfirmationDialog(summary: SourceSummary, busy: Boolean,
                     Text(if(check==null)"Проверяем доступ к источникам…" else
                         "Кандидаты на перенос: ${check.candidates} · Нужен доступ: ${check.needsAccess} · Неподдерживаемые: ${check.unsupported}",
                         style=MaterialTheme.typography.bodySmall)
-                    if(check!=null && check.needsAccess+check.unsupported>0)Text("Без подтверждённого доступа исходники останутся.",style=MaterialTheme.typography.bodySmall)
+                    if(check!=null && check.needsAccess+check.unsupported>0) {
+                        Text("Без подтверждённого доступа исходники останутся.",style=MaterialTheme.typography.bodySmall)
+                        if(check.unsupported>0)TextButton(onClick={mode=ImportMode.COPY},enabled=!busy){Text("Копировать вместо переноса")}
+                    }
                 }
                 if(onBatchConfirm!=null)SettingsChoiceRow("Дубликаты",policy.name,
                     buildList {
@@ -418,7 +421,7 @@ internal fun ImportConfirmationDialog(summary: SourceSummary, busy: Boolean,
         },
         confirmButton = {
             Button(onClick = { if(onBatchConfirm!=null)onBatchConfirm(mode,plan,policy) else if(plan!=null)requireNotNull(onPlanConfirm).invoke(mode,plan) else onConfirm(mode) },
-                enabled = !busy && summary.count > 0 && (seriesId==null || plan!=null),modifier=Modifier.testTag("import_confirm_batch")) {
+                enabled = !busy && summary.count > 0 && (seriesId==null || plan!=null) && (mode!=ImportMode.MOVE || sources.isEmpty() || !TransferAcceptance.EXTERNAL_SOURCE_REMOVAL || preflight!=null),modifier=Modifier.testTag("import_confirm_batch")) {
                 Text(if(mode==ImportMode.MOVE)"Переместить" else "Копировать")
             }
         },

@@ -113,6 +113,7 @@ internal class DiagnosticDisk(private val directory: File, private val maxBytes:
  * changes authorization, transfer outcomes or the ability to keep an original.
  */
 internal class DiagnosticJournal(private val disk: DiagnosticDisk) {
+    private val sessionId = UUID.randomUUID()
     private val breadcrumbs = java.util.concurrent.atomic.AtomicReference<List<DiagnosticEntry>>(emptyList())
     private val dropped = AtomicLong(0)
     private val epoch = AtomicLong(0)
@@ -153,6 +154,10 @@ internal class DiagnosticJournal(private val disk: DiagnosticDisk) {
             val seen = java.util.IdentityHashMap<Throwable,Boolean>()
             val body = buildString {
                 appendLine("time=" + System.currentTimeMillis())
+                appendLine("session="+sessionId)
+                appendLine("version="+BuildConfig.VERSION_NAME+" ("+BuildConfig.VERSION_CODE+")")
+                appendLine("commit="+BuildConfig.SOURCE_COMMIT)
+                appendLine("dropped="+dropped.get())
                 appendLine("thread=" + if(mainThread) "main" else "background")
                 var cause:Throwable?=error
                 repeat(6) {

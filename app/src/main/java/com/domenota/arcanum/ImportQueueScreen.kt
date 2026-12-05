@@ -270,6 +270,9 @@ internal fun ImportQueueScreen(
                             completed -> if(value.mode=="MOVE")"Перенос завершён" else "Импорт завершён"
                             moveBusy -> "Перемещение"
                             active!=null -> "Копирование"
+                            value.moveWaitingCount>0 -> "Требуется завершение переноса"
+                            value.duplicateCount>0 -> "Ожидает решения"
+                            handled==value.totalCount && value.totalCount>0 -> "Обработка завершена"
                             else -> "Ожидает продолжения"
                         },"$handled из ${value.totalCount} файлов")
                     }
@@ -304,6 +307,7 @@ internal fun ImportQueueScreen(
                         TransferProgressBar((progress.done.toFloat()/progress.total).coerceIn(0f,1f))
                     }
                 }
+                if(active==null && work==0 && value.moveWaitingCount==0 && value.duplicateCount==0 && handled==value.totalCount && value.totalCount>0) Button(onClick=onClose,modifier=Modifier.fillMaxWidth()){Text("В медиатеку")}
                 if (active == null && work == 0 && value.runState == "READY" && !moveBusy) {
                     nextMove?.let { row ->
                         if (onFinishMove != null && TransferAcceptance.EXTERNAL_SOURCE_REMOVAL && (row.sourceUri.startsWith("content://media/") || supportedMoveDocument(context,android.net.Uri.parse(row.sourceUri)))) {
@@ -324,6 +328,7 @@ internal fun ImportQueueScreen(
                             style = MaterialTheme.typography.bodySmall)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if(active!=null)TextButton(onClick=onClose){Text("Продолжить в фоне")}
                     if (value.runState == "READY" && active != null)
                         CatalogAction(Icons.Outlined.Pause,stringResource(R.string.import_pause),enabled=!busy){action {onPause(id)}}
                     if(onCancelQueued!=null && active==null && value.queuedCount>0)

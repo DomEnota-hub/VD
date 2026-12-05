@@ -243,6 +243,7 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
 private fun DirectoryEditor(catalog: CatalogDatabase,kind: String,id: String,authorized: ()->Boolean,
     onClose: ()->Unit,onSaved: ()->Unit,initialSeries:Boolean=false) {
     val dao=catalog.relationsDao();val scope=rememberCoroutineScope()
+    val notices=LocalArcanumNotices.current
     val actualId=remember(id) {id.ifEmpty {UUID.randomUUID().toString()}}
     var name by remember {mutableStateOf("")};var description by remember {mutableStateOf("")}
     var aliases by remember {mutableStateOf("")};var originalAliases by remember {mutableStateOf(emptySet<String>())}
@@ -334,7 +335,7 @@ private fun DirectoryEditor(catalog: CatalogDatabase,kind: String,id: String,aut
                         requireCatalogAccess(authorized)
                     }
                 }
-                requireCatalogAccess(authorized);onSaved()
+                requireCatalogAccess(authorized);notices?.show("Сохранено");onSaved()
             } catch(c: CancellationException) {throw c} catch(_: Exception) {error="Не удалось сохранить: проверьте имя, совпадения и вложенность."} finally {saving=false}}
         }) {Text("Сохранить")}},dismissButton={TextButton(enabled=!saving,onClick=::close) {Text("Отмена")}})
     if(choosePortrait)PortraitPicker(catalog,authorized,onClose={choosePortrait=false},onChoose={portrait=it;dirty=true;choosePortrait=false})

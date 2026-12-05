@@ -224,7 +224,10 @@ internal class PersonPortraitStore(context: Context,private val authorized: ()->
                 val side=(minSide/zoom).roundToInt().coerceIn(1,minOf(bitmap.width,bitmap.height))
                 val left=(bitmap.width/2f-offset.x*minSide/(2*zoom)-side/2f).roundToInt().coerceIn(0,bitmap.width-side)
                 val top=(bitmap.height/2f-offset.y*minSide/(2*zoom)-side/2f).roundToInt().coerceIn(0,bitmap.height-side)
-                onApply(Bitmap.createBitmap(bitmap,left,top,side,side))
+                val crop=Bitmap.createBitmap(bitmap,left,top,side,side)
+                val result=Bitmap.createScaledBitmap(crop,320,320,true)
+                if(crop!==bitmap && crop!==result)crop.recycle()
+                onApply(result)
             }){Text("Применить")}
         }
     }

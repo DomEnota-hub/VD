@@ -65,7 +65,7 @@ internal fun ArcanumMediaViewer(
     hasPreviousVideo: Boolean = false, hasNextVideo: Boolean = false,
 ) {
     if (!authorized()) return
-    val queue = remember(media.map { it.id }, item.id) {
+    val queue = remember(media, item.id) {
         val rows = media.filter { it.kind in setOf("IMAGE","VIDEO") }.distinctBy { it.id }
         if (rows.any { it.id == item.id }) rows.map { if(it.id==item.id)item else it }
         else listOf(item) + rows
@@ -193,7 +193,8 @@ internal fun ArcanumMediaViewer(
                 HorizontalPager(state = pager, key = { page -> queue.getOrNull(page)?.id ?: "pending-gallery-page:$page" },
                     beyondViewportPageCount = 0, userScrollEnabled = pagerReady && !zoomed && !fullscreen && !locked,
                     modifier = Modifier.fillMaxSize()) { page ->
-                    val row = queue.getOrNull(page) ?: return@HorizontalPager
+                    val queued = queue.getOrNull(page) ?: return@HorizontalPager
+                    val row=if(queued.id==item.id)item else queued
                     if(!authorized())return@HorizontalPager
                     if (row.kind == "IMAGE") key(row.id) {
                         ZoomablePhoto(row, photos, page+1, queue.size,
