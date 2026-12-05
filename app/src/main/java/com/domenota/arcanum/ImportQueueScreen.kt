@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -157,13 +158,11 @@ internal fun ImportQueueScreen(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.import_queue_title), style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.weight(1f))
-            TextButton(onClick = { if (selected != null) selected = null else onClose() }) {
-                Text(stringResource(R.string.import_previous))
-            }
+            CatalogAction(Icons.Outlined.ArrowBack,stringResource(R.string.import_previous)){if(selected!=null)selected=null else onClose()}
         }
         if (error) {
             Text(stringResource(R.string.import_read_error), color = MaterialTheme.colorScheme.error)
-            TextButton(onClick = { error = false; revision++ }) { Text(stringResource(R.string.import_retry)) }
+            CatalogAction(Icons.Outlined.Refresh,stringResource(R.string.import_retry)){error=false;revision++}
         }
         val id = selected
         if (id == null) {
@@ -182,10 +181,8 @@ internal fun ImportQueueScreen(
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(onClick = { batchBefore = batchHistory.last(); batchHistory = batchHistory.dropLast(1) },
-                    enabled = batchHistory.isNotEmpty() && !busy) { Text(stringResource(R.string.import_previous)) }
-                TextButton(onClick = { batchHistory = batchHistory + batchBefore; batchBefore = batches.last() },
-                    enabled = batches.size == 30 && !busy) { Text(stringResource(R.string.import_next)) }
+                CatalogAction(Icons.Outlined.ChevronLeft,stringResource(R.string.import_previous),enabled=batchHistory.isNotEmpty() && !busy){batchBefore=batchHistory.last();batchHistory=batchHistory.dropLast(1)}
+                CatalogAction(Icons.Outlined.ChevronRight,stringResource(R.string.import_next),enabled=batches.size==30 && !busy){batchHistory=batchHistory+batchBefore;batchBefore=batches.last()}
             }
         } else {
             val active = runs.firstOrNull { it.batchId == id }
@@ -227,9 +224,7 @@ internal fun ImportQueueScreen(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (value.runState == "READY" && active != null)
-                        OutlinedButton(onClick = { action { onPause(id) } }, enabled = !busy) {
-                            Text(stringResource(R.string.import_pause))
-                        }
+                        CatalogAction(Icons.Outlined.Pause,stringResource(R.string.import_pause),enabled=!busy){action {onPause(id)}}
                     if(onCancelQueued!=null && active==null && value.queuedCount>0)
                         TextButton(enabled=!busy,onClick={cancelRemainder=true}) {Text("Отменить остаток")}
                     if (active == null && work > 0 && (value.moveWaitingCount == 0 || value.runState=="PAUSED"))
@@ -246,9 +241,7 @@ internal fun ImportQueueScreen(
                         if(item.seriesIssue!=null)Text("Видео сохранено, но номер серии не назначен. Проверьте сериал в каталоге.",
                             style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.error)
                         if (item.state == "FAILED" || (item.state == "CATALOG_COMMITTED" && item.errorCode != null)) {
-                            TextButton(onClick = { action { onRetry(id, item.id) } }, enabled = !busy && active == null) {
-                                Text(stringResource(R.string.import_retry))
-                            }
+                            CatalogAction(Icons.Outlined.Refresh,stringResource(R.string.import_retry),enabled=!busy && active==null){action {onRetry(id,item.id)}}
                         }
                         if (item.state == "FAILED" && item.errorCode in setOf("SOURCE_PERMISSION", "SOURCE_UNAVAILABLE")) {
                             TextButton(onClick = { if (isAuthorized()) onRegrant(item) }, enabled = !busy && active == null) {
@@ -272,10 +265,8 @@ internal fun ImportQueueScreen(
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(onClick = { after = history.last(); history = history.dropLast(1) },
-                    enabled = history.isNotEmpty() && !busy) { Text(stringResource(R.string.import_previous)) }
-                TextButton(onClick = { history = history + after; after = page.last().ordinal },
-                    enabled = page.size == 50 && !busy) { Text(stringResource(R.string.import_next)) }
+                CatalogAction(Icons.Outlined.ChevronLeft,stringResource(R.string.import_previous),enabled=history.isNotEmpty() && !busy){after=history.last();history=history.dropLast(1)}
+                CatalogAction(Icons.Outlined.ChevronRight,stringResource(R.string.import_next),enabled=page.size==50 && !busy){history=history+after;after=page.last().ordinal}
             }
         }
     }

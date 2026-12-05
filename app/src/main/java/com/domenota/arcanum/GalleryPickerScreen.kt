@@ -17,6 +17,7 @@ import com.domenota.arcanum.database.CatalogDatabase
 import com.domenota.arcanum.database.ImportSeriesPlan
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.VideoLibrary
@@ -152,9 +153,7 @@ internal fun GalleryPickerScreen(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.import_gallery), style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.weight(1f))
-            TextButton(onClick = ::cancelOrBack, enabled = !submitting) {
-                Text(stringResource(R.string.import_cancel))
-            }
+            CatalogAction(Icons.Outlined.Close,stringResource(R.string.import_cancel),enabled=!submitting,onClick=::cancelOrBack)
         }
         if (grants.images == GalleryAccess.SELECTED || grants.videos == GalleryAccess.SELECTED) {
             Text(stringResource(R.string.import_partial_access), style = MaterialTheme.typography.bodySmall)
@@ -183,22 +182,17 @@ internal fun GalleryPickerScreen(
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { showAlbums = !showAlbums }, enabled = !busy && active != null,
-                    modifier = Modifier.weight(1f)) {
-                    Text(stringResource(if (showAlbums) R.string.import_materials else R.string.import_albums))
-                }
-                OutlinedButton(onClick = { active?.let { chooseScope(it.copy(bucket = null)) } },
-                    enabled = !busy && active?.bucket != null, modifier = Modifier.weight(1f)) {
-                    Text(stringResource(R.string.import_all_type))
-                }
+                CatalogAction(if(showAlbums)Icons.Outlined.GridView else Icons.Outlined.Folder,
+                    stringResource(if(showAlbums)R.string.import_materials else R.string.import_albums),
+                    enabled=!busy && active!=null){showAlbums=!showAlbums}
+                CatalogAction(Icons.Outlined.Collections,stringResource(R.string.import_all_type),
+                    enabled=!busy && active?.bucket!=null){active?.let {chooseScope(it.copy(bucket=null))}}
             }
         }
 
         if (error) {
             Text(stringResource(R.string.import_read_error), color = MaterialTheme.colorScheme.error)
-            TextButton(onClick = { reload++ }, enabled = !busy && active != null) {
-                Text(stringResource(R.string.import_retry))
-            }
+            CatalogAction(Icons.Outlined.Refresh,stringResource(R.string.import_retry),enabled=!busy && active!=null){reload++}
         }
 
         Box(Modifier.fillMaxWidth().weight(1f)) {
@@ -237,12 +231,11 @@ internal fun GalleryPickerScreen(
             if (media.loadState.append is LoadState.Error || media.loadState.prepend is LoadState.Error)
                 TextButton(onClick = { media.retry() }) { Text(stringResource(R.string.import_retry)) }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { selection.togglePage(media.itemSnapshotList.items) },
-                    enabled = !busy && media.itemCount > 0, modifier = Modifier.weight(1f)) {
-                    Text(stringResource(R.string.import_select_loaded))
-                }
-                OutlinedButton(onClick = {
-                    val scope = active ?: return@OutlinedButton
+                CatalogAction(Icons.Outlined.Checklist,stringResource(R.string.import_select_loaded),
+                    enabled=!busy && media.itemCount>0){selection.togglePage(media.itemSnapshotList.items)}
+                CatalogAction(Icons.Outlined.SelectAll,stringResource(if(active?.bucket!=null)R.string.import_select_album else R.string.import_select_all),
+                    enabled=!busy,onClick={
+                    val scope = active ?: return@CatalogAction
                     bulkCount = 0
                     error = false
                     bulkJob = coroutineScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
@@ -254,15 +247,13 @@ internal fun GalleryPickerScreen(
                         finally { bulkJob = null }
                     }
                     bulkJob?.start()
-                }, enabled = !busy, modifier = Modifier.weight(1f)) {
-                    Text(stringResource(if (active?.bucket != null) R.string.import_select_album else R.string.import_select_all))
-                }
+                })
             }
         }
         if (bulkJob != null) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
             Text(stringResource(R.string.import_scanned, bulkCount))
-            TextButton(onClick = { bulkJob?.cancel() }) { Text(stringResource(R.string.import_cancel_selection)) }
+            CatalogAction(Icons.Outlined.Close,stringResource(R.string.import_cancel_selection)){bulkJob?.cancel()}
         }
 
         HorizontalDivider()
@@ -270,9 +261,7 @@ internal fun GalleryPickerScreen(
         Text(pluralStringResource(R.plurals.import_selected_count, summary.count, summary.count))
         Text(importSizeText(summary), style = MaterialTheme.typography.bodySmall)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = selection::clear, enabled = !busy && selection.count > 0) {
-                Text(stringResource(R.string.import_clear))
-            }
+            CatalogAction(Icons.Outlined.Clear,stringResource(R.string.import_clear),enabled=!busy && selection.count>0,onClick=selection::clear)
             Button(onClick = { confirming = true }, enabled = !busy && selection.count > 0,
                 modifier = Modifier.weight(1f)) {
                 Text(stringResource(R.string.import_continue))

@@ -1,5 +1,7 @@
 package com.domenota.arcanum
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -59,7 +61,7 @@ internal fun IncomingImportScreen(
             Text(stringResource(if (request.kind == IncomingImportKind.DOCUMENTS)
                 R.string.import_files else R.string.import_shared), style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.weight(1f))
-            TextButton(onClick = onCancel, enabled = !busy) { Text(stringResource(R.string.import_cancel)) }
+            CatalogAction(Icons.Outlined.Close,stringResource(R.string.import_cancel),enabled=!busy,onClick=onCancel)
         }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (failure) {

@@ -2,6 +2,7 @@ package com.domenota.arcanum
 
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -58,7 +59,7 @@ internal fun AnnotationHub(catalog: CatalogDatabase,authorized: ()->Boolean,modi
         Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
             FilterChip(selected=favorite,onClick={favorite=!favorite},label={Text("Избранное")})
             var menu by remember {mutableStateOf(false)}
-            Box {TextButton(onClick={menu=true}) {Text("Порядок")}
+            Box {CatalogAction(Icons.Outlined.Sort,"Порядок"){menu=true}
                 DropdownMenu(menu,{menu=false}) {
                     listOf("NEWEST" to "Сначала новые","NAME" to "По названию","MATERIAL" to "По материалу","POSITION" to "По позиции").forEach {(value,label)->
                         DropdownMenuItem(text={Text(label)},onClick={sort=value;menu=false})
@@ -76,19 +77,20 @@ internal fun AnnotationHub(catalog: CatalogDatabase,authorized: ()->Boolean,modi
                     if(row.description.isNotBlank())Text(row.description,maxLines=3)
                 }},modifier=Modifier.clickable {open(row)})
                 Row {
-                    TextButton(onClick={open(row)}) {Text("Открыть")}
-                    TextButton(onClick={action {
+                    CatalogAction(Icons.Outlined.OpenInNew,"Открыть"){open(row)}
+                    CatalogAction(if(row.favorite)Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
+                        if(row.favorite)"Убрать избранное" else "В избранное"){action {
                         catalog.annotationDao().setBookmarkFavorite(row.id,!row.favorite,authorized)
-                    }}) {Text(if(row.favorite)"Убрать избранное" else "В избранное")}
-                    TextButton(onClick={removal=row}) {Text("Удалить")}
+                    }}
+                    CatalogAction(Icons.Outlined.DeleteOutline,"Удалить",destructive=true){removal=row}
                 }
                 HorizontalDivider()
             }
         }}
         if(offset>0 || rows.size==100) Row {
-            TextButton(enabled=offset>0 && !loading,onClick={offset=(offset-100).coerceAtLeast(0)}) {Text("Предыдущие")}
+            CatalogAction(Icons.Outlined.ChevronLeft,"Предыдущие",enabled=offset>0 && !loading){offset=(offset-100).coerceAtLeast(0)}
             Spacer(Modifier.weight(1f))
-            TextButton(enabled=rows.size==100 && !loading,onClick={offset+=100}) {Text("Следующие")}
+            CatalogAction(Icons.Outlined.ChevronRight,"Следующие",enabled=rows.size==100 && !loading){offset+=100}
         }
     }
     current?.takeIf {authorized()}?.let {item->

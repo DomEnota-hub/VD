@@ -1,5 +1,7 @@
 package com.domenota.arcanum
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
 import android.content.Context
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.*
@@ -76,7 +78,7 @@ internal fun OperationJournal(catalog: CatalogDatabase,authorized: ()->Boolean,o
         }
         cleanupMessage?.let {Text(it,style=MaterialTheme.typography.bodySmall)}
         if(pruning)LinearProgressIndicator(Modifier.fillMaxWidth())
-        if(onExport!=null)TextButton(onClick={if(authorized())onExport(emptyList())}){Text("Очереди экспорта")}
+        if(onExport!=null)CatalogAction(Icons.Outlined.FileDownload,"Очереди экспорта"){if(authorized())onExport(emptyList())}
         if(!ready && !failed)LinearProgressIndicator(Modifier.fillMaxWidth())
         if(failed)Text("Не удалось загрузить журнал",color=MaterialTheme.colorScheme.error)
         else if(ready && rows.isEmpty())Text("Нет операций по выбранным условиям")
@@ -84,13 +86,13 @@ internal fun OperationJournal(catalog: CatalogDatabase,authorized: ()->Boolean,o
             if(ready)items(rows,key={it.kind+":"+it.id}) {row->
                 ListItem(headlineContent={Text(row.name,maxLines=2)},
                     supportingContent={Text(journalKind(row.kind)+" · "+journalState(row.state)+" · "+Formatter.formatFileSize(context,row.bytes.coerceAtLeast(0)))},
-                    trailingContent={TextButton(onClick={if(authorized())detail=row}){Text("Детали")}})
+                    trailingContent={CatalogAction(Icons.Outlined.Info,"Детали"){if(authorized())detail=row}})
                 HorizontalDivider()
             }
         }
         Row {
-            TextButton(enabled=ready && offset>0,onClick={offset=(offset-50).coerceAtLeast(0)}){Text("Назад")}
-            TextButton(enabled=ready && rows.size==50,onClick={offset+=50}){Text("Далее")}
+            CatalogAction(Icons.Outlined.ChevronLeft,"Назад",enabled=ready && offset>0){offset=(offset-50).coerceAtLeast(0)}
+            CatalogAction(Icons.Outlined.ChevronRight,"Далее",enabled=ready && rows.size==50){offset+=50}
         }
         Text("Завершённые операции за 30 дней. Незавершённые остаются до разрешения.",style=MaterialTheme.typography.bodySmall)
     }

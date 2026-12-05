@@ -1,5 +1,7 @@
 package com.domenota.arcanum
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
 import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
@@ -65,8 +67,11 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
         onStartBatch(id)
     }
     Column(Modifier.fillMaxSize().padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-        Row { TextButton(onClick=onClose) { Text("Назад") };Text("Экспорт",style=MaterialTheme.typography.titleLarge) }
-        failure?.let { Text(it,color=MaterialTheme.colorScheme.error);TextButton(onClick={failure=null}) {Text("Закрыть сообщение")} }
+        Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
+            CatalogAction(Icons.Outlined.ArrowBack,"Назад",onClick=onClose)
+            Text("Экспорт",style=MaterialTheme.typography.titleLarge)
+        }
+        failure?.let { Text(it,color=MaterialTheme.colorScheme.error);CatalogAction(Icons.Outlined.Close,"Закрыть сообщение"){failure=null} }
         if(serviceError?.batchId==selected)serviceError?.let {
             Text("Экспорт приостановлен: "+it.code,color=MaterialTheme.colorScheme.error)
         }
@@ -94,7 +99,10 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
                 {conflictPolicy="REPLACE_BACKUP"},{Text("Заменить с резервной копией")})
             if(conflictPolicy=="REPLACE_BACKUP")Text("Существующий файл будет переименован в резервный. Новый файл займёт исходное имя. Резерв остаётся в выбранной папке.",style=MaterialTheme.typography.bodySmall)
             Text("Правило действует для всей очереди. Запущенная очередь продолжается в фоне. После остановки процесса продолжите явно.",style=MaterialTheme.typography.bodySmall)
-            OutlinedButton(onClick=onChooseFolder) { Text(if(draft.folder==null) "Выбрать папку" else "Выбрать другую папку") }
+            OutlinedButton(onClick=onChooseFolder) {
+                androidx.compose.material3.Icon(Icons.Outlined.FolderOpen,null);Spacer(Modifier.width(8.dp))
+                Text(if(draft.folder==null) "Выбрать папку" else "Выбрать другую папку")
+            }
             Button(enabled=draft.folder!=null,onClick={ action {
                 val tree=requireNotNull(draft.folder)
                 val rights=Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
@@ -134,11 +142,11 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
                     if(!authorized()) return@Button
                     if(move)confirmMoveBatch=id else startBatch(id)
                 }) { Text("Продолжить") }
-                TextButton(enabled=state=="RUNNING" || runs.any {it.batchId==id},onClick={ action {
+                CatalogAction(Icons.Outlined.Pause,"Пауза",enabled=state=="RUNNING" || runs.any {it.batchId==id},onClick={ action {
                     app.exportPermits.revokeBatch(id)
                     app.exportRuntime.requestStop(id)
                     dao.pauseRunning(id)
-                } }) { Text("Пауза") }
+                } })
                 TextButton(onClick={ action {
                     app.exportPermits.revokeBatch(id)
                     app.exportRuntime.requestStop(id)
@@ -155,8 +163,8 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
                         Text(Formatter.formatFileSize(context,row.copiedBytes),style=MaterialTheme.typography.bodySmall)
                         if(row.state in setOf("COPIED","SOURCE_RETAINED","MOVED") && row.destinationUri!=null) {
                             Row {
-                                TextButton(onClick={ action { shareExport(context,catalog,row,authorized,false) } }) { Text("Поделиться") }
-                                TextButton(onClick={ action { shareExport(context,catalog,row,authorized,true) } }) { Text("Открыть") }
+                                CatalogAction(Icons.Outlined.Share,"Поделиться"){action {shareExport(context,catalog,row,authorized,false)}}
+                                CatalogAction(Icons.Outlined.OpenInNew,"Открыть"){action {shareExport(context,catalog,row,authorized,true)}}
                             }
                         }
                         if(row.state=="REVIEW_REQUIRED") Text("Результат провайдера не определён. Не повторяйте удаление или запись; сверяйте папку и журнал.",color=MaterialTheme.colorScheme.error)
@@ -164,9 +172,9 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
                 }
             } }
             Row {
-                TextButton(enabled=page>0,onClick={page--}) {Text("Предыдущие")}
-                TextButton(enabled=rows.size==50,onClick={page++}) {Text("Следующие")}
-                TextButton(onClick={selected=null}) {Text("Все операции")}
+                CatalogAction(Icons.Outlined.ChevronLeft,"Предыдущие",enabled=page>0){page--}
+                CatalogAction(Icons.Outlined.ChevronRight,"Следующие",enabled=rows.size==50){page++}
+                CatalogAction(Icons.Outlined.List,"Все операции"){selected=null}
             }
         }
     }
