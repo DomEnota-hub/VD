@@ -1,9 +1,9 @@
 package com.domenota.arcanum
 
-// Direct ML donor: MediaViewerScreen.kt @ 7f72377bd6c7be8d2264d8825a19350246047de5.
-// LocalVideoPlayer / ZoomablePhoto / dialogs copied from that source.
-// Integration-only changes: private-file data source + authorization, existing catalog
-// watch/resume storage, UI-001 track, removed floating/external publication.
+// Retained protected playback/zoom core adapted from ML MediaViewerScreen.kt @ 7f72377bd6c7be8d2264d8825a19350246047de5.
+// Gallery chrome and approved PNG assets: ML 1.7.250 @ 38ced7faf658e82b8f486090f504bbda9804d592.
+// Arcanum uses private-file data source, authorization, catalog watch/resume and the
+// audited AppSlider in GalleryVideoChrome. No floating/external publication.
 // No music search, editors, crop, passport or temporal markers.
 import android.app.Activity
 import android.content.Context
@@ -143,7 +143,6 @@ import androidx.media3.datasource.FileDataSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.domenota.arcanum.database.MediaEntity
 import com.domenota.arcanum.database.CatalogDatabase
-import com.domenota.arcanum.designsystem.AppSlider
 import kotlinx.coroutines.CancellationException
 
 
@@ -767,12 +766,6 @@ internal fun LocalVideoPlayer(
                 Text(
                     playbackErrorText(error),
                     style = MaterialTheme.typography.titleMedium,
-                )
-                Text(
-                    "Попробуйте открыть файл заново.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 8.dp),
                 )
                 TextButton(
                     onClick = {

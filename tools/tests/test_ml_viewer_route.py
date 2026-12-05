@@ -1,4 +1,4 @@
-"""V3 regressions: the obsolete implementations must not survive as fallbacks."""
+"""Gallery route regressions: old viewers cannot survive; the live chrome owns the audited control."""
 import unittest
 from pathlib import Path
 
@@ -23,7 +23,19 @@ class MlViewerRouteTest(unittest.TestCase):
         self.assertIn("7f72377bd6c7be8d2264d8825a19350246047de5", core)
         self.assertIn("fun LocalVideoPlayer(", core)
         self.assertIn("fun ZoomablePhoto(", core)
-        self.assertIn("AppSlider(", core)
+        chrome = (SRC / "GalleryVideoChrome.kt").read_text(encoding="utf-8")
+        self.assertIn("GalleryVideoChrome(", core)
+        self.assertIn("AppSlider(", chrome)
+        self.assertIn("useController = false", core)
+        self.assertIn("38ced7faf658e82b8f486090f504bbda9804d592", viewer)
+        self.assertIn("GalleryV10Bottom(", viewer)
+        self.assertIn("GalleryV10Popup(", viewer)
+        self.assertIn("ViewerMetadataField.TAGS", viewer)
+        icons = (SRC / "GalleryViewerV10Icons.kt").read_text(encoding="utf-8")
+        for key in ("share", "heart", "trash", "more", "rotate", "lock"):
+            self.assertIn(f'"{key}" to "', icons)
+        for key in ("photoedit", "cut", "wallpaper", "cast", "open"):
+            self.assertNotIn(f'"{key}" to "', icons)
         self.assertIn("FileDataSource.Factory()", core)
         self.assertIn('ownedViewerFile(context,row,"VIDEO")', viewer)
         self.assertIn("photos.canView()", core)
