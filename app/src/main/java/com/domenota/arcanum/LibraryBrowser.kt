@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.horizontalScroll
@@ -107,6 +108,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     var columns by remember(preferences) { mutableIntStateOf(preferences.getInt("grid", 2).coerceIn(2, 4)) }
     var feed by remember(preferences) { mutableStateOf(preferences.getBoolean("feed", false)) }
     var labels by remember(preferences) { mutableStateOf(preferences.getBoolean("labels", true)) }
+    var feedLabels by remember(preferences) { mutableStateOf(preferences.getBoolean("feedLabels", true)) }
     var viewing by session.viewing
     var autoPlay by session.autoPlay
     var selecting by session.selecting
@@ -273,9 +275,9 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                     ArcanumMenuRow(stringResource(R.string.library_feed),feed,
                         onClick = { feed = true; preferences.edit().putBoolean("feed", true).apply(); displayMenu = false },leading={GridModeGlyph(1)})
                     HorizontalDivider(Modifier.padding(horizontal=8.dp))
-                    DropdownMenuItem(text = { Text(stringResource(R.string.library_labels)) },
-                        trailingIcon = { ArcanumSwitch(checked = labels, onCheckedChange = null) },
-                        onClick = { labels = !labels; preferences.edit().putBoolean("labels", labels).apply() })
+                    DropdownMenuItem(text = { Text(if(feed)"Названия и размер в ленте" else stringResource(R.string.library_labels)) },
+                        trailingIcon = { ArcanumSwitch(checked = if(feed)feedLabels else labels, onCheckedChange = null) },
+                        onClick = { if(feed){feedLabels=!feedLabels;preferences.edit().putBoolean("feedLabels",feedLabels).apply()} else {labels=!labels;preferences.edit().putBoolean("labels", labels).apply()} })
                 }
             }
         }
@@ -337,7 +339,9 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
             items(media.itemCount, key = media.itemKey { it.id }) { index ->
                 val item = media[index]
                 if (item != null) {
-                    Card(shape=RoundedCornerShape(14.dp),modifier=Modifier.testTag("library_item_${item.id}").combinedClickable(onClick={if(isAuthorized()) {
+                    val marked=selecting && (item.id in selectedVisible || rangeAnchor?.id==item.id)
+                    val cardShape=RoundedCornerShape(14.dp)
+                    Card(shape=cardShape,border=if(marked)androidx.compose.foundation.BorderStroke(2.dp,MaterialTheme.colorScheme.primary) else null,modifier=Modifier.testTag("library_item_${item.id}").clip(cardShape).combinedClickable(onClick={if(isAuthorized()) {
                         keyboard?.hide()
                         if(selecting)selectItem(item)
                         else if(item.kind in setOf("IMAGE","VIDEO","PDF")){autoPlay=false;viewing=item} else selected=item
@@ -370,7 +374,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                                     }
                                 }
                             }
-                            if(selecting)Checkbox(item.id in selectedVisible || rangeAnchor?.id==item.id,{selectItem(item)})
+                            if(selecting)MaterialSelectionMark(marked,onClick={selectItem(item)})
                             if(!selecting) IconButton(onClick={if(isAuthorized())selected=item}) {Icon(Icons.Default.MoreVert,"Действия")}
                         } else Column(Modifier.fillMaxWidth()) {
                             var aspect by remember(item.id, item.sha256) { mutableFloatStateOf(1f) }
@@ -389,7 +393,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                                     style = MaterialTheme.typography.labelSmall,
                                     modifier = Modifier.align(Alignment.BottomStart).padding(6.dp)
                                         .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = .75f), RoundedCornerShape(4.dp)).padding(4.dp))
-                                if(selecting)Checkbox(checked=item.id in selectedVisible || rangeAnchor?.id==item.id,onCheckedChange={selectItem(item)},modifier=Modifier.align(Alignment.TopStart))
+                                if(selecting)MaterialSelectionMark(marked,modifier=Modifier.align(Alignment.TopStart).padding(6.dp),onClick={selectItem(item)})
                                 if(!selecting) IconButton(onClick = { if (isAuthorized()) selected = item },
                                     modifier = Modifier.align(Alignment.TopEnd).size(48.dp)) {
                                     Box(Modifier.size(24.dp).background(androidx.compose.ui.graphics.Color.Black.copy(alpha = .6f), CircleShape),
@@ -405,7 +409,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                                     style=MaterialTheme.typography.labelSmall,
                                     color=MaterialTheme.colorScheme.error)
                             }
-                            if (labels || feed) {
+                            if (if(feed)feedLabels else labels) {
                                 Text(item.title, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), maxLines = 2,
                                     overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
                                 if(feed)Text(Formatter.formatFileSize(context, item.sizeBytes),

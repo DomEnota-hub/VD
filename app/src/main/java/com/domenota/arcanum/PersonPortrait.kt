@@ -167,7 +167,7 @@ internal class PersonPortraitStore(context: Context,private val authorized: ()->
                         AppSlider(frameTime,{frameTime=it},Modifier.fillMaxWidth(),valueRange=0f..duration.toFloat())
                         Text(galleryVideoClock(frameTime.toLong()))
                     }
-                    Button(onClick={cropping=true},enabled=ready!=null && !loading,modifier=Modifier.fillMaxWidth()){Text("Использовать кадр")}
+                    PrimaryAction(onClick={cropping=true},enabled=ready!=null && !loading,modifier=Modifier.fillMaxWidth()){Text("Использовать кадр")}
                 } else {
                     if(search || term.isNotBlank())OutlinedTextField(term,{term=it.take(120)},placeholder={Text("Поиск в медиатеке")},singleLine=true,modifier=Modifier.fillMaxWidth())
                     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
@@ -224,7 +224,7 @@ internal class PersonPortraitStore(context: Context,private val authorized: ()->
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
             TextButton(onClick={zoom=1f;offset=Offset.Zero},enabled=!busy){Text("Сбросить")}
             Spacer(Modifier.weight(1f))
-            Button(enabled=!busy,onClick={
+            PrimaryAction(enabled=!busy,onClick={
                 val side=(minSide/zoom).roundToInt().coerceIn(1,minOf(bitmap.width,bitmap.height))
                 val left=(bitmap.width/2f-offset.x*minSide/(2*zoom)-side/2f).roundToInt().coerceIn(0,bitmap.width-side)
                 val top=(bitmap.height/2f-offset.y*minSide/(2*zoom)-side/2f).roundToInt().coerceIn(0,bitmap.height-side)

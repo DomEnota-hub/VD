@@ -29,8 +29,7 @@ import com.domenota.arcanum.database.DirectoryRow
 internal fun AssignmentDialog(onDismissRequest:()->Unit,title:@Composable ()->Unit,
     text:@Composable ()->Unit,confirmButton:@Composable ()->Unit,
     dismissButton:(@Composable ()->Unit)?=null, compact:Boolean=false) {
-    Dialog(onDismissRequest=onDismissRequest,properties=DialogProperties(
-        usePlatformDefaultWidth=false,decorFitsSystemWindows=false,securePolicy=SecureFlagPolicy.Inherit)) {
+    ProtectedFullscreenWindow(onDismissRequest=onDismissRequest) {
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(12.dp),
             contentAlignment=Alignment.Center) {
             Surface(modifier=Modifier.width(minOf(maxWidth,420.dp)).then(if(compact) Modifier.heightIn(max=minOf(maxHeight,560.dp)) else Modifier.height(minOf(maxHeight,560.dp)))
@@ -44,7 +43,7 @@ internal fun AssignmentDialog(onDismissRequest:()->Unit,title:@Composable ()->Un
                     Column(Modifier.weight(1f,fill=!compact).fillMaxWidth().verticalScroll(rememberScrollState())){text()}
                     HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
                     Row(Modifier.fillMaxWidth().testTag("assignment_footer"),
-                        horizontalArrangement=Arrangement.End,verticalAlignment=Alignment.CenterVertically) {
+                        horizontalArrangement=Arrangement.spacedBy(8.dp,Alignment.End),verticalAlignment=Alignment.CenterVertically) {
                         dismissButton?.invoke();confirmButton()
                     }
                 }
@@ -68,8 +67,9 @@ internal fun AssignmentSearchField(term:String,onTerm:(String)->Unit,kind:String
 @Composable
 internal fun AssignmentResults(kind:String,rows:List<DirectoryRow>,enabled:Boolean,
     onSelect:(DirectoryRow)->Unit,createLabel:String?=null,onCreate:(()->Unit)?=null,
-    more:(()->Unit)?=null,emptyLabel:String?=null) {
-    LazyColumn(Modifier.fillMaxWidth().height(180.dp).testTag("assignment_results")) {
+    more:(()->Unit)?=null,emptyLabel:String?=null,compact:Boolean=false) {
+    if(compact && rows.isEmpty() && createLabel==null && emptyLabel==null && more==null)return
+    LazyColumn(Modifier.fillMaxWidth().then(if(compact)Modifier.heightIn(max=180.dp) else Modifier.height(180.dp)).testTag("assignment_results")) {
         if(createLabel!=null && onCreate!=null)item(key="create") {
             ListItem(headlineContent={Text(createLabel,maxLines=2,overflow=TextOverflow.Ellipsis)},
                 leadingContent={Icon(Icons.Default.Add,null,tint=MaterialTheme.colorScheme.primary)},

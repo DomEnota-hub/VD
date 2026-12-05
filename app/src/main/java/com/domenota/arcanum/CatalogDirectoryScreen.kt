@@ -328,7 +328,7 @@ private fun DirectoryEditor(catalog: CatalogDatabase,kind: String,id: String,aut
             }
             error?.let {Text(it,color=MaterialTheme.colorScheme.error)}
         }},
-        confirmButton={TextButton(enabled=ready && !saving && name.isNotBlank(),onClick={
+        confirmButton={PrimaryAction(enabled=ready && !saving && name.isNotBlank(),onClick={
             saving=true
             scope.launch {try {
                 requireCatalogAccess(authorized)
@@ -350,7 +350,7 @@ private fun DirectoryEditor(catalog: CatalogDatabase,kind: String,id: String,aut
                 }
                 requireCatalogAccess(authorized);notices?.show("Сохранено");onSaved()
             } catch(c: CancellationException) {throw c} catch(_: Exception) {error="Не удалось сохранить: проверьте имя, совпадения и вложенность."} finally {saving=false}}
-        }) {Text("Сохранить")}},dismissButton={TextButton(enabled=!saving,onClick=::close) {Text("Отмена")}})
+        }) {Text("Сохранить")}},dismissButton={SecondaryAction(enabled=!saving,onClick=::close) {Text("Отмена")}})
     if(choosePortrait)PortraitPicker(catalog,authorized,onClose={choosePortrait=false},onChoose={portrait=it;dirty=true;choosePortrait=false})
     if(discard) AlertDialog(onDismissRequest={discard=false},title={Text("Не сохранять изменения?")},
         confirmButton={TextButton(onClick=onClose) {Text("Не сохранять")}},dismissButton={TextButton(onClick={discard=false}) {Text("Продолжить редактирование")}})
