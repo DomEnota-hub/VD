@@ -105,10 +105,14 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
         if(failure) TextButton(onClick={revision++}) {Text("Не удалось загрузить. Повторить")}
         val visible=if(unused) rows.filter {it.id in unusedIds} else rows
         if(visible.isEmpty() && !failure) ArcanumEmptyState(
-            title=if(term.isNotBlank() || unused) "Ничего не найдено" else "Пока нет записей",
-            description=if(term.isNotBlank() || unused) "Измените запрос или фильтр" else "Создайте первую запись и свяжите её с материалами.",
-            icon=Icons.Default.Folder,
-            actionLabel=if(term.isBlank() && !unused) "Создать запись" else null,
+            title=if(term.isNotBlank() || unused) "Ничего не найдено" else when(kind) {
+                "TAG" -> "Нет тегов"; "PERSON" -> "Нет людей"; "COLLECTION" -> "Нет коллекций"; else -> "Нет категорий"
+            },
+            description="",
+            icon=directoryIcon(kind),
+            actionLabel=if(term.isBlank() && !unused) when(kind) {
+                "TAG" -> "Новый тег"; "PERSON" -> "Добавить человека"; "COLLECTION" -> "Новая коллекция"; else -> "Новая категория"
+            } else null,
             onAction={if(authorized())editor=""})
         if(kind=="PERSON" && peopleGrid) LazyVerticalGrid(GridCells.Fixed(3),Modifier.weight(1f),
             horizontalArrangement=Arrangement.spacedBy(6.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
@@ -126,7 +130,7 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
                 Card(onClick={if(authorized()) selected=row},shape=RoundedCornerShape(12.dp)) {
                     Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically) {
                         if(kind=="PERSON")PersonPortrait(catalog,row.id,authorized,Modifier.size(48.dp))
-                        else Icon(if(kind=="TAG") Icons.Outlined.Label else Icons.Outlined.Folder,null,tint=MaterialTheme.colorScheme.primary)
+                        else Icon(directoryIcon(kind),null,tint=MaterialTheme.colorScheme.onSurfaceVariant)
                         Column(Modifier.weight(1f).padding(start=8.dp)) {
                             Text(row.name);Text(pluralStringResource(R.plurals.material_count,row.count,row.count),style=MaterialTheme.typography.bodySmall)
                         }
@@ -191,7 +195,11 @@ private fun DirectoryEditor(catalog: CatalogDatabase,kind: String,id: String,aut
         } catch(c: CancellationException) {throw c} catch(_: Exception) {error="Не удалось прочитать запись"}
     }
     if(kind=="COLLECTION") LaunchedEffect(dao,parentTerm) {dao.collections(catalogKey(parentTerm),200,0).collect {if(authorized()) parents=it.filter {r->r.id!=actualId && r.kind=="PLAIN"}}}
-    AlertDialog(onDismissRequest=::close,title={Text(if(id.isEmpty()) "Создать запись" else "Изменить запись")},
+    AlertDialog(onDismissRequest=::close,title={Text(if(id.isEmpty()) when(kind) {
+        "TAG" -> "Новый тег"; "PERSON" -> "Новый человек"; "COLLECTION" -> "Новая коллекция"; else -> "Новая категория"
+    } else when(kind) {
+        "TAG" -> "Изменить тег"; "PERSON" -> "Изменить сведения"; "COLLECTION" -> "Изменить коллекцию"; else -> "Изменить категорию"
+    })},
         text={Column(Modifier.heightIn(max=480.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(name,{name=it.take(120);dirty=true},label={Text("Название / имя")},enabled=ready && !saving,singleLine=true)
             if(kind in setOf("PERSON","COLLECTION")) OutlinedTextField(description,{description=it.take(if(kind=="PERSON")16000 else 8000);dirty=true},label={Text("Описание")},minLines=2,maxLines=5,enabled=!saving)

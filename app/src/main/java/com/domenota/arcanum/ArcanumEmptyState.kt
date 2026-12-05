@@ -17,7 +17,7 @@ internal fun ArcanumEmptyState(title: String,description: String,icon: ImageVect
         horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(10.dp)) {
         Surface(shape=RoundedCornerShape(18.dp),color=MaterialTheme.colorScheme.surface) {
             Box(Modifier.size(56.dp),contentAlignment=Alignment.Center) {
-                Icon(icon,null,tint=MaterialTheme.colorScheme.primary,modifier=Modifier.size(26.dp))
+                Icon(icon,null,tint=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.size(26.dp))
             }
         }
         Text(title,style=MaterialTheme.typography.titleMedium,textAlign=TextAlign.Center)

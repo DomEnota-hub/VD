@@ -111,7 +111,7 @@ fun ArcanumRoot(
                                 Destination.CONTINUE -> Icons.Outlined.PlayCircleOutline
                                 Destination.CATEGORIES -> Icons.Outlined.Folder
                                 Destination.COLLECTIONS -> Icons.Outlined.Collections
-                                Destination.TAGS -> Icons.Outlined.Label
+                                Destination.TAGS -> ArcanumTagIcon
                                 Destination.PEOPLE -> Icons.Outlined.People
                                 Destination.MARKERS -> Icons.Outlined.BookmarkBorder
                                 Destination.TRASH -> Icons.Outlined.DeleteOutline

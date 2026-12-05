@@ -11,6 +11,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.foundation.clickable
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,16 +88,55 @@ internal fun photoPrefs(context: Context)=context.getSharedPreferences("photo_op
                 add(Manifest.permission.POST_NOTIFICATIONS to "Уведомления")
                 if(Build.VERSION.SDK_INT>=34)add(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED to "Выбранные фото и видео")
             }else add(Manifest.permission.READ_EXTERNAL_STORAGE to "Чтение файлов")
-            if(Build.VERSION.SDK_INT>=29)add(Manifest.permission.ACCESS_MEDIA_LOCATION to "Исходные метаданные фото (для переноса)")
+            if(Build.VERSION.SDK_INT>=29)add(Manifest.permission.ACCESS_MEDIA_LOCATION to "Исходные метаданные")
         }
     }
     val rows=remember(revision){permissions.map {(permission,label)->label to (ContextCompat.checkSelfPermission(context,permission)==PackageManager.PERMISSION_GRANTED)}}
-    Column(Modifier.verticalScroll(rememberScrollState())) {
-        rows.forEach {(label,granted)->ListItem(headlineContent={Text(label)},supportingContent={Text(if(granted)"Предоставлено" else "Не предоставлено")})}
-        Text("Доступ к отдельным документам и папкам выдаётся при их выборе. При отказе галереи используйте системный выбор файлов.")
-        Text("Галерея: доступ может быть ограничен выбранными фотографиями. Доступ к исходным EXIF зависит от разрешений Android.",style=MaterialTheme.typography.bodySmall)
-        Button(onClick={if(authorized())context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+context.packageName)))}){Text("Разрешения в Android")}
+    var help by remember { mutableStateOf(false) }
+    val palette = MaterialTheme.colorScheme
+    Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+        Surface(shape=MaterialTheme.shapes.large,color=palette.surface) {
+            Column {
+                rows.forEachIndexed { index,(label,granted) ->
+                    val icon=when(label) {
+                        "Фото" -> Icons.Outlined.Image
+                        "Видео" -> Icons.Outlined.Videocam
+                        "Уведомления" -> Icons.Outlined.Notifications
+                        "Выбранные фото и видео" -> Icons.Outlined.PhotoLibrary
+                        "Исходные метаданные" -> Icons.Outlined.Info
+                        else -> Icons.Outlined.FolderOpen
+                    }
+                    if(index>0)HorizontalDivider(Modifier.padding(start=52.dp),color=palette.outlineVariant)
+                    Row(Modifier.fillMaxWidth().heightIn(min=56.dp).padding(horizontal=14.dp,vertical=8.dp),
+                        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                        Icon(icon,null,tint=palette.onSurfaceVariant)
+                        Column(Modifier.weight(1f)) {
+                            Text(label,style=MaterialTheme.typography.bodyMedium)
+                            if(!granted)Text("Нет доступа",style=MaterialTheme.typography.bodySmall,color=palette.onSurfaceVariant)
+                        }
+                        Icon(if(granted)Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline,
+                            if(granted)"Предоставлено" else "Не предоставлено",
+                            tint=if(granted)androidx.compose.ui.graphics.Color(0xFF83BA9A) else palette.primary)
+                    }
+                }
+            }
+        }
+        Surface(shape=MaterialTheme.shapes.medium,color=palette.surface) {
+            Row(Modifier.fillMaxWidth().clickable {
+                if(authorized())context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+context.packageName)))
+            }.padding(14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                Icon(Icons.Outlined.Settings,null,tint=palette.onSurfaceVariant)
+                Text("Разрешения Android",Modifier.weight(1f))
+                Icon(Icons.Outlined.OpenInNew,null,tint=palette.onSurfaceVariant)
+            }
+        }
+        TextButton(onClick={help=true},modifier=Modifier.align(Alignment.CenterHorizontally)) {
+            Icon(Icons.Outlined.Info,null,Modifier.size(18.dp));Spacer(Modifier.width(8.dp));Text("Подробнее")
+        }
     }
+    if(help)AlertDialog(onDismissRequest={help=false},title={Text("Разрешения")},text={
+        Text("Доступ к отдельным документам и папкам выдаётся при их выборе. Галерея может быть ограничена выбранными фото и видео. Доступ к исходным EXIF зависит от разрешений Android. При отказе используйте системный выбор файлов.")
+    },confirmButton={TextButton(onClick={help=false}){Text("Закрыть")}})
 }
 @Composable internal fun ComponentVersions() {
     val context=LocalContext.current

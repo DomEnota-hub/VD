@@ -478,9 +478,8 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
         }, field = editingField)
     }
     val item = selected
-    if (item != null && isAuthorized()) ModalBottomSheet(onDismissRequest={selected=null},containerColor=MaterialTheme.colorScheme.surface) {
-            Column(Modifier.fillMaxWidth().padding(horizontal=20.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                Text("Действия с материалом",style=MaterialTheme.typography.titleLarge)
+    if (item != null && isAuthorized()) ModalBottomSheet(onDismissRequest={selected=null},sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),containerColor=MaterialTheme.colorScheme.surface) {
+            Column(Modifier.fillMaxWidth().padding(horizontal=16.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                     Box(Modifier.size(52.dp),contentAlignment=Alignment.Center) {PrivateMediaThumbnail(item,photos,ContentScale.Crop){}}
                     Column(Modifier.weight(1f)) {
@@ -498,7 +497,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                             action {catalog.annotationDao().setWatched(item.id,info?.watched!=true,isAuthorized);selected=null}
                         }) {Text(if(info?.watched==true)"Отметить непросмотренным" else "Отметить просмотренным")}
                     }
-                    if (onShare != null) MaterialAction(Icons.Outlined.Share,"Поделиться через безопасный экспорт",enabled = !busy, onClick = {
+                    if (onShare != null) MaterialAction(Icons.Outlined.Share,"Поделиться",enabled = !busy, onClick = {
                         if (isAuthorized()) { selected = null; onShare(listOf(item.id)) }
                     })
                     if (onExport != null) MaterialAction(Icons.Outlined.FileDownload,"Экспорт",enabled = !busy, onClick = {
@@ -532,8 +531,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                     if(stamp!=null && TransferAcceptance.PERMANENT_TRASH_PURGE)
                         MaterialAction(Icons.Outlined.DeleteForever,"Удалить навсегда",enabled=!busy,danger=true,onClick={selected=null;purgeTarget=item})
                 }
-                TextButton(onClick={selected=null},modifier=Modifier.align(Alignment.End)) {Text(stringResource(R.string.library_close))}
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.navigationBarsPadding().height(8.dp))
             }
     }
 }
