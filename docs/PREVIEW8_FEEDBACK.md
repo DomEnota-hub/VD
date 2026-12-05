@@ -72,3 +72,24 @@
 
 ## 05.12.2026 — приоритет реального устройства
 Владелец утвердил временный workflow device-first: до исправления функциональных замечаний 052–059 — только [ci build], подпись и частная проверка на телефоне. Все автоматические тесты отложены до финальной приёмки, не удалены и не считаются пройденными. Защита и проверки внутри приложения не меняются. См. docs/CI_WORKFLOW.md (верхний актуальный раздел).
+
+### UI-REV-060 — оформление пункта «Импорт»
+- ArcanumRoot.kt:119–124 uses default NavigationDrawerItem text/icon colors, unlike lines 145–149 for other destinations. Same explicit unselected foreground, selected accent, container and row geometry as other entries. No active/disabled implication when queue navigation is available.
+- Статус: замечание принято.
+
+### UI-REV-061 — чёрный квадрат вокруг логотипа
+- Native screenshot: visible square black background in drawer. ArcanumRoot.kt:98 uses drawable-nodpi/arcanum_logo.png directly; AboutScreen.kt:51 uses same resource. Inspect actual alpha and artwork before choosing clean transparent/circular presentation, preserve original Arcanum emblem, verify on both themes and across all in-app placements. Do not replace launcher identity arbitrarily.
+- Статус: замечание принято; визуальный вариант ещё согласовать.
+
+### UI-REV-062 — единая система обратной связи после действий
+- Владелец категорически отклонил модальные окна результата наподобие «Диагностика / Отчёт сохранён / Закрыть». Статический аудит всех 88 app main Kotlin files на SHA 60afbc48c2b668a6da6880cc18ca20d715e5ac01: searched dialogs, result/error messages, Toast, notifications and layout sizing. See docs/PREVIEW8_UI_AUDIT.md for concrete inventory. No native validation claimed.
+- Предложение: компактный неблокирующий in-app snackbar/banner для кратких результатов, icon + short message, optional relevant action (undo/retry), no mandatory dismiss; inline errors near fields and persistent partial results in queue/journal. Do not replace input, irreversible confirmations, permission requests, or necessary user decisions with disappearing notices. Preserve Android foreground-service notifications and security/privacy boundaries. Final visual treatment to agree via interactive mockup.
+- Статус: отказ от модальных result-only windows утверждён; конкретный дизайн уведомлений предложен.
+
+### UI-REV-063 — компактные формы и аудит пустых пространств
+- Native tag editor: fixed AssignmentDialog height min(maxHeight,560dp) and body weight(1f), despite only two input fields. Separate content-sized simple forms (create/edit tag, small editors and confirmations) from stable-height assignment/search windows where fixed header/footer and no reflow remain required. Audit all dialog/sheet/fullscreen usages, unnecessary min/fixed height, spacers, weighted blank body, keyboard/rotation, long content scroll and insets. Keep legitimate viewport-sized viewers/pickers; no blanket replacement.
+- Статус: замечание принято.
+
+### UI-REV-064 — убрать псевдонимы из редактора тегов
+- CatalogDirectoryScreen.kt:285 shows aliases for TAG and PERSON. Tag UI: one field «Название», no aliases. Person: retain aliases. Preserve any pre-existing stored tag aliases and search/merge semantics until explicitly decided otherwise; do not silently delete aliases when saving tag after hiding field. Align create/edit and other tag creation routes; no migration/data deletion just for UI simplification.
+- Статус: замечание принято.
