@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Independent checks. No emulator unless explicitly selected as manual Visual.
 set -euo pipefail
-python3 tools/check_slider_policy.py
 stage="${1:?stage}"
 tier="${2:?tier}"
 scope="${3:-all}"
+if [[ "$tier" != build ]]; then python3 tools/check_slider_policy.py; fi
 gradle=(./gradlew --no-daemon --build-cache --parallel --max-workers=2)
 prepare_robolectric_sdk() {
   # Resolve SDK jars once, before forking Robolectric's per-class JVMs.
@@ -28,7 +28,11 @@ prepare_robolectric_sdk() {
 }
 case "$stage" in
   Build)
-    if [[ "$tier" == resume ]]; then
+    if [[ "$tier" == build ]]; then
+      # Private device iterations: only the installable release variant.
+      # Do not change global lint configuration or explicit full acceptance.
+      "${gradle[@]}" :app:assembleRelease -x :app:lintVitalRelease
+    elif [[ "$tier" == resume ]]; then
       "${gradle[@]}" :app:assembleRelease
     else
       "${gradle[@]}" :app:assembleDebug :app:assembleRelease

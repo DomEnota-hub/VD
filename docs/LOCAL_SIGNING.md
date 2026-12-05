@@ -1,3 +1,11 @@
+# 05.12.2026 — device-first iteration (owner decision; supersedes earlier mandatory CI gates for private previews)
+
+Until the app is working on the owner's phone, ordinary development uses only [ci build] (or workflow_dispatch tier=build, scope=all, now default). One Build job assembles unsigned release only; no debug build, host QA, UI-001, lintVitalRelease, Lint/Core/App/UI, Robolectric SDK, emulator or post-build release audit. Plan only selects scope; Gradle's required compilation/packaging tasks remain. Plain checkpoints do not run Android jobs; PRs no longer trigger integration automatically; standalone UI policy is manual only. Explicit full/integration and other targeted tiers retain their previous test behavior and release audit; tests and production authorization, integrity checks, file operation guards remain unchanged.
+
+Private device APK may be signed after successful exact-SHA Build without full CI: keep existing applicationId/key, verify artifact provenance, version, zipalign and signature/certificate locally; no secrets to CI. Mark it assembly-only, not fully accepted. Use disposable files; do not treat successful signing/assembly as security or functional acceptance. After real-device functionality is accepted, run full acceptance on the final candidate and resolve outstanding failures before final release. No automatic full runs during this phase. This explicit rule overrides previous five-green requirements for private iteration only.
+
+---
+
 # 05.12.2026 — Arcanum 0.1.0-preview.4 подписан, private device preview
 
 Автоматическая приёмка: run 47434463760, exact 2b62b99165b20d90b491356f03fa177085d7045f — Build/Lint/Core/App PASS. Последующий UI-only run 47438486134 exact 5a3e04392d52d527fac9f5fd031cfe8e9f41bfed PASS, UI policy 47438486249 PASS. Сверен diff 2b62b991...5a3e043: изменены только host test classes/fixture, список UI test classes в app/build.gradle.kts и PROGRESS.md; production source, resources, dependencies, release packaging неизменны. Повторная сборка не выполнялась. Подписан именно ранее принятый unsigned release из Build artifact 15895167114, scope.txt SHA=2b62b991..., STAGE=Build, STATUS_BEFORE_UPLOAD=success.

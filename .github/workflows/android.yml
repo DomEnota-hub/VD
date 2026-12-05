@@ -10,7 +10,7 @@ on:
         description: Verification level (visual is manual only)
         type: choice
         options: [fast, preview, ui, integration, full, build, lint, core, app, visual]
-        default: preview
+        default: build
         required: true
       scope:
         description: Fast module scope or UI subgroup; otherwise all
@@ -28,7 +28,6 @@ jobs:
     # Plain checkpoints do not provision an Android runner.
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'pull_request' && github.base_ref == 'arcanum/develop' && !github.event.pull_request.draft) ||
       (github.event_name == 'push' && (
         contains(github.event.head_commit.message, '[ci resume]') ||
         contains(github.event.head_commit.message, '[ci fast]') ||
@@ -53,10 +52,6 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Mandatory UI-001 slider policy and host QA
-        run: |
-          python3 tools/check_slider_policy.py
-          python3 -m unittest discover -s tools/tests -v
       - id: select
         name: Select independent checks
         env:
@@ -64,6 +59,11 @@ jobs:
           REQUESTED_SCOPE: ${{ inputs.scope }}
           HEAD_MESSAGE: ${{ github.event.head_commit.message }}
         run: python3 tools/ci_plan.py
+      - name: UI-001 slider policy and host QA (explicit verification only)
+        if: steps.select.outputs.tier != 'build'
+        run: |
+          python3 tools/check_slider_policy.py
+          python3 -m unittest discover -s tools/tests -v
   robolectric-sdk:
     name: Prepare shared Robolectric SDK
     needs: plan
@@ -135,7 +135,8 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-      - name: Mandatory UI-001 slider policy
+      - name: UI-001 slider policy (explicit verification only)
+        if: env.CI_TIER != 'build'
         run: python3 tools/check_slider_policy.py
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
@@ -165,7 +166,7 @@ jobs:
           ARCANUM_SHARED_ROBOLECTRIC: ${{ matrix.stage == 'App' || matrix.stage == 'UI' || (matrix.stage == 'Core' && env.CI_SCOPE != 'model') }}
         run: bash tools/ci_stage.sh "$CI_STAGE" "$CI_TIER" "$CI_SCOPE"
       - name: Check release privacy, notices, alignment and unsigned signature
-        if: matrix.stage == 'Build'
+        if: matrix.stage == 'Build' && env.CI_TIER != 'build'
         run: python3 tools/check_release.py app/build/outputs/apk/release/app-release-unsigned.apk
       - name: Reserve disk for manual Android 35 visual QA
         if: matrix.stage == 'Visual'
@@ -193,6 +194,9 @@ jobs:
           printf 'SHA=%s\nTIER=%s\nSCOPE=%s\nSTAGE=%s\nSTATUS_BEFORE_UPLOAD=%s\n' "$GITHUB_SHA" "$CI_TIER" "$CI_SCOPE" "$CI_STAGE" "$STAGE_STATUS" > docs/qa/ci/scope.txt
           if [ "$CI_TIER" = resume ]; then
             echo 'PREVIOUS_DEBUG_BUILD=5e955d7ca1f8ec6f8099a89d614142b03792461e; run 47430829006; no new assembleDebug requested' >> docs/qa/ci/scope.txt
+          fi
+          if [ "$CI_TIER" = build ]; then
+            echo 'VERIFICATION=assembly-only; lint/tests/release audit not run; private device iteration, not release accepted' >> docs/qa/ci/scope.txt
           fi
           echo 'DEVICE_ACCEPTANCE=manual; not implied by host test results' >> docs/qa/ci/scope.txt
           cat docs/qa/ci/scope.txt >> "$GITHUB_STEP_SUMMARY"

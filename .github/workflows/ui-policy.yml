@@ -1,17 +1,5 @@
 name: UI policy
 on:
-  push:
-    branches: ["arcanum/**"]
-    paths:
-      - "**/src/**"
-      - "**/build.gradle.kts"
-      - "build.gradle.kts"
-      - "tools/check_slider_policy.py"
-      - "tools/tests/test_slider_policy.py"
-      - ".github/workflows/ui-policy.yml"
-      - ".github/workflows/android.yml"
-      - "tools/ci_verify.sh"
-  pull_request:
   workflow_dispatch:
 permissions:
   contents: read
