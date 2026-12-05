@@ -18,7 +18,7 @@ internal fun SeriesSeasonHeader(catalog:CatalogDatabase,group:DirectoryRow,autho
     val dao=catalog.relationsDao()
     val seasons by remember(group.id){dao.seriesSeasonNumbers(group.id)}.collectAsState(emptyList())
     val progress by remember(group.id){dao.seriesProgress(group.id)}.collectAsState(SeriesProgress(0,0))
-    val first by remember(group.id){dao.seriesFirstEpisode(group.id)}.collectAsState(null)
+    val first by remember(group.id){dao.collectionCover(group.id)}.collectAsState(null)
     val context=LocalContext.current
     val photos=remember(context,catalog){PrivatePhotos(context,authorized)}
     DisposableEffect(photos){onDispose{photos.clearMemory()}}

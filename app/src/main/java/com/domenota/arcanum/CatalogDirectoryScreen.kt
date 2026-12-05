@@ -39,6 +39,11 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
     var selected by remember(kind) { mutableStateOf<DirectoryRow?>(null) }
     var editor by remember(kind) { mutableStateOf<String?>(null) }
     var adding by remember(kind) {mutableStateOf<DirectoryRow?>(null)}
+    var choosingCover by remember(kind) {mutableStateOf<DirectoryRow?>(null)}
+    var collectionGrid by rememberSaveable {mutableStateOf(true)}
+    val context=androidx.compose.ui.platform.LocalContext.current
+    val photos=remember(catalog,context){PrivatePhotos(context,authorized)}
+    DisposableEffect(photos){onDispose{photos.clearMemory()}}
     var createType by remember(kind) {mutableStateOf(false)}
     var initialSeries by remember(kind) {mutableStateOf(false)}
     var seasonNumber by remember(kind) {mutableStateOf<Int?>(null)}
@@ -102,6 +107,7 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
                 if(group.id!="__uncategorized") IconButton(onClick={if(authorized())editor=group.id}) {Icon(Icons.Outlined.Edit,"Изменить")}
             }
             if(!selecting && kind=="COLLECTION" && group.kind=="SERIES") SeriesSeasonHeader(catalog,group,authorized,seasonNumber,{seasonNumber=it})
+            if(!selecting && kind=="COLLECTION") TextButton(onClick={if(authorized())choosingCover=group}) {Icon(Icons.Outlined.Image,null);Spacer(Modifier.width(6.dp));Text("Обложка")}
             if(kind=="PERSON") key(group.id) {
                 PersonDetails(catalog,group,authorized,Modifier.weight(1f),onExport,onShare,onExportSelection)
             } else LibraryBrowser(catalog,LibraryScope.ALL,authorized,Modifier.weight(1f),
@@ -117,6 +123,10 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
             if(!mainCollections) IconButton(onClick={if(authorized()){if(kind=="COLLECTION")createType=true else editor=""}}) {Icon(Icons.Default.Add,"Создать")}
             if(kind=="PERSON") IconButton(onClick={peopleGrid=!peopleGrid}) {Icon(if(peopleGrid) Icons.Default.ViewList else Icons.Default.GridView,"Вид")}
         }
+        if(kind=="COLLECTION")Row(verticalAlignment=Alignment.CenterVertically){
+            Text("${rows.size} коллекций",style=MaterialTheme.typography.bodySmall,modifier=Modifier.weight(1f))
+            IconButton(onClick={collectionGrid=!collectionGrid}){Icon(if(collectionGrid)Icons.Default.ViewList else Icons.Default.GridView,"Вид")}
+        }
         if(kind in setOf("TAG","PERSON")) FilterChip(unused,{unused=!unused},{Text("Без материалов")})
         if(kind=="CATEGORY") OutlinedButton(onClick={selected=DirectoryRow("__uncategorized","Без категории",0)}) {Text("Без категории")}
         if(failure) TextButton(onClick={revision++}) {Text("Не удалось загрузить. Повторить")}
@@ -131,7 +141,36 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
                 "TAG" -> "Новый тег"; "PERSON" -> "Добавить человека"; "COLLECTION" -> "Новая коллекция"; else -> "Новая категория"
             } else null,
             onAction={if(authorized()){if(kind=="COLLECTION")createType=true else editor=""}})
-        if(kind=="PERSON" && peopleGrid) LazyVerticalGrid(GridCells.Fixed(3),Modifier.weight(1f),
+        if(kind=="COLLECTION" && collectionGrid) LazyVerticalGrid(GridCells.Fixed(2),Modifier.weight(1f),
+            horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            items(visible,key={it.id}) {row ->
+                Card(onClick={if(authorized())selected=row},shape=RoundedCornerShape(14.dp)) {
+                    Column {
+                        Box(Modifier.fillMaxWidth().aspectRatio(.75f),contentAlignment=Alignment.Center) {
+                            CollectionCover(catalog,row,photos,authorized)
+                            var menu by remember(row.id){mutableStateOf(false)}
+                            Box(Modifier.align(Alignment.TopEnd)) {
+                                IconButton(onClick={menu=true}){
+                                    Surface(shape=androidx.compose.foundation.shape.CircleShape,color=androidx.compose.ui.graphics.Color.Black.copy(alpha=.6f)){
+                                        Icon(Icons.Default.MoreVert,"Действия",Modifier.padding(4.dp),tint=androidx.compose.ui.graphics.Color.White)
+                                    }
+                                }
+                                DropdownMenu(menu,{menu=false}){
+                                    DropdownMenuItem({Text("Изменить")},{menu=false;editor=row.id})
+                                    DropdownMenuItem({Text("Обложка")},{menu=false;choosingCover=row})
+                                    DropdownMenuItem({Text("В начало")},{menu=false;action{dao.moveToFirst(kind,row.id,authorized)}})
+                                    DropdownMenuItem({Text("Удалить запись")},{menu=false;deletion=row})
+                                }
+                            }
+                        }
+                        Column(Modifier.padding(10.dp),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+                            Text(row.name,maxLines=2,overflow=TextOverflow.Ellipsis)
+                            Text(pluralStringResource(R.plurals.material_count,row.count,row.count),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        } else if(kind=="PERSON" && peopleGrid) LazyVerticalGrid(GridCells.Fixed(3),Modifier.weight(1f),
             horizontalArrangement=Arrangement.spacedBy(6.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
             items(visible,key={it.id}) {row ->
                 Card(onClick={if(authorized()) selected=row}) {
@@ -147,6 +186,7 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
                 Card(onClick={if(authorized()) selected=row},shape=RoundedCornerShape(12.dp)) {
                     Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically) {
                         if(kind=="PERSON")PersonPortrait(catalog,row.id,authorized,Modifier.size(48.dp))
+                        else if(kind=="COLLECTION")Box(Modifier.size(48.dp),contentAlignment=Alignment.Center){CollectionCover(catalog,row,photos,authorized)}
                         else Icon(directoryIcon(kind),null,tint=MaterialTheme.colorScheme.onSurfaceVariant)
                         Column(Modifier.weight(1f).padding(start=8.dp)) {
                             Text(row.name);Text(pluralStringResource(R.plurals.material_count,row.count,row.count),style=MaterialTheme.typography.bodySmall)
@@ -156,6 +196,7 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
                             IconButton(onClick={menu=true}) {Icon(Icons.Default.MoreVert,"Действия")}
                             DropdownMenu(menu,{menu=false}) {
                                 DropdownMenuItem({Text("Изменить")},{menu=false;editor=row.id})
+                                if(kind=="COLLECTION")DropdownMenuItem({Text("Обложка")},{menu=false;choosingCover=row})
                                 if(kind in setOf("CATEGORY","COLLECTION")) DropdownMenuItem({Text("Переместить в начало")},{menu=false;action {dao.moveToFirst(kind,row.id,authorized)}})
                                 if(kind in setOf("TAG","PERSON"))DropdownMenuItem({Text("Объединить с другой записью")},{menu=false;merge=row})
                                 DropdownMenuItem({Text("Удалить запись")},{menu=false;deletion=row})
@@ -170,6 +211,7 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
             CatalogAction(Icons.Outlined.ChevronRight,"Следующие",enabled=rows.size==200){offset+=200}
         }
     }
+    choosingCover?.let {row->CollectionCoverPicker(catalog,row,photos,authorized,onClose={choosingCover=null})}
     adding?.let {row->DirectoryMaterialPicker(catalog,kind,row,authorized,onClose={adding=null;revision++})}
     if(createType)AlertDialog(onDismissRequest={createType=false},title={Text("Новая коллекция")},text={Column {
         listOf(false to "Обычная коллекция",true to "Сериал").forEach {(serial,label)->
@@ -281,4 +323,58 @@ private fun DirectoryEditor(catalog: CatalogDatabase,kind: String,id: String,aut
     if(choosePortrait)PortraitPicker(catalog,authorized,onClose={choosePortrait=false},onChoose={portrait=it;dirty=true;choosePortrait=false})
     if(discard) AlertDialog(onDismissRequest={discard=false},title={Text("Не сохранять изменения?")},
         confirmButton={TextButton(onClick=onClose) {Text("Не сохранять")}},dismissButton={TextButton(onClick={discard=false}) {Text("Продолжить редактирование")}})
+}
+
+@Composable
+private fun CollectionCover(catalog:CatalogDatabase,row:DirectoryRow,photos:PrivatePhotos,authorized:()->Boolean) {
+    if(!authorized())return
+    val cover by remember(catalog,row.id){catalog.relationsDao().collectionCover(row.id)}.collectAsState(null)
+    val media=cover
+    if(media!=null)PrivateMediaThumbnail(media,photos,androidx.compose.ui.layout.ContentScale.Crop){}
+    else Icon(if(row.kind=="SERIES")Icons.Outlined.VideoLibrary else Icons.Outlined.Collections,null,
+        Modifier.size(36.dp),tint=MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun CollectionCoverPicker(catalog:CatalogDatabase,row:DirectoryRow,photos:PrivatePhotos,
+    authorized:()->Boolean,onClose:()->Unit) {
+    if(!authorized())return
+    val scope=rememberCoroutineScope()
+    var term by remember {mutableStateOf("")}
+    var offset by remember {mutableIntStateOf(0)}
+    var rows by remember {mutableStateOf(emptyList<MediaEntity>())}
+    var busy by remember {mutableStateOf(false)}
+    var failed by remember {mutableStateOf(false)}
+    LaunchedEffect(row.id,term,offset) {
+        try {
+            requireCatalogAccess(authorized)
+            rows=catalog.mediaDao().libraryRows(LibraryQuery(collectionId=row.id,text=term,
+                kind=if(row.kind=="SERIES")LibraryKind.VIDEO else LibraryKind.ALL,visualOnly=true).page(60,offset))
+            requireCatalogAccess(authorized)
+        }catch(c:CancellationException){throw c}catch(_:Exception){failed=true}
+    }
+    fun choose(id:String?) {
+        if(busy || !authorized())return
+        busy=true
+        scope.launch {
+            try {catalog.relationsDao().setCollectionCover(row.id,id,authorized);onClose()}
+            catch(c:CancellationException){throw c}catch(_:Exception){failed=true}finally{busy=false}
+        }
+    }
+    AlertDialog(onDismissRequest={if(!busy)onClose()},title={Text("Обложка")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+        OutlinedTextField(term,{term=it.take(120);offset=0},placeholder={Text("Поиск")},singleLine=true)
+        LazyVerticalGrid(GridCells.Fixed(3),Modifier.fillMaxWidth().heightIn(max=300.dp),
+            horizontalArrangement=Arrangement.spacedBy(4.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+            items(rows,key={it.id}){media->Card(onClick={choose(media.id)},enabled=!busy){
+                Box(Modifier.fillMaxWidth().aspectRatio(1f)){PrivateMediaThumbnail(media,photos,androidx.compose.ui.layout.ContentScale.Crop){}}
+            }}
+        }
+        if(rows.isEmpty() && !failed)Text("Нет материалов")
+        if(offset>0 || rows.size==60)Row{
+            CatalogAction(Icons.Outlined.ChevronLeft,"Назад",enabled=offset>0 && !busy){offset=(offset-60).coerceAtLeast(0)}
+            CatalogAction(Icons.Outlined.ChevronRight,"Далее",enabled=rows.size==60 && !busy){offset+=60}
+        }
+        if(failed)Text("Не удалось выбрать обложку",color=MaterialTheme.colorScheme.error)
+    }},confirmButton={TextButton(enabled=!busy,onClick={choose(null)}){Text("Автоматически")}},
+        dismissButton={TextButton(enabled=!busy,onClick=onClose){Text("Отмена")}})
 }

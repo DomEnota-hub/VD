@@ -290,7 +290,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
             if(rangeMode)Text(if(rangeAnchor==null)"Выберите начало диапазона" else "Выберите конец диапазона",style=MaterialTheme.typography.bodySmall)
         }
         else if(seriesContext && collectionId!=null) Row {
-            TextButton(enabled=!busy,onClick={
+            Button(enabled=!busy,onClick={
                 action {
                     val ordered=query.copy(kind=LibraryKind.VIDEO,sort=LibrarySort.SEASON,ascending=true,unwatched=true,seasonNumber=null)
                     val inProgress=catalog.mediaDao().libraryRows(ordered.copy(scope=LibraryScope.CONTINUE).page(1,0)).firstOrNull()

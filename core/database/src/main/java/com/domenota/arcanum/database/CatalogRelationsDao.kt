@@ -215,6 +215,28 @@ abstract class CatalogRelationsDao {
         WHERE l.collectionId=:collection AND m.kind='VIDEO' AND m.trashedAt IS NULL
         ORDER BY CASE WHEN l.season IS NULL THEN 1 ELSE 0 END,l.season,l.episode,l.ordinal,m.id LIMIT 1""")
     abstract fun seriesFirstEpisode(collection:String):Flow<MediaEntity?>
+
+    /** Cover references are metadata only. Ignore missing, trashed and unrelated media. */
+    @Query("""SELECT m.* FROM collections c JOIN media_collections l ON l.collectionId=c.id
+        JOIN media m ON m.id=l.mediaId WHERE c.id=:collection AND m.trashedAt IS NULL
+        AND m.kind IN ('IMAGE','VIDEO') AND (c.kind!='SERIES' OR m.kind='VIDEO')
+        ORDER BY CASE WHEN m.id=c.coverMediaId THEN 0 ELSE 1 END,
+        CASE WHEN l.season IS NULL THEN 1 ELSE 0 END,l.season,l.episode,l.ordinal,m.id LIMIT 1""")
+    abstract fun collectionCover(collection:String):Flow<MediaEntity?>
+
+    @Query("""SELECT COUNT(*) FROM media_collections l JOIN media m ON m.id=l.mediaId
+        WHERE l.collectionId=:collection AND l.mediaId=:media AND m.trashedAt IS NULL
+        AND m.kind IN ('IMAGE','VIDEO') AND (:series=0 OR m.kind='VIDEO')""")
+    protected abstract suspend fun validCover(collection:String,media:String,series:Boolean):Int
+
+    @Transaction
+    open suspend fun setCollectionCover(collectionId:String,mediaId:String?,authorized:()->Boolean) {
+        requireCatalogAccess(authorized)
+        val current=requireNotNull(collection(collectionId))
+        if(mediaId!=null)check(validCover(collectionId,mediaId,current.kind=="SERIES")==1)
+        check(updateCollection(current.copy(coverMediaId=mediaId))==1)
+        requireCatalogAccess(authorized)
+    }
     @Query("""SELECT m.* FROM selection_entries s JOIN media m ON m.id=s.mediaId
         WHERE s.sessionId=:session AND m.trashedAt IS NULL AND m.kind='VIDEO'
         ORDER BY m.originalName COLLATE NOCASE,m.id LIMIT 501""")

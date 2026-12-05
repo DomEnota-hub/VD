@@ -3,6 +3,7 @@ package com.domenota.arcanum.database
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -54,6 +55,38 @@ class LibraryQueryTest {
         relations.applyEpisodeNumbering("series",listOf("b"),2,1,"Эпизод ",3,true){true}
         assertEquals("Эпизод 001",dao.find("b")?.title)
         assertEquals("b.mp4",dao.find("b")?.originalName)
+    }
+
+    @Test fun seasonFilterAndVisualOnlyPreserveLegacyPdfLinks() = runBlocking<Unit> {
+        val relations=db.relationsDao()
+        relations.saveCollection(CollectionEntity("series","Series",kind="SERIES")){true}
+        dao.insert(item("a"));dao.insert(item("b"));dao.insert(item("pdf","PDF"))
+        relations.applyEpisodeNumbering("series",listOf("a"),1,1,"",2,false){true}
+        relations.applyEpisodeNumbering("series",listOf("b"),2,1,"",2,false){true}
+        relations.addCollection(MediaCollectionEntity("pdf","series"))
+        assertEquals(listOf("b"),dao.libraryRows(LibraryQuery(collectionId="series",seasonNumber=2,visualOnly=true).page(20,0)).map{it.id})
+        assertEquals(2,count(LibraryQuery(collectionId="series",visualOnly=true)))
+        assertEquals(3,count(LibraryQuery(collectionId="series")))
+        assertNotNull(dao.find("pdf"))
+        assertEquals(listOf(1,2),relations.seriesSeasonNumbers("series").first())
+    }
+
+    @Test fun coverMustBeActiveMemberAndFallsBackWithoutDeletingAnything() = runBlocking<Unit> {
+        val relations=db.relationsDao()
+        relations.saveCollection(CollectionEntity("c","Collection")){true}
+        dao.insert(item("a","IMAGE"));dao.insert(item("b"));dao.insert(item("outside","IMAGE"));dao.insert(item("pdf","PDF"))
+        relations.addCollection(MediaCollectionEntity("a","c"))
+        relations.addCollection(MediaCollectionEntity("b","c"))
+        relations.addCollection(MediaCollectionEntity("pdf","c"))
+        assertEquals("a",relations.collectionCover("c").first()?.id)
+        relations.setCollectionCover("c","b"){true}
+        assertEquals("b",relations.collectionCover("c").first()?.id)
+        assertTrue(runCatching{relations.setCollectionCover("c","outside"){true}}.isFailure)
+        assertTrue(runCatching{relations.setCollectionCover("c","pdf"){true}}.isFailure)
+        db.trashDao().moveToTrash(listOf("b"),10)
+        assertEquals("a",relations.collectionCover("c").first()?.id)
+        assertNotNull(dao.find("b"))
+        assertEquals("b",relations.collection("c")?.coverMediaId)
     }
 
     @Test fun literalWildcardsAndQuotesAreBoundRatherThanInterpreted() = runBlocking<Unit> {
