@@ -46,7 +46,7 @@ internal fun OperationJournal(catalog: CatalogDatabase,authorized: ()->Boolean,o
     var now by remember {mutableLongStateOf(System.currentTimeMillis())}
     var kind by remember {mutableStateOf("ALL")}
     var errors by remember {mutableStateOf(false)}
-    var offset by remember {mutableIntStateOf(0)}
+    var limit by remember {mutableIntStateOf(50)}
     var rows by remember {mutableStateOf(emptyList<OperationJournalRow>())}
     var ready by remember {mutableStateOf(false)}
     var failed by remember {mutableStateOf(false)}
@@ -59,10 +59,10 @@ internal fun OperationJournal(catalog: CatalogDatabase,authorized: ()->Boolean,o
         catch(c: CancellationException){throw c}
         catch(_: Exception){cleanupMessage="Не удалось очистить старую историю."}
     }
-    LaunchedEffect(catalog,since,kind,errors,offset) {
+    LaunchedEffect(catalog,since,kind,errors,limit) {
         try {
             ready=false;failed=false
-            catalog.operationJournalDao().observe(since,kind,errors,50,offset).collect {
+            catalog.operationJournalDao().observeBatches(since,kind,errors,limit).collect {
                 requireCatalogAccess(authorized);rows=it;ready=true
             }
         }catch(c: CancellationException){throw c}
@@ -79,11 +79,11 @@ internal fun OperationJournal(catalog: CatalogDatabase,authorized: ()->Boolean,o
                 DropdownMenu(open,{open=false}) {
                     listOf("ALL","IMPORT","EXPORT","REMOVAL").forEach {value->
                         DropdownMenuItem(text={Text(if(value=="ALL")"Все операции" else journalKind(value))},
-                            onClick={kind=value;offset=0;open=false},trailingIcon={if(kind==value)Icon(Icons.Outlined.Check,null)})
+                            onClick={kind=value;limit=50;open=false},trailingIcon={if(kind==value)Icon(Icons.Outlined.Check,null)})
                     }
                 }
             }
-            FilterChip(errors,{errors=!errors;offset=0},{Text("Ошибки")})
+            FilterChip(errors,{errors=!errors;limit=50},{Text("Ошибки")})
             IconButton(enabled=!pruning,onClick={clear=true}){Icon(Icons.Outlined.DeleteSweep,"Очистить журнал")}
         }
         cleanupMessage?.let {Text(it,style=MaterialTheme.typography.bodySmall)}
@@ -93,32 +93,19 @@ internal fun OperationJournal(catalog: CatalogDatabase,authorized: ()->Boolean,o
         if(failed)Text("Не удалось загрузить журнал",color=MaterialTheme.colorScheme.error)
         else if(ready && rows.isEmpty())Text("Нет операций по выбранным условиям")
         LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-            if(ready)items(rows,key={it.kind+":"+it.id}) {row->
-                Card(Modifier.fillMaxWidth().clickable(enabled=authorized()){detail=row}) {
-                    Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically,
-                        horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                        Surface(shape=MaterialTheme.shapes.small,color=MaterialTheme.colorScheme.surfaceVariant) {
-                            Box(Modifier.size(40.dp),contentAlignment=Alignment.Center) {
-                                Icon(when(row.kind){"IMPORT"->Icons.Outlined.FileDownload;"EXPORT"->Icons.Outlined.FileUpload;else->Icons.Outlined.DeleteOutline},null)
-                            }
-                        }
-                        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
-                            Text(journalKind(row.kind),style=MaterialTheme.typography.labelLarge)
-                            Text(row.name,maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                            Text(Formatter.formatFileSize(context,row.bytes.coerceAtLeast(0))+" · "+DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT).format(Date(row.startedAt)),
-                                style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        val failedRow=row.state in setOf("FAILED","UNKNOWN","REVIEW_REQUIRED") || row.error!=null
-                        Icon(if(failedRow)Icons.Outlined.ErrorOutline else if(row.unfinished)Icons.Outlined.Schedule else Icons.Outlined.CheckCircle,
-                            journalState(row.state),tint=if(failedRow)MaterialTheme.colorScheme.error else if(row.unfinished)MaterialTheme.colorScheme.onSurfaceVariant else Color(0xFF77B98A))
-                    }
-                }
+            val active=rows.filter{it.unfinished}
+            val history=rows.filterNot{it.unfinished}
+            if(ready && active.isNotEmpty())item {Text("Активные",style=MaterialTheme.typography.titleSmall)}
+            if(ready)items(active,key={it.kind+":"+it.id}) {row->
+                JournalCard(row,context,authorized){detail=row}
             }
-        }
-        if(offset>0 || rows.size==50)Row {
-            CatalogAction(Icons.Outlined.ChevronLeft,"Назад",enabled=ready && offset>0){offset=(offset-50).coerceAtLeast(0)}
-            Spacer(Modifier.weight(1f))
-            CatalogAction(Icons.Outlined.ChevronRight,"Далее",enabled=ready && rows.size==50){offset+=50}
+            if(ready && history.isNotEmpty())item {Text("История",style=MaterialTheme.typography.titleSmall)}
+            if(ready)items(history,key={it.kind+":"+it.id}) {row->
+                JournalCard(row,context,authorized){detail=row}
+            }
+            if(ready && rows.size==limit && limit<Int.MAX_VALUE)item {
+                TextButton(onClick={limit=(limit.toLong()+50).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()}){Text("Показать ещё")}
+            }
         }
     }
     detail?.let {row->
@@ -147,13 +134,35 @@ internal fun OperationJournal(catalog: CatalogDatabase,authorized: ()->Boolean,o
                     try {
                         val count=prune(stamp)
                         cleanupMessage="Удалено завершённых очередей и записей удаления: $count"
-                        offset=0;detail=null
+                        limit=50;detail=null
                     }catch(c: CancellationException){throw c}
                     catch(_: Exception){cleanupMessage="Очистка прервана. Можно повторить."}
                     finally{pruning=false}
                 }
             }
         }){Text("Очистить")}},dismissButton={TextButton(onClick={clear=false}){Text("Отмена")}})
+}
+@Composable
+private fun JournalCard(row:OperationJournalRow,context:Context,authorized:()->Boolean,onOpen:()->Unit) {
+                Card(Modifier.fillMaxWidth().clickable(enabled=authorized()){onOpen()}) {
+                    Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically,
+                        horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                        Surface(shape=MaterialTheme.shapes.small,color=MaterialTheme.colorScheme.surfaceVariant) {
+                            Box(Modifier.size(40.dp),contentAlignment=Alignment.Center) {
+                                Icon(when(row.kind){"IMPORT"->Icons.Outlined.FileDownload;"EXPORT"->Icons.Outlined.FileUpload;else->Icons.Outlined.DeleteOutline},null)
+                            }
+                        }
+                        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+                            Text(journalKind(row.kind),style=MaterialTheme.typography.labelLarge)
+                            Text(row.name,maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            Text(Formatter.formatFileSize(context,row.bytes.coerceAtLeast(0))+" · "+DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT).format(Date(row.startedAt)),
+                                style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        val failedRow=row.state in setOf("FAILED","UNKNOWN","REVIEW_REQUIRED") || row.error!=null
+                        Icon(if(failedRow)Icons.Outlined.ErrorOutline else if(row.unfinished)Icons.Outlined.Schedule else Icons.Outlined.CheckCircle,
+                            journalState(row.state),tint=if(failedRow)MaterialTheme.colorScheme.error else if(row.unfinished)MaterialTheme.colorScheme.onSurfaceVariant else Color(0xFF77B98A))
+                    }
+                }
 }
 private fun journalKind(kind: String)=when(kind){"IMPORT"->"Импорт";"EXPORT"->"Экспорт";else->"Удаление"}
 private fun journalState(state: String)=when(state) {

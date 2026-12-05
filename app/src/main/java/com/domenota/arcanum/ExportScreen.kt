@@ -38,12 +38,14 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
     var currentBatch by remember(selected) {mutableStateOf<ExportBatchEntity?>(null)}
     var rows by remember(selected) { mutableStateOf(emptyList<ExportItemEntity>()) }
     var itemLimit by remember(selected) { mutableIntStateOf(50) }
+    var showPending by remember(selected){mutableStateOf(true)}
+    var showDone by remember(selected){mutableStateOf(false)}
+    var showProblems by remember(selected){mutableStateOf(true)}
     var progress by remember(selected) { mutableStateOf<com.domenota.arcanum.database.ExportProgress?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
     val app=context.applicationContext as ArcanumApplication
     val runs by app.exportRuntime.runs.collectAsState()
     val serviceError by app.exportRuntime.error.collectAsState()
-    var confirmMoveBatch by remember { mutableStateOf<String?>(null) }
     var draftTotals by remember(draft.id) {mutableStateOf(SelectionTotals(0,0))}
     val dao=catalog.exportDao()
     LaunchedEffect(draft.id) {
@@ -153,13 +155,34 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
                     }
                 }
             }
+            val activeProgress=runs.firstOrNull{it.batchId==id}?.progress
+            var activeRow by remember(activeProgress?.itemId){mutableStateOf<ExportItemEntity?>(null)}
+            LaunchedEffect(activeProgress?.itemId) {
+                val key=activeProgress?.itemId
+                if(key!=null && authorized())activeRow=dao.item(key).takeIf{authorized() && it?.batchId==id}
+            }
+            if(activeProgress!=null)Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                    Text(when(activeProgress.phase) {
+                        "SOURCE_CHECK"->"Проверка исходника"
+                        "VERIFYING"->"Проверка SHA-256"
+                        "PUBLICATION_CHECK"->"Проверка результата"
+                        "REMOVING"->"Проверка и удаление"
+                        "VERIFIED"->"Сохранено"
+                        else->"Копирование"
+                    },style=MaterialTheme.typography.labelLarge)
+                    activeRow?.let{Text(it.name,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)}
+                    if(activeProgress.phase in setOf("COPYING","VERIFYING","VERIFIED"))CurrentImportProgress(activeProgress)
+                }
+            }
+            if(currentBatch?.mode=="MOVE")Text("После проверки экспортированной копии внутренние оригиналы и их связи будут удалены.",style=MaterialTheme.typography.bodySmall)
             Row {
                 val move=currentBatch?.mode=="MOVE"
                 Button(enabled=runs.isEmpty() && state in setOf("PAUSED","RUNNING") &&
                     (!move || TransferAcceptance.PRIVATE_SOURCE_REMOVAL),onClick={
                     if(!authorized()) return@Button
-                    if(move)confirmMoveBatch=id else startBatch(id)
-                }) { Text("Продолжить") }
+                    startBatch(id)
+                }) { Text(if(move)"Продолжить перенос" else "Продолжить") }
                 CatalogAction(Icons.Outlined.Pause,"Пауза",enabled=state=="RUNNING" || runs.any {it.batchId==id},onClick={ action {
                     app.exportPermits.revokeBatch(id)
                     app.exportRuntime.requestStop(id)
@@ -171,7 +194,31 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
                     if(dao.setState(id,"CANCELLED")!=1)failure="Сначала завершите начатое удаление внутреннего оригинала или приостановите операцию."
                 } }) { Text("Отменить остаток") }
             }
-            LazyColumn(Modifier.weight(1f)) { items(rows,key={it.id}) { row ->
+            val visible=rows.filter{it.id!=activeProgress?.itemId}
+            val problems=visible.filter{it.state=="REVIEW_REQUIRED" || (it.errorCode!=null && it.state !in setOf("SKIPPED","SOURCE_RETAINED"))}
+            val done=visible.filter{it.state in setOf("COPIED","MOVED","SKIPPED") && it !in problems}
+            val pending=visible.filter{it !in problems && it !in done}
+            LazyColumn(Modifier.weight(1f)) {
+                if(problems.isNotEmpty())item {TextButton(onClick={showProblems=!showProblems}){Text("Требуют проверки · "+problems.size);Icon(if(showProblems)Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,null)}}
+                val problemRows=if(showProblems)problems else emptyList()
+                items(problemRows,key={it.id}) {row->ExportQueueRow(row,context,catalog,authorized,::action)}
+                item {TextButton(onClick={showPending=!showPending}){Text("В очереди");Icon(if(showPending)Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,null)}}
+                if(showPending)items(pending,key={it.id}) {row->ExportQueueRow(row,context,catalog,authorized,::action)}
+                item {TextButton(onClick={showDone=!showDone}){Text("Обработано · "+(progress?.processed ?: 0));Icon(if(showDone)Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,null)}}
+                if(showDone)items(done,key={it.id}) { row ->
+                    ExportQueueRow(row,context,catalog,authorized,::action)
+            }
+                if(rows.size<(progress?.total ?: 0))item {
+                    TextButton(onClick={itemLimit=(itemLimit.toLong()+50).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()}){Text("Показать ещё")}
+                }
+            }
+        }
+    }
+
+}
+@Composable
+private fun ExportQueueRow(row:ExportItemEntity,context:android.content.Context,catalog:CatalogDatabase,
+    authorized:()->Boolean,action:(suspend ()->Unit)->Unit) {
                 OutlinedCard(Modifier.fillMaxWidth().padding(vertical=3.dp)) {
                     Column(Modifier.padding(10.dp)) {
                         Text(row.name);Text(exportItemLabel(row.state))
@@ -187,20 +234,8 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
                         if(row.state=="REVIEW_REQUIRED") Text("Результат провайдера не определён. Не повторяйте удаление или запись; сверяйте папку и журнал.",color=MaterialTheme.colorScheme.error)
                     }
                 }
-            }
-                if(rows.size<(progress?.total ?: 0))item {
-                    TextButton(onClick={itemLimit=(itemLimit.toLong()+50).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()}){Text("Показать ещё")}
-                }
-            }
-        }
-    }
-    confirmMoveBatch?.let { id ->
-        AlertDialog(onDismissRequest={confirmMoveBatch=null},title={Text("Переместить файлы наружу?")},
-            text={Text("После проверки файла в выбранной папке внутренний оригинал будет удалён из Арканума вместе с его связями и аннотациями. История экспорта останется.")},
-            confirmButton={TextButton(onClick={confirmMoveBatch=null;startBatch(id)}) {Text("Переместить")}},
-            dismissButton={TextButton(onClick={confirmMoveBatch=null}) {Text("Отмена")}})
-    }
 }
+
 @Composable
 private fun ExportHistoryCard(dao:ExportDao,batch:ExportBatchEntity,authorized:()->Boolean,running:Boolean,onOpen:()->Unit) {
     val context=LocalContext.current

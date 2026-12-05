@@ -14,6 +14,10 @@ internal class ExportCoordinator(context: Context,private val db: CatalogDatabas
     private val authorized: () -> Boolean) {
     private val app=context.applicationContext
     private val files=PrivateFileStore(app)
+    var onProgress: (ImportProgress?)->Unit = {}
+    private fun phase(row:ExportItemEntity,label:String,bytes:Long=0,total:Long?=null,rate:Long?=null) {
+        onProgress(ImportProgress(row.batchId,row.id,bytes,total,label,rate))
+    }
     private suspend fun ready(batch: String) {
         currentCoroutineContext().ensureActive()
         if(!authorized() || db.exportDao().batch(batch)?.state!="RUNNING") throw ExportPaused()
@@ -37,6 +41,7 @@ internal class ExportCoordinator(context: Context,private val db: CatalogDatabas
                     val retained=dao.nextRetained(batchId)
                     if(retained!=null) {
                         val size=requireNotNull(retained.verifiedSize)
+                        phase(retained,"REMOVING",total=size)
                         val sha=requireNotNull(retained.verifiedSha256)
                         val target=folder.target(Uri.parse(requireNotNull(retained.destinationUri)),size) {
                             if(!authorized()) throw ExportPaused()
@@ -45,6 +50,7 @@ internal class ExportCoordinator(context: Context,private val db: CatalogDatabas
                         ready(batchId)
                         removal.completeExportLocked(retained.id) { target.verify(size,sha) }
                         handled++
+                        onProgress(null)
                         continue
                     }
                 }
@@ -61,7 +67,7 @@ internal class ExportCoordinator(context: Context,private val db: CatalogDatabas
                             "COLLECTION" -> folder.subfolder(db.relationsDao().materialCollections(media.id).firstOrNull()?.name ?: "Без коллекции")
                             "SERIES" -> {
                                 val series=db.relationsDao().materialCollections(media.id).firstOrNull {it.kind=="SERIES"}
-                                if(series==null)folder.subfolder("Без сериала") else {
+                                if(series==null)folder.subfolder("Без цикла") else {
                                     val member=db.relationsDao().memberships(media.id).firstOrNull {it.collectionId==series.id}
                                     val seriesFolder=folder.subfolder(series.name)
                                     if(series.cycleLayout=="SEQUENCE")seriesFolder else
@@ -87,13 +93,33 @@ internal class ExportCoordinator(context: Context,private val db: CatalogDatabas
                 }
                 if(row.state in setOf("RESERVED","COPYING")) {
                     ready(batchId);check(dao.beginCopy(row.id)==1)
-                    val receipt=files.copyToNewExport(media.storageName,media.sizeBytes,requireNotNull(media.sha256),target,
-                        isAuthorized=authorized,onProgress={ bytes -> ready(batchId);dao.progress(row.id,bytes) })
+                    phase(row,"SOURCE_CHECK",total=media.sizeBytes)
+                    var firstBytes:Long?=null
+                    var firstTime=android.os.SystemClock.elapsedRealtime()
+                    var lastReport:Long?=null
+                    var lastVerificationReport:Long?=null
+                    val receipt=files.copyToNewExportObserved(media.storageName,media.sizeBytes,requireNotNull(media.sha256),target,
+                        isAuthorized=authorized,onProgress={ bytes ->
+                            ready(batchId);dao.progress(row.id,bytes)
+                            val now=android.os.SystemClock.elapsedRealtime()
+                            if(firstBytes==null){firstBytes=bytes;firstTime=now}
+                            if(lastReport==null || now-requireNotNull(lastReport)>=250L || bytes==media.sizeBytes) {
+                                phase(row,"COPYING",bytes,media.sizeBytes,transferRate(bytes-requireNotNull(firstBytes),now-firstTime))
+                                lastReport=now
+                            }
+                        },onVerification={done,total->
+                            ready(batchId)
+                            val now=android.os.SystemClock.elapsedRealtime()
+                            if(lastVerificationReport==null || now-requireNotNull(lastVerificationReport)>=250L || done==total) {
+                                phase(row,"VERIFYING",done,total);lastVerificationReport=now
+                            }
+                        })
                     ready(batchId)
                     check(dao.verified(row.id,receipt.sizeBytes,receipt.sha256)==1)
                     row=requireNotNull(dao.item(row.id))
                 }
                 ready(batchId)
+                phase(row,"PUBLICATION_CHECK",total=media.sizeBytes)
                 check(target.verify(requireNotNull(row.verifiedSize),requireNotNull(row.verifiedSha256))) { "EXPORT_READBACK_FAILED" }
                 ready(batchId)
                 val parent=withContext(Dispatchers.IO){folder.parent(uri)}
@@ -121,7 +147,9 @@ internal class ExportCoordinator(context: Context,private val db: CatalogDatabas
                 ready(batchId)
                 check(dao.published(row.id,published.toString(),if(batch.mode=="COPY") "COPIED" else "SOURCE_RETAINED",
                     if(batch.mode=="COPY") null else "PRIVATE_SOURCE_REMOVAL_PENDING")==1)
+                phase(row,"VERIFIED",media.sizeBytes,media.sizeBytes)
                 if(batch.mode=="COPY") handled++
+                onProgress(null)
             }
             if(dao.next(batchId)==null && (batch.mode!="MOVE" || dao.nextRetained(batchId)==null) &&
                 dao.batch(batchId)?.state=="RUNNING")
@@ -138,7 +166,7 @@ internal class ExportCoordinator(context: Context,private val db: CatalogDatabas
             dao.reconcileCreating(batchId)
             dao.pauseRunning(batchId)
             throw IOException("EXPORT_PAUSED",failure)
-        }
+        }finally {onProgress(null)}
         handled
     }
     private class ExportPaused: CancellationException("Export paused")

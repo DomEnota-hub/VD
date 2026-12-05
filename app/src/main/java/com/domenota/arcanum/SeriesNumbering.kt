@@ -90,7 +90,7 @@ internal fun SeriesNumberingDialog(catalog: CatalogDatabase,series: String,sessi
                         requireNotNull(s),requireNotNull(n),prefix,requireNotNull(d),rename,authorized)
                     if(onApplied!=null)onApplied() else onClose()
                 }catch(c: CancellationException){throw c}
-                catch(_: Exception){error="Не удалось назначить номера серий."}
+                catch(_: Exception){error="Не удалось назначить номера материалов цикла."}
                 finally{busy=false}
             }
         }) {Text("Применить")}},

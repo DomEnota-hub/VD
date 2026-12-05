@@ -27,7 +27,16 @@ internal suspend fun inspectMoveSources(context:Context,sources:List<ImportSourc
                 path.size==4 && path[0] in MediaStore.getExternalVolumeNames(context) &&
                 path[1] in setOf("images","video") && path[2]=="media" &&
                 path[3].toLongOrNull()?.let{it>=0}==true -> {
-                if(hasOriginalMediaAccess(context))candidates++ else needsAccess++
+                if(!hasOriginalMediaAccess(context))needsAccess++
+                else {
+                    try {
+                        val revision=AndroidMoveSources(context,com.domenota.arcanum.database.SourceRemovalRoute.MEDIASTORE).revision(source.uri)
+                        if((source.size==null || source.size==revision.size) && source.mime.equals(revision.mime,ignoreCase=true))candidates++
+                        else unsupported++
+                    }catch(c:kotlinx.coroutines.CancellationException){throw c}
+                    catch(_:SecurityException){needsAccess++}
+                    catch(_:Exception){unsupported++}
+                }
             }
             uri.authority=="com.android.externalstorage.documents" && DocumentsContract.isDocumentUri(context,uri) &&
                 path.size==2 && path[0]=="document" && uri.query==null && uri.fragment==null -> {

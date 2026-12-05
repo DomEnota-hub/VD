@@ -35,6 +35,7 @@ internal data class DecodedPhoto(val bitmap: Bitmap, val sourceWidth: Int, val s
 /** ML decodeSampledUri/scaleThumbnail pattern, restricted to owned files and bounded work. */
 internal class PrivatePhotos(context: Context, private val isAuthorized: () -> Boolean) {
     private val app = context.applicationContext
+    private val diagnostics get()=(app as? ArcanumApplication)?.diagnostics
     private val memory = object : LruCache<String, Bitmap>(12 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
     }
@@ -118,7 +119,10 @@ internal class PrivatePhotos(context: Context, private val isAuthorized: () -> B
                     } catch (_: Exception) { null }
                 }
                 if (bitmap == null) {
+                    val start=android.os.SystemClock.elapsedRealtime()
                     bitmap = decodeThumbnail(media, file, maxSide)
+                    diagnostics?.record(DiagnosticArea.STORAGE,DiagnosticEvent.THUMBNAIL_READY,value=maxSide.toLong(),
+                        durationMs=android.os.SystemClock.elapsedRealtime()-start,verbose=true)
                     val decoded = requireNotNull(bitmap)
                     val longest = max(decoded.width, decoded.height)
                     if (longest > maxSide) {
@@ -148,6 +152,7 @@ internal class PrivatePhotos(context: Context, private val isAuthorized: () -> B
                 ready
             } catch (failure: Throwable) {
                 bitmap?.recycle()
+                if(failure !is kotlinx.coroutines.CancellationException)diagnostics?.record(DiagnosticArea.STORAGE,DiagnosticEvent.THUMBNAIL_FAILED)
                 throw failure
             }
         }

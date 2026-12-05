@@ -288,6 +288,11 @@ class PrivateFileStore(
     suspend fun copyToNewExport(name: String, expectedSize: Long, expectedSha256: String,
                                 destination: ExportCopyTarget, isAuthorized: () -> Boolean,
                                 onProgress: suspend (Long) -> Unit = {}): ExportCopyReceipt =
+        copyToNewExportObserved(name,expectedSize,expectedSha256,destination,isAuthorized,{_,_->},onProgress)
+
+    suspend fun copyToNewExportObserved(name:String,expectedSize:Long,expectedSha256:String,
+        destination:ExportCopyTarget,isAuthorized:()->Boolean,
+        onVerification:suspend (Long,Long)->Unit,onProgress:suspend (Long)->Unit={}):ExportCopyReceipt =
         withContext(Dispatchers.IO) {
             importMutex.withLock {
                 require(BASENAME.matches(name))
@@ -350,7 +355,25 @@ class PrivateFileStore(
                 }
                 checkAccess()
                 check(opened) { "Destination did not execute its write" }
-                val actual = destination.openReadBack().use { fingerprint(it, coroutineContext, ::checkAccess) }
+                onVerification(0L,expectedSize)
+                val actual = destination.openReadBack().use { input ->
+                    val hash=MessageDigest.getInstance("SHA-256")
+                    val buffer=ByteArray(IO_BUFFER_BYTES)
+                    var size=0L;var reported=0L
+                    while(true) {
+                        checkAccess()
+                        val n=input.read(buffer)
+                        if(n<0)break
+                        if(n==0)continue
+                        checkAccess()
+                        size=Math.addExact(size,n.toLong())
+                        if(size>expectedSize)throw IOException("Export destination size changed")
+                        hash.update(buffer,0,n)
+                        if(size-reported>=PROGRESS_STEP){onVerification(size,expectedSize);reported=size}
+                    }
+                    onVerification(size,expectedSize)
+                    Fingerprint(size,hash.digest())
+                }
                 checkAccess()
                 if (actual.size != expectedSize || hex(actual.hash) != expectedSha256) {
                     throw IOException("Export destination verification failed")

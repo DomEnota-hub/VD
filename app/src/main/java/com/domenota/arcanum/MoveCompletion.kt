@@ -81,7 +81,7 @@ internal class AndroidMoveSources(context: Context, override val route: SourceRe
         val cols = arrayOf("_id", "_size", "mime_type", "generation_modified",
             "generation_added", "is_pending", "is_trashed")
         return resolver.query(target, cols, null, null, null)?.use { c ->
-            check(c.moveToFirst() && (0..6).none { c.isNull(it) } && c.getLong(0) == id)
+            check(c.moveToFirst() && (0..6).none { c.isNull(it) } && c.getLong(0) == id) { "SOURCE_IDENTITY_UNAVAILABLE" }
             check(c.getInt(5) == 0 && c.getInt(6) == 0)
             val value = MoveSourceRevision("media:$volume:$version:$id:${c.getLong(3)}:${c.getLong(4)}",
                 c.getLong(1), c.getString(2), c.getLong(3), c.getLong(4))
@@ -216,15 +216,17 @@ internal class MoveCompletion(private val db: CatalogDatabase, private val files
                               private val removalEnabled: () -> Boolean = { false },
                               private val diagnostics: DiagnosticJournal? = null) {
     private fun access() { if (!authorized()) throw ImportAccessDenied() }
-    private fun proofFailure(batch: String, failure: Exception) {
+    private fun proofFailure(batch: String, failure: Exception,ordinal:Int?=null) {
         // Map known codes only; never persist provider messages, names or URIs.
         val event = when {
             failure is SecurityException -> DiagnosticEvent.MOVE_PERMISSION_DENIED
             failure.message == "PRIVATE_FILE_UNVERIFIED" -> DiagnosticEvent.MOVE_PRIVATE_UNVERIFIED
             failure.message == "SOURCE_CHANGED" -> DiagnosticEvent.MOVE_SOURCE_CHANGED
+            failure.message == "SOURCE_METADATA_INVALID" -> DiagnosticEvent.MOVE_SOURCE_METADATA_INVALID
+            failure.message == "SOURCE_IDENTITY_UNAVAILABLE" -> DiagnosticEvent.MOVE_SOURCE_IDENTITY_UNAVAILABLE
             else -> DiagnosticEvent.MOVE_PROOF_FAILED
         }
-        diagnostics?.record(DiagnosticArea.MOVE,event,batch)
+        diagnostics?.record(DiagnosticArea.MOVE,event,batch,value=ordinal?.toLong())
     }
 
     private suspend fun prepareLocked(itemId: String, source: MoveSourceReader): PreparedMove {
@@ -242,7 +244,7 @@ internal class MoveCompletion(private val db: CatalogDatabase, private val files
         check(files.verifyStorageName(media.storageName, size, sha)) { "PRIVATE_FILE_UNVERIFIED" }
         access()
         val before = source.revision(row.sourceUri)
-        check(before.size == size && before.mime.equals(row.mimeType, ignoreCase = true))
+        check(before.size == size && before.mime.equals(row.mimeType, ignoreCase = true)) { "SOURCE_METADATA_INVALID" }
         check(source.hash(row.sourceUri, size, ::access) == sha) { "SOURCE_CHANGED" }
         check(source.revision(row.sourceUri) == before) { "SOURCE_CHANGED" }
         access()
@@ -314,7 +316,7 @@ internal class MoveCompletion(private val db: CatalogDatabase, private val files
                     access()
                     try { prepared += prepareLocked(row.id,source) }
                     catch (c: CancellationException) { throw c }
-                    catch (e: Exception) { proofFailure(batchId,e) /* Unverified source stays untouched. */ }
+                    catch (e: Exception) { proofFailure(batchId,e,row.ordinal) /* Unverified source stays untouched. */ }
                     onProgress(index+1,rows.size)
                 }
                 diagnostics?.record(DiagnosticArea.MOVE,DiagnosticEvent.MOVE_PREPARED,batchId,prepared.size.toLong(),rows.size.toLong())
@@ -340,7 +342,7 @@ internal class MoveCompletion(private val db: CatalogDatabase, private val files
             try {
                 check(files.verifyStorageName(attempt.storageName,attempt.verifiedSize,attempt.verifiedSha256))
                 check(source.revision(prepared.item.sourceUri)==prepared.revision)
-                check(source.hash(prepared.item.sourceUri,attempt.verifiedSize,::access)==attempt.verifiedSha256)
+                check(source.hash(prepared.item.sourceUri,attempt.verifiedSize,::access)==attempt.verifiedSha256) { "SOURCE_CHANGED" }
                 check(source.revision(prepared.item.sourceUri)==prepared.revision);access()
                 recheckPrepared(prepared)
                 check(db.sourceRemovalDao().markExecuting(attempt.id)==1)
@@ -350,7 +352,7 @@ internal class MoveCompletion(private val db: CatalogDatabase, private val files
                 kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
                     db.sourceRemovalDao().recordOutcome(attempt.id,SourceRemovalOutcome.INDETERMINATE,System.currentTimeMillis())
                 };throw c
-            } catch(e: Exception) { proofFailure(prepared.item.batchId,e);finishLocked(prepared,SourceRemovalOutcome.INDETERMINATE) }
+            } catch(e: Exception) { proofFailure(prepared.item.batchId,e,prepared.item.ordinal);finishLocked(prepared,SourceRemovalOutcome.INDETERMINATE) }
         }
 
     /**
@@ -377,7 +379,7 @@ internal class MoveCompletion(private val db: CatalogDatabase, private val files
                 access()
                 try {if(completeDocumentLocked(row.id,source))removed++}
                 catch(c:CancellationException){throw c}
-                catch(e:Exception){ proofFailure(batchId,e) /* Keep both copies on an unverified source. */ }
+                catch(e:Exception){ proofFailure(batchId,e,row.ordinal) /* Keep both copies on an unverified source. */ }
                 onProgress(index+1,eligible.size)
             }
             removed to rows.size

@@ -122,42 +122,42 @@ class ImportService : Service() {
             val dao=app.catalog.importDao()
             val active={app.importRuntime.isActive(command.runId)}
             while(active()) {
-                var duplicateId: String? = null
-                if(policy==ImportDuplicatePolicy.ASK && dao.duplicateWork(command.batchId,1).isNotEmpty())break
-                val callback: (String)->Unit = { id -> duplicateId=id }
-                val drained=coordinator.drain(command.batchId,batchCopy=true,onDuplicate=callback)
                 if(dao.batch(command.batchId)?.runState!="READY")break
-                if(policy==ImportDuplicatePolicy.ASK) {
-                    if(drained==0 || duplicateId!=null)break
+                // Resolve durable conflicts first, even after process death. Never
+                // claim another source while an automatic decision has failed.
+                val pending=dao.duplicateWork(command.batchId,100)
+                if(pending.isNotEmpty()) {
+                    if(policy==ImportDuplicatePolicy.ASK)break
+                    var blocked=false
+                    for(row in pending) {
+                        if(!active() || dao.batch(command.batchId)?.runState!="READY"){blocked=true;break}
+                        try {
+                            when(policy) {
+                                ImportDuplicatePolicy.SKIP -> {
+                                    check(TransferAcceptance.PRIVATE_SOURCE_REMOVAL &&
+                                        row.errorCode in setOf("DUPLICATE_ACTIVE","DUPLICATE_IN_TRASH"))
+                                    DuplicateSkipCoordinator(app.catalog,PrivateFileStore(app),active).skip(row)
+                                }
+                                ImportDuplicatePolicy.KEEP_BOTH -> {
+                                    check(row.state=="DUPLICATE_PENDING")
+                                    coordinator.keepBothDuplicate(row,moveEligible=true)
+                                }
+                                ImportDuplicatePolicy.ASK -> error("EXPLICIT_CHOICE_REQUIRED")
+                            }
+                            check(dao.item(row.id)?.state !in setOf("DUPLICATE_PENDING","DUPLICATE_SKIPPING"))
+                            app.diagnostics.record(DiagnosticArea.IMPORT,DiagnosticEvent.DUPLICATE_RESOLVED,command.batchId)
+                        }catch(c:CancellationException){throw c}
+                        catch(_:Exception){
+                            app.diagnostics.record(DiagnosticArea.IMPORT,DiagnosticEvent.DUPLICATE_UNRESOLVED,command.batchId)
+                            app.importRuntime.report(command.batchId,"DUPLICATE_DECISION_BLOCKED")
+                            blocked=true;break
+                        }
+                    }
+                    if(blocked)break
                     yield();continue
                 }
-                var resolved=0
-                val duplicate=duplicateId
-                val conflicts=if(duplicate!=null)listOfNotNull(dao.item(duplicate))
-                    else if(drained==0)dao.duplicateWork(command.batchId,100) else emptyList()
-                for(row in conflicts) {
-                    if(!active() || dao.batch(command.batchId)?.runState!="READY")break
-                    try {
-                        when(policy) {
-                            ImportDuplicatePolicy.SKIP -> {
-                                if(!TransferAcceptance.PRIVATE_SOURCE_REMOVAL || row.errorCode !in setOf("DUPLICATE_ACTIVE","DUPLICATE_IN_TRASH"))continue
-                                DuplicateSkipCoordinator(app.catalog,PrivateFileStore(app),active).skip(row)
-                            }
-                            ImportDuplicatePolicy.KEEP_BOTH -> {
-                                if(row.state!="DUPLICATE_PENDING")continue
-                                coordinator.keepBothDuplicate(row,moveEligible=true)
-                            }
-                            ImportDuplicatePolicy.ASK -> break
-                        }
-                        resolved++
-                        app.diagnostics.record(DiagnosticArea.IMPORT, DiagnosticEvent.DUPLICATE_RESOLVED, command.batchId)
-                    }catch(c:CancellationException){throw c}
-                    catch(_:Exception){
-                        app.diagnostics.record(DiagnosticArea.IMPORT, DiagnosticEvent.DUPLICATE_UNRESOLVED, command.batchId)
-                        /* Preserve the unresolved item and all originals. */
-                    }
-                }
-                if(drained==0 && resolved==0)break
+                val drained=coordinator.drain(command.batchId,batchCopy=true,onDuplicate={})
+                if(drained==0)break
                 yield()
             }
         } finally { observer.cancel() }

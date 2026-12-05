@@ -79,7 +79,7 @@ private fun ImportHistoryCard(batch:ImportBatchEntity,progress:ImportBatchProgre
 }
 
 @Composable
-private fun CurrentImportProgress(progress: ImportProgress?) {
+internal fun CurrentImportProgress(progress: ImportProgress?) {
     val context = LocalContext.current
     if (progress != null) {
         val done = Formatter.formatFileSize(context, progress.copiedBytes)
@@ -112,9 +112,11 @@ internal fun ImportQueueScreen(
     moveBusy: Boolean=false,
     moveProgress: MoveProgress?=null,
     moveNotice:String?=null,moveNoticeBatch:String?=null,onDismissMoveNotice:()->Unit={},
-    onRemainingDuplicates:(suspend (ImportItemEntity,ImportDuplicatePolicy)->Unit)?=null
+    onRemainingDuplicates:(suspend (ImportItemEntity,ImportDuplicatePolicy)->Unit)?=null,
+    onBatchSelected:((String?)->Unit)?=null
 ) {
     var selected by remember(initialBatch) { mutableStateOf(initialBatch) }
+    fun select(value:String?) {selected=value;onBatchSelected?.invoke(value)}
     var batches by remember(dao) { mutableStateOf(emptyList<ImportBatchEntity>()) }
     var batchLimit by remember(dao) { mutableIntStateOf(30) }
     var batchSummaries by remember(dao) { mutableStateOf(emptyMap<String,ImportBatchProgress>()) }
@@ -149,7 +151,7 @@ internal fun ImportQueueScreen(
             finally { busy = false }
         }
     }
-    BackHandler { if (selected != null) selected = null else onClose() }
+    BackHandler { if (selected != null) select(null) else onClose() }
     LaunchedEffect(dao, batchLimit, revision, selected) {
         if(selected!=null)return@LaunchedEffect
         try {
@@ -206,7 +208,7 @@ internal fun ImportQueueScreen(
     }
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            CatalogAction(Icons.Outlined.ArrowBack,stringResource(R.string.import_previous),modifier=Modifier.testTag("import_queue_back")){if(selected!=null)selected=null else onClose()}
+            CatalogAction(Icons.Outlined.ArrowBack,stringResource(R.string.import_previous),modifier=Modifier.testTag("import_queue_back")){if(selected!=null)select(null) else onClose()}
             Text(if(selected==null)"Операции импорта" else "Импорт", style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.weight(1f))
         }
@@ -232,11 +234,11 @@ internal fun ImportQueueScreen(
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if(pending.isNotEmpty())item { Text("Активные · ${pending.size}",style=MaterialTheme.typography.titleSmall) }
                 items(pending,key={it.id}) { batch ->
-                    ImportHistoryCard(batch,batchSummaries[batch.id],runs.any{it.batchId==batch.id},onOpen={if(isAuthorized())selected=batch.id})
+                    ImportHistoryCard(batch,batchSummaries[batch.id],runs.any{it.batchId==batch.id},onOpen={if(isAuthorized())select(batch.id)})
                 }
                 if(finished.isNotEmpty())item { Text("История",style=MaterialTheme.typography.titleSmall) }
                 items(finished,key={it.id}) { batch ->
-                    ImportHistoryCard(batch,batchSummaries[batch.id],false,onOpen={if(isAuthorized())selected=batch.id})
+                    ImportHistoryCard(batch,batchSummaries[batch.id],false,onOpen={if(isAuthorized())select(batch.id)})
                 }
                 if(batches.size==batchLimit && batchLimit<Int.MAX_VALUE)item {
                     TextButton(onClick={batchLimit=(batchLimit.toLong()+30).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()}){Text("Показать ещё")}
@@ -343,7 +345,7 @@ internal fun ImportQueueScreen(
                     Column(Modifier.fillMaxWidth()) {
                         Text(item.originalName, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(stringResource(importStatus(item, value?.mode)), style = MaterialTheme.typography.bodySmall)
-                        if(item.seriesIssue!=null)Text("Номер серии не назначен",
+                        if(item.seriesIssue!=null)Text("Номер не назначен",
                             style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.error)
                         if (item.state == "FAILED" || (item.state == "CATALOG_COMMITTED" && item.errorCode != null)) {
                             CatalogAction(Icons.Outlined.Refresh,stringResource(R.string.import_retry),enabled=!busy && active==null){action {onRetry(id,item.id)}}

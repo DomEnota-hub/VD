@@ -23,6 +23,9 @@ internal fun DiagnosticScreen(journal: DiagnosticJournal, authorized: () -> Bool
     var rows by remember(journal) { mutableStateOf(emptyList<DiagnosticEntry>()) }
     var extended by remember(journal) { mutableStateOf(journal.extended) }
     var errors by remember { mutableStateOf(false) }
+    var area by remember {mutableStateOf<DiagnosticArea?>(null)}
+    var operation by remember {mutableStateOf<java.util.UUID?>(null)}
+    var limit by remember {mutableIntStateOf(100)}
     var clear by remember { mutableStateOf(false) }
     var export by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
@@ -36,7 +39,7 @@ internal fun DiagnosticScreen(journal: DiagnosticJournal, authorized: () -> Bool
                     journal.snapshot()
                 }
                 if (!authorized()) break
-                rows = snapshot.takeLast(250).asReversed()
+                rows = snapshot.asReversed()
                 dropped = journal.droppedCount()
                 failed = false
             } catch (c: CancellationException) { throw c }
@@ -65,10 +68,15 @@ internal fun DiagnosticScreen(journal: DiagnosticJournal, authorized: () -> Bool
             if(onExport!=null)TextButton(onClick={if(authorized())export=true}){Text("Экспорт")}
             TextButton(onClick = { if (authorized()) clear = true }) { Text("Очистить") }
         }
+        SettingsChoiceRow("Подсистема",area?.name ?: "ALL",listOf("ALL" to "Все")+DiagnosticArea.entries.map{it.name to diagnosticAreaLabel(it)},authorized()) { value ->
+            area=DiagnosticArea.entries.firstOrNull{it.name==value};limit=100
+        }
+        if(operation!=null)TextButton(onClick={operation=null;limit=100}) {Text("Сбросить фильтр операции")}
+        val filtered=rows.filter {(!errors || it.event.level!=DiagnosticLevel.INFO) && (area==null || it.area==area) && (operation==null || it.operation==operation)}
         if (dropped > 0) Text("Пропущено записей: $dropped", color = MaterialTheme.colorScheme.error)
         if (failed) Text("Журнал недоступен", color = MaterialTheme.colorScheme.error)
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(rows.filter { !errors || it.event.level != DiagnosticLevel.INFO }) { row ->
+            items(filtered.take(limit)) { row ->
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(row.area.name + " · " + SimpleDateFormat("HH:mm:ss.SSS", Locale.ROOT).format(Date(row.time)),
@@ -78,11 +86,15 @@ internal fun DiagnosticScreen(journal: DiagnosticJournal, authorized: () -> Bool
                             DiagnosticLevel.WARNING -> MaterialTheme.colorScheme.primary
                             DiagnosticLevel.INFO -> MaterialTheme.colorScheme.onSurface
                         })
+                        row.operation?.let { id -> TextButton(onClick={operation=id;limit=100}) {Text("Операция "+id.toString().take(8))} }
+                        row.durationMs?.let {Text("$it мс",style=MaterialTheme.typography.bodySmall)}
                         if (row.value != null) Text(listOfNotNull(row.value, row.total).joinToString(" / "),
                             style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
+            if(filtered.size>limit)item {TextButton(onClick={limit+=100}){Text("Показать ещё")}}
+            if(filtered.isEmpty())item {Text("Нет событий")}
         }
     }
     if(export && onExport!=null)AlertDialog(onDismissRequest={export=false},title={Text("Экспорт диагностики")},
@@ -104,4 +116,16 @@ internal fun DiagnosticScreen(journal: DiagnosticJournal, authorized: () -> Bool
             }
         }) { Text("Очистить") } },
         dismissButton = { TextButton(onClick = { clear = false }) { Text("Отмена") } })
+}
+
+private fun diagnosticAreaLabel(area:DiagnosticArea)=when(area) {
+    DiagnosticArea.APP->"Приложение"
+    DiagnosticArea.IMPORT->"Импорт"
+    DiagnosticArea.EXPORT->"Экспорт"
+    DiagnosticArea.MOVE->"Перемещение"
+    DiagnosticArea.PERMISSION->"Разрешения"
+    DiagnosticArea.VIEWER->"Просмотрщики"
+    DiagnosticArea.SECURITY->"Защита"
+    DiagnosticArea.STORAGE->"Хранилище"
+    DiagnosticArea.UI->"Интерфейс"
 }

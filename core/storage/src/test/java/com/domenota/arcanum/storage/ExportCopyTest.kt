@@ -61,6 +61,21 @@ class ExportCopyTest {
     private suspend fun copy(target: ExportCopyTarget, progress: suspend (Long) -> Unit = {}) =
         store.copyToNewExport("export.bin", saved.sizeBytes, saved.sha256, target, { allowed }, progress)
 
+    @Test fun observedExportReadBackReportsActualBytes()=runBlocking<Unit> {
+        val phases=mutableListOf<Pair<Long,Long>>()
+        val copied=mutableListOf<Long>()
+        val receipt=store.copyToNewExportObserved("export.bin",saved.sizeBytes,saved.sha256,Target(),
+            isAuthorized={allowed},onVerification={done,total->phases.add(done to total)},
+            onProgress={copied.add(it)})
+        assertEquals(saved.sizeBytes,receipt.sizeBytes)
+        assertEquals(saved.sha256,receipt.sha256)
+        assertEquals(saved.sizeBytes,copied.last())
+        assertEquals(0L to saved.sizeBytes,phases.first())
+        assertEquals(saved.sizeBytes to saved.sizeBytes,phases.last())
+        assertArrayEquals(payload,outside.readBytes())
+        assertTrue(store.file(saved.uri).exists())
+    }
+
     @Test fun independentlyVerifiedCopyPreservesOriginalBytes() = runBlocking<Unit> {
         val target = Target()
         val progress = mutableListOf<Long>()

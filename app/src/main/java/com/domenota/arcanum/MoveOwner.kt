@@ -11,6 +11,9 @@ import com.domenota.arcanum.database.ImportItemEntity
 internal class MoveOwner: ViewModel() {
     var target by mutableStateOf<ImportItemEntity?>(null)
     var autoBatch: String? by mutableStateOf(null)
+    // Opaque navigation state, process memory only; never restores a deletion permit.
+    var queueOpen by mutableStateOf(false)
+    var queueBatch by mutableStateOf<String?>(null)
     var prepared: PreparedMove? by mutableStateOf(null)
     var preparedBatch: List<PreparedMove> by mutableStateOf(emptyList())
     var resultCode: Int? by mutableStateOf(null)

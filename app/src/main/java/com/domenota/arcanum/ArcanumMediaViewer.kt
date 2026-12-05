@@ -89,7 +89,10 @@ internal fun ArcanumMediaViewer(
     var audioTrackCount by remember(item.id){mutableStateOf(0)}
     var command by remember(item.id){mutableStateOf<Pair<Int,String>?>(null)}
     var commandSeq by remember(item.id){mutableStateOf(0)}
-    LaunchedEffect(item.id){chrome=true}
+    val diagnostics=(prefetchContext.applicationContext as? ArcanumApplication)?.diagnostics
+    LaunchedEffect(item.id){chrome=true;if(authorized())diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIEWER_OPENED,value=if(item.kind=="VIDEO")2L else 1L,verbose=true)}
+    LaunchedEffect(chrome,locked,fullscreen){if(authorized())diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIEWER_CHROME,
+        value=if(chrome && !locked)1L else 0L,total=if(fullscreen)1L else 0L,verbose=true)}
 
     LaunchedEffect(ids, item.id) {
         pagerReady = false
@@ -147,7 +150,8 @@ internal fun ArcanumMediaViewer(
                                 val file=withContext(Dispatchers.IO){ownedViewerFile(context,row,"VIDEO")}
                                 requireCatalogAccess(authorized)
                                 uri=Uri.fromFile(file);failed=false
-                            }catch(c: CancellationException){throw c}catch(_: Exception){failed=true}
+                                diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIEWER_FILE_READY,verbose=true)
+                            }catch(c: CancellationException){throw c}catch(_: Exception){failed=true;diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIEWER_FILE_FAILED)}
                         }
                         val verified=uri
                         if(verified!=null && authorized())LocalVideoPlayer(row,authorized,catalog,onPosition,

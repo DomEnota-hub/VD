@@ -34,7 +34,14 @@ internal class ImportRuntime(private val diagnosticArea: DiagnosticArea = Diagno
         val previous = active[runId] ?: return // Late events cannot revive an old service run.
         active[runId] = previous.copy(progress = value)
         if (value != null) diagnostic()?.record(diagnosticArea,
-            when(value.phase) {"VERIFIED"->DiagnosticEvent.COPY_VERIFIED;"VERIFYING"->DiagnosticEvent.COPY_VERIFYING;else->DiagnosticEvent.COPY_PROGRESS},
+            when(value.phase) {
+                "VERIFIED"->DiagnosticEvent.COPY_VERIFIED
+                "VERIFYING"->DiagnosticEvent.COPY_VERIFYING
+                "SOURCE_CHECK"->DiagnosticEvent.EXPORT_SOURCE_CHECK
+                "PUBLICATION_CHECK"->DiagnosticEvent.EXPORT_PUBLICATION_CHECK
+                "REMOVING"->DiagnosticEvent.EXPORT_REMOVING
+                else->DiagnosticEvent.COPY_PROGRESS
+            },
             previous.batchId, value.copiedBytes, value.expectedBytes, durationMs=value.durationMs,verbose = value.phase != "VERIFIED")
         mutableRuns.value = active.values.toList()
     }

@@ -77,7 +77,7 @@ internal fun BulkActions(catalog: CatalogDatabase,session: String,query: Library
                     add(BulkTile("Просмотрено",Icons.Outlined.CheckCircle,{menu=false;action{bulk.markWatched(session,true)}}))
                     add(BulkTile("Не просмотрено",Icons.Outlined.RadioButtonUnchecked,{menu=false;action{bulk.markWatched(session,false)}}))
                 }
-                add(BulkTile("Серии",Icons.Outlined.VideoLibrary,{menu=false;if(seriesId!=null){numberSeries=seriesId;numbering=true}else chooseSeries=true}))
+                add(BulkTile("Циклы",Icons.Outlined.VideoLibrary,{menu=false;if(seriesId!=null){numberSeries=seriesId;numbering=true}else chooseSeries=true}))
                 add(BulkTile("В избранное",Icons.Outlined.FavoriteBorder,{choose("FAVORITE")}))
                 add(BulkTile("Из избранного",Icons.Outlined.HeartBroken,{choose("UNFAVORITE")}))
                 listOf("TAG" to "Теги","PERSON" to "Люди","COLLECTION" to "Коллекции").forEach {(kind,label)->

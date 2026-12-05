@@ -153,7 +153,17 @@ internal fun SettingsChoiceRow(title: String,value: String,values: List<Pair<Str
             if(Build.VERSION.SDK_INT>=29)add(Manifest.permission.ACCESS_MEDIA_LOCATION to "Исходные метаданные")
         }
     }
-    val rows=remember(revision){permissions.map {(permission,label)->label to (ContextCompat.checkSelfPermission(context,permission)==PackageManager.PERMISSION_GRANTED)}}
+    val rows=remember(revision){
+        val gallery=GallerySources(context,authorized).permissions()
+        permissions.filterNot{it.first==Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED}.map {(permission,label)->
+            val access=when(permission) {
+                Manifest.permission.READ_MEDIA_IMAGES->gallery.images
+                Manifest.permission.READ_MEDIA_VIDEO->gallery.videos
+                else->if(ContextCompat.checkSelfPermission(context,permission)==PackageManager.PERMISSION_GRANTED)GalleryAccess.FULL else GalleryAccess.NONE
+            }
+            label to access
+        }
+    }
     val manageMedia=remember(revision) {
         Build.VERSION.SDK_INT>=31 && android.provider.MediaStore.canManageMedia(context)
     }
@@ -176,7 +186,7 @@ internal fun SettingsChoiceRow(title: String,value: String,values: List<Pair<Str
     Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
         Surface(shape=MaterialTheme.shapes.large,color=palette.surface) {
             Column {
-                rows.forEachIndexed { index,(label,granted) ->
+                rows.forEachIndexed { index,(label,access) ->
                     val icon=when(label) {
                         "Фото" -> Icons.Outlined.Image
                         "Видео" -> Icons.Outlined.Videocam
@@ -191,16 +201,16 @@ internal fun SettingsChoiceRow(title: String,value: String,values: List<Pair<Str
                         Icon(icon,null,tint=palette.onSurfaceVariant)
                         Column(Modifier.weight(1f)) {
                             Text(label,style=MaterialTheme.typography.bodyMedium)
-                            if(!granted)Text("Нет доступа",style=MaterialTheme.typography.bodySmall,color=palette.onSurfaceVariant)
+                            Text(when(access){GalleryAccess.FULL->"Полный доступ";GalleryAccess.SELECTED->"Только выбранные";GalleryAccess.NONE->"Нет доступа"},style=MaterialTheme.typography.bodySmall,color=palette.onSurfaceVariant)
                         }
-                        Icon(if(granted)Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline,
-                            if(granted)"Предоставлено" else "Не предоставлено",
-                            tint=if(granted)androidx.compose.ui.graphics.Color(0xFF83BA9A) else palette.primary)
+                        Icon(when(access){GalleryAccess.FULL->Icons.Outlined.CheckCircle;GalleryAccess.SELECTED->Icons.Outlined.Info;GalleryAccess.NONE->Icons.Outlined.ErrorOutline},
+                            when(access){GalleryAccess.FULL->"Предоставлено";GalleryAccess.SELECTED->"Частичный доступ";GalleryAccess.NONE->"Не предоставлено"},
+                            tint=if(access==GalleryAccess.FULL)androidx.compose.ui.graphics.Color(0xFF83BA9A) else palette.primary)
                     }
                 }
             }
         }
-        if(onRequest!=null) Button(onClick={if(authorized())onRequest()},enabled=authorized(),modifier=Modifier.fillMaxWidth()) { Text("Запросить разрешения") }
+        if(onRequest!=null) Button(onClick={if(authorized())onRequest()},enabled=authorized(),modifier=Modifier.fillMaxWidth()) { Text("Настроить все разрешения") }
         Surface(shape=MaterialTheme.shapes.medium,color=palette.surface) {
             Row(Modifier.fillMaxWidth().clickable {
                 if(authorized())context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+context.packageName)))

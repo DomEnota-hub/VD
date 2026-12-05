@@ -51,7 +51,7 @@ class ImportServiceTest {
 
     @Before fun prepare() {
         app = ApplicationProvider.getApplicationContext()
-        for (name in listOf("arcanum_access", "arcanum_setup", "arcanum_security_options")) {
+        for (name in listOf("arcanum_access", "arcanum_setup", "arcanum_security_options", "import_batch_policy")) {
             app.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
         }
         File(app.filesDir, "arcanum-access.configured").delete()
@@ -125,6 +125,61 @@ class ImportServiceTest {
         assertFalse(app.importPermits.take("batch", token))
         assertFalse(app.accessManager.state.value.unlocked)
     }
+    @Test fun persistedAutomaticPolicyResolvesPendingBeforeContinuing()=runBlocking<Unit> {
+        app.accessManager.configure(ProtectionMode.PIN,app.accessManager.initialConfigurationPermit(),"246810","246810")
+        app.setupStore.finishPermissions(app.accessManager.state.value)
+        val source=File(app.cacheDir,"duplicate-fixture.png").apply{writeBytes(png)}
+        installProvider(source)
+        val dao=app.catalog.importDao()
+        dao.enqueue(ImportBatchEntity("batch","COPY",1),(0..2).map{i->
+            ImportItemEntity("dup-$i","batch",i,"content://import-service-fixture/$i","file$i.png","image/png","IMAGE",png.size.toLong())
+        })
+        val files=com.domenota.arcanum.storage.PrivateFileStore(app)
+        val coordinator=TransferCoordinator(dao,PrivateImportFiles(files),{true})
+        assertEquals(2,coordinator.drain("batch",batchCopy=true,onDuplicate={}))
+        assertEquals("DUPLICATE_PENDING",dao.item("dup-1")?.state)
+        assertEquals("QUEUED",dao.item("dup-2")?.state)
+        ImportPolicyStore(app).record("batch",ImportDuplicatePolicy.ASK)
+        ImportPolicyStore(app).applyRemaining("batch",ImportDuplicatePolicy.KEEP_BOTH)
+        assertEquals(ImportDuplicatePolicy.KEEP_BOTH,ImportPolicyStore(app).read("batch"))
+        installProvider(source) {
+            check(runBlocking{dao.item("dup-1")?.state}=="COMPLETED")
+        }
+        val permit=requireNotNull(app.importPermits.issue("batch"))
+        create().onStartCommand(command(permit),0,1)
+        withTimeout(15_000){while(dao.item("dup-2")?.state!="COMPLETED" || app.importRuntime.runs.value.isNotEmpty())delay(10)}
+        assertEquals("COMPLETED",dao.item("dup-1")?.state)
+        assertEquals("COMPLETED",dao.item("dup-2")?.state)
+        assertArrayEquals(png,source.readBytes())
+    }
+
+    @Test fun failedAutomaticSkipDoesNotClaimAnotherSource()=runBlocking<Unit> {
+        app.accessManager.configure(ProtectionMode.PIN,app.accessManager.initialConfigurationPermit(),"246810","246810")
+        app.setupStore.finishPermissions(app.accessManager.state.value)
+        val source=File(app.cacheDir,"blocked-duplicate.png").apply{writeBytes(png)}
+        installProvider(source)
+        val dao=app.catalog.importDao()
+        dao.enqueue(ImportBatchEntity("batch","COPY",1),(0..2).map{i->
+            ImportItemEntity("blocked-$i","batch",i,"content://import-service-fixture/$i","file$i.png","image/png","IMAGE",png.size.toLong())
+        })
+        val files=com.domenota.arcanum.storage.PrivateFileStore(app)
+        val coordinator=TransferCoordinator(dao,PrivateImportFiles(files),{true})
+        assertEquals(2,coordinator.drain("batch",batchCopy=true,onDuplicate={}))
+        assertEquals("DUPLICATE_PENDING",dao.item("blocked-1")?.state)
+        // The previously verified candidate has disappeared. Never skip using
+        // a catalog hash alone, and never advance past this failed decision.
+        val existing=requireNotNull(app.catalog.mediaDao().find("blocked-0"))
+        assertTrue(files.fileByStorageName(existing.storageName).delete())
+        ImportPolicyStore(app).record("batch",ImportDuplicatePolicy.SKIP)
+        val permit=requireNotNull(app.importPermits.issue("batch"))
+        create().onStartCommand(command(permit),0,1)
+        withTimeout(15_000){while(app.importRuntime.error.value?.code!="DUPLICATE_DECISION_BLOCKED" || app.importRuntime.runs.value.isNotEmpty())delay(10)}
+        assertEquals("DUPLICATE_PENDING",dao.item("blocked-1")?.state)
+        assertEquals("QUEUED",dao.item("blocked-2")?.state)
+        assertTrue(files.fileByStorageName("blocked-1.bin").isFile)
+        assertArrayEquals(png,source.readBytes())
+    }
+
     @Test @Config(sdk = [35])
     fun timeoutRevokesRunBeforeLateProviderResponseCanPublishAndReleasesPower() = runBlocking {
         app.accessManager.configure(ProtectionMode.PIN, app.accessManager.initialConfigurationPermit(), "246810", "246810")

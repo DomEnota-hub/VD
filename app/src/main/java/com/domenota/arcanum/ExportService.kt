@@ -59,6 +59,7 @@ class ExportService: Service() {
                         }
                         try {
                             val coordinator=ExportCoordinator(app,app.catalog){app.exportRuntime.isActive(run)}
+                            coordinator.onProgress={app.exportRuntime.progress(run,it)}
                             while(app.exportRuntime.isActive(run) && dao.batch(id)?.state=="RUNNING") {
                                 coordinator.drain(id);yield()
                             }

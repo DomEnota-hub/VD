@@ -173,6 +173,7 @@ internal fun LocalVideoPlayer(
     menuOpen: Boolean = false,
 ) {
     val context = LocalContext.current
+    val diagnostics=(context.applicationContext as? ArcanumApplication)?.diagnostics
     val latestPosition by rememberUpdatedState(onPosition)
     val latestAutoNext by rememberUpdatedState(onAutoNext)
     val itemId = item.id
@@ -299,6 +300,7 @@ internal fun LocalVideoPlayer(
 
             override fun onPlayerError(error: PlaybackException) {
                 playbackError = error
+                diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIDEO_FAILED,value=error.errorCode.toLong())
             }
 
             override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -316,6 +318,7 @@ internal fun LocalVideoPlayer(
                     chromeVisible = true
                     if (authorized() && item.trashedAt == null && playableDurationMs > 0L) latestPosition(0L, playableDurationMs)
                 } else if (playbackState == Player.STATE_READY) {
+                    if(authorized())diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIDEO_READY,verbose=true)
                     playbackEnded = false
 
                 }

@@ -73,6 +73,9 @@ class MainActivity : FragmentActivity() {
     private var importNotice by mutableStateOf<Int?>(null)
     private var gallerySession by mutableStateOf<String?>(null)
     private var galleryPermissionRevision by mutableIntStateOf(0)
+    private var catalogPermissionStep by mutableIntStateOf(0)
+    private var catalogPermissionInFlight by mutableStateOf(false)
+    private var catalogPermissionResume by mutableIntStateOf(0)
     private var chooseSource by mutableStateOf(false)
     private var diagnosticDestination by mutableStateOf<Pair<Uri,DiagnosticFormat>?>(null)
     private var diagnosticMessage by mutableStateOf<String?>(null)
@@ -82,8 +85,12 @@ class MainActivity : FragmentActivity() {
     private val diagnosticJson=registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if(uri?.scheme=="content")diagnosticDestination=uri to DiagnosticFormat.JSON
     }
-    private var queueOpen by mutableStateOf(false)
-    private var queueBatch by mutableStateOf<String?>(null)
+    private var queueOpen:Boolean
+        get()=moveOwner.queueOpen
+        set(value){moveOwner.queueOpen=value}
+    private var queueBatch:String?
+        get()=moveOwner.queueBatch
+        set(value){moveOwner.queueBatch=value}
     private val arcanum get() = application as ArcanumApplication
     private lateinit var prompt: BiometricPrompt
     private var receiverRegistered = false
@@ -102,6 +109,22 @@ class MainActivity : FragmentActivity() {
         galleryPermissionRevision++
         arcanum.diagnostics.record(DiagnosticArea.PERMISSION,DiagnosticEvent.PERMISSION_GRANTED,value=result.values.count{it}.toLong(),total=result.size.toLong())
         if(result.values.any{!it})arcanum.diagnostics.record(DiagnosticArea.PERMISSION,DiagnosticEvent.PERMISSION_DENIED,value=result.values.count{!it}.toLong(),total=result.size.toLong())
+    }
+    private val catalogPermissionLauncher=registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){result->
+        expectedPermissionDeparture=false
+        galleryPermissionRevision++
+        arcanum.diagnostics.record(DiagnosticArea.PERMISSION,DiagnosticEvent.PERMISSION_GRANTED,
+            value=result.values.count{it}.toLong(),total=result.size.toLong())
+        if(result.values.any{!it})arcanum.diagnostics.record(DiagnosticArea.PERMISSION,DiagnosticEvent.PERMISSION_DENIED,
+            value=result.values.count{!it}.toLong(),total=result.size.toLong())
+        catalogPermissionInFlight=false
+        if(catalogPermissionStep in 1..3)catalogPermissionStep++
+    }
+    private val catalogSettingsLauncher=registerForActivityResult(ActivityResultContracts.StartActivityForResult()){
+        expectedPermissionDeparture=false
+        galleryPermissionRevision++
+        catalogPermissionInFlight=false
+        if(catalogPermissionStep in 4..5)catalogPermissionStep++
     }
     private val regrantLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         regrantInbox.receive(if (result.resultCode == Activity.RESULT_OK) result.data else null)
@@ -206,6 +229,15 @@ class MainActivity : FragmentActivity() {
                     }
                 }
                 SideEffect { applyPrivacy(options, foreground, route == EntryScreen.CATALOG) }
+                val catalogAvailable=canUseImportUi()
+                LaunchedEffect(catalogAvailable) {
+                    arcanum.diagnostics.record(DiagnosticArea.SECURITY,
+                        if(catalogAvailable)DiagnosticEvent.SESSION_AVAILABLE else DiagnosticEvent.SESSION_UNAVAILABLE,verbose=true)
+                }
+                LaunchedEffect(catalogPermissionStep,catalogPermissionInFlight,catalogPermissionResume,route,foreground,security.busy,security.changeStage) {
+                    if(catalogPermissionStep!=0 && !catalogPermissionInFlight && canUseImportUi() &&
+                        lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) advanceCatalogPermissions()
+                }
                 LaunchedEffect(route,foreground,security.busy,security.changeStage,diagnosticDestination) {
                     val pending=diagnosticDestination
                     if(pending!=null && canUseImportUi()) {
@@ -237,6 +269,31 @@ class MainActivity : FragmentActivity() {
                                 diagnosticMessage="Отчёт сохранён"
                             }catch(c:CancellationException){throw c}
                             catch(_:Exception){diagnosticMessage="Не удалось сохранить диагностический отчёт"}
+                        }
+                    }
+                }
+                // Finish only a fresh, explicitly confirmed MOVE in the current foreground
+                // session. Navigating away from the queue is not revocation. Locking is.
+                val autoRuns by arcanum.importRuntime.runs.collectAsState()
+                val autoBatch=moveOwner.autoBatch
+                LaunchedEffect(autoBatch,autoRuns,route,foreground,security.busy,security.changeStage,moveOwner.reconciled) {
+                    if(autoBatch==null || !canUseImportUi() || !moveOwner.reconciled ||
+                        moveOwner.busy || moveOwner.prepared!=null || autoRuns.any{it.batchId==autoBatch})return@LaunchedEffect
+                    val dao=arcanum.catalog.importDao()
+                    dao.observeProgress(autoBatch).collect { summary ->
+                        if(moveOwner.autoBatch!=autoBatch || !canUseImportUi() || moveOwner.busy ||
+                            moveOwner.prepared!=null || arcanum.importRuntime.runs.value.any{it.batchId==autoBatch})return@collect
+                        if(summary==null || summary.mode!="MOVE" || summary.runState!="READY" ||
+                            summary.queuedCount+summary.copyingCount+summary.verifiedCount+summary.committedCount+summary.duplicateCount!=0)return@collect
+                        val candidate=dao.nextMoveConfirmation(autoBatch) ?: return@collect
+                        val eligible=withContext(Dispatchers.IO) {
+                            (Uri.parse(candidate.sourceUri).authority=="media" && Build.VERSION.SDK_INT>=30) ||
+                                AndroidMoveSources(this@MainActivity,SourceRemovalRoute.DOCUMENT).hasDocumentWrite(candidate.sourceUri)
+                        }
+                        if(eligible && canUseImportUi() && moveOwner.autoBatch==autoBatch &&
+                            !moveOwner.busy && moveOwner.prepared==null &&
+                            arcanum.importRuntime.runs.value.none{it.batchId==autoBatch}) {
+                            moveOwner.autoBatch=null;moveOwner.target=candidate;confirmMove()
                         }
                     }
                 }
@@ -381,12 +438,7 @@ class MainActivity : FragmentActivity() {
                                     moveNotice=moveOwner.message.takeIf {moveOwner.target==null},
                                     moveNoticeBatch=moveOwner.messageBatch,
                                     onDismissMoveNotice={moveOwner.message=null;moveOwner.messageBatch=null},
-                                    automaticBatch=moveOwner.autoBatch.takeIf{moveOwner.reconciled && !moveOwner.busy && moveOwner.prepared==null},
-                                    onAutoFinish={row->
-                                        if(canUseImportUi() && moveOwner.autoBatch==row.batchId && !moveOwner.busy && moveOwner.prepared==null){
-                                            moveOwner.autoBatch=null;moveOwner.target=row;confirmMove()
-                                        }
-                                    })
+                                    onBatchSelected={queueBatch=it})
                             }
                         } else {
                             ArcanumRoot(arcanum.catalog,
@@ -592,17 +644,50 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun requestCatalogPermissions() {
-        if(!canUseImportUi())return
-        val permissions=buildList {
-            if(Build.VERSION.SDK_INT>=33) {
-                add(Manifest.permission.READ_MEDIA_IMAGES);add(Manifest.permission.READ_MEDIA_VIDEO);add(Manifest.permission.POST_NOTIFICATIONS)
-                if(Build.VERSION.SDK_INT>=34)add(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
-            }else add(Manifest.permission.READ_EXTERNAL_STORAGE)
-        }.filter { checkSelfPermission(it)!=android.content.pm.PackageManager.PERMISSION_GRANTED }
-        if(permissions.isEmpty()) {requestOriginalMedia();return}
-        expectedPermissionDeparture=true
-        try {galleryPermissionLauncher.launch(permissions.toTypedArray())}
-        catch(_:Exception){expectedPermissionDeparture=false;importNotice=R.string.import_picker_failed}
+        if(!canUseImportUi() || catalogPermissionInFlight || catalogPermissionStep!=0)return
+        catalogPermissionStep=1
+    }
+
+    /** Single user-initiated pass; never loops on denial. Each next step needs
+     * the live foreground authorization gate and a resumed Activity. */
+    private fun advanceCatalogPermissions() {
+        if(!canUseImportUi() || catalogPermissionInFlight ||
+            !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))return
+        fun granted(permission:String)=ContextCompat.checkSelfPermission(this,permission)==PackageManager.PERMISSION_GRANTED
+        fun request(permissions:List<String>) {
+            if(permissions.isEmpty()){catalogPermissionStep++;return}
+            catalogPermissionInFlight=true;expectedPermissionDeparture=true
+            catalogPermissionLauncher.launch(permissions.toTypedArray())
+        }
+        fun settings(intent:Intent) {
+            catalogPermissionInFlight=true;expectedPermissionDeparture=true
+            catalogSettingsLauncher.launch(intent)
+        }
+        try {
+            when(catalogPermissionStep) {
+                1 -> request(if(Build.VERSION.SDK_INT>=33)buildList {
+                    if(!granted(Manifest.permission.READ_MEDIA_IMAGES) || !granted(Manifest.permission.READ_MEDIA_VIDEO)) {
+                        add(Manifest.permission.READ_MEDIA_IMAGES);add(Manifest.permission.READ_MEDIA_VIDEO)
+                        if(Build.VERSION.SDK_INT>=34)add(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+                    }
+                }else listOf(Manifest.permission.READ_EXTERNAL_STORAGE).filterNot(::granted))
+                2 -> request(if(Build.VERSION.SDK_INT>=33)listOf(Manifest.permission.POST_NOTIFICATIONS).filterNot(::granted) else emptyList())
+                3 -> request(if(Build.VERSION.SDK_INT>=29 && !hasOriginalMediaAccess(this))
+                    listOf(Manifest.permission.ACCESS_MEDIA_LOCATION) else emptyList())
+                4 -> if(Build.VERSION.SDK_INT>=31 && !android.provider.MediaStore.canManageMedia(this))
+                    settings(Intent(android.provider.Settings.ACTION_REQUEST_MANAGE_MEDIA,Uri.parse("package:"+packageName)))
+                    else catalogPermissionStep++
+                5 -> if(!getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName))
+                    settings(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                    else catalogPermissionStep++
+                else -> catalogPermissionStep=0
+            }
+        }catch(_:Exception){
+            expectedPermissionDeparture=false;catalogPermissionInFlight=false
+            arcanum.diagnostics.record(DiagnosticArea.PERMISSION,DiagnosticEvent.PERMISSION_DENIED,value=catalogPermissionStep.toLong())
+            catalogPermissionStep=0
+            importNotice=R.string.import_picker_failed
+        }
     }
 
     private fun requestGalleryPermissions() {
@@ -681,6 +766,7 @@ class MainActivity : FragmentActivity() {
         if (!canUseImportUi()) throw ImportAccessDenied()
         if (existing.runState == "PAUSED") dao.resumeBatch(batch)
         if (!canUseImportUi()) throw ImportAccessDenied()
+        if(existing.mode=="MOVE" && TransferAcceptance.EXTERNAL_SOURCE_REMOVAL)moveOwner.autoBatch=batch
         startImport(batch)
     }
 
@@ -818,6 +904,7 @@ class MainActivity : FragmentActivity() {
     private fun isDeviceLocked() = getSystemService(KeyguardManager::class.java).isKeyguardLocked
 
     private fun lockForScreenOff() {
+        catalogPermissionStep=0
         chooseSource = false
         gallerySession = null
         wakeReadinessPending = true
@@ -866,6 +953,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onPostResume() {
         super.onPostResume()
+        catalogPermissionResume++
         if (security.requestBiometric(automatic = true)) showPrompt()
     }
 
@@ -911,9 +999,11 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun lockNow() {
+        catalogPermissionStep=0
         chooseSource = false
         gallerySession = null
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        arcanum.diagnostics.record(DiagnosticArea.SECURITY,DiagnosticEvent.SCREEN_LOCKED,verbose=true)
         if (security.manualLock()) prompt.cancelAuthentication()
     }
 

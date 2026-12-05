@@ -66,6 +66,10 @@ fun ArcanumRoot(
     var createRequest by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val context=androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(destination) {
+        if(libraryAuthorized?.invoke()==true)(context.applicationContext as? ArcanumApplication)?.diagnostics?.record(
+            DiagnosticArea.UI,DiagnosticEvent.UI_DESTINATION,value=destination.ordinal.toLong(),verbose=true)
+    }
     LaunchedEffect(catalog,libraryAuthorized) {
         val gate=libraryAuthorized ?: return@LaunchedEffect
         if(gate())refreshCatalogMetadata(context,catalog,gate)
@@ -75,7 +79,7 @@ fun ArcanumRoot(
     LaunchedEffect(catalog) {
         try { catalog.mediaDao().observeActiveCount().collect { count = it } }
         catch (cancelled: CancellationException) { throw cancelled }
-        catch (_: Exception) { catalogError = true }
+        catch (_: Exception) { catalogError = true;(context.applicationContext as? ArcanumApplication)?.diagnostics?.record(DiagnosticArea.UI,DiagnosticEvent.CATALOG_FAILED) }
     }
     val chrome = remember { RootChrome() }
     CompositionLocalProvider(LocalRootChrome provides chrome) {

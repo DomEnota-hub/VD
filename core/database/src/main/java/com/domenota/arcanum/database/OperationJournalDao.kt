@@ -33,6 +33,45 @@ abstract class OperationJournalDao {
         ORDER BY startedAt DESC,kind,id LIMIT :limit OFFSET :offset""")
     abstract fun observe(since: Long,kind: String,errors: Boolean,limit: Int=50,offset: Int=0): Flow<List<OperationJournalRow>>
 
+    /** Aggregate the full party before filtering; keep per-item observe() for detailed evidence. */
+    @Query("""WITH history AS (
+        SELECT 'IMPORT' AS kind,i.id AS id,i.batchId AS batchId,i.originalName AS name,
+            b.createdAt AS startedAt,i.state AS state,COALESCE(i.seriesIssue,i.errorCode) AS error,
+            COALESCE(i.verifiedSize,i.expectedSize,0) AS bytes,
+            CASE WHEN i.state IN ('COMPLETED','SKIPPED') OR (i.state='SOURCE_RETAINED' AND
+                i.errorCode IN ('MOVE_SOURCE_SKIPPED','DUPLICATE_KEEP_BOTH_SOURCE_RETAINED')) THEN 0 ELSE 1 END AS unfinished
+        FROM import_items i JOIN import_batches b ON i.batchId=b.id
+        UNION ALL
+        SELECT 'EXPORT',i.id,i.batchId,i.name,b.createdAt,i.state,i.errorCode,i.copiedBytes,
+            CASE WHEN i.state IN ('COPIED','MOVED','SKIPPED') OR b.state='CANCELLED' THEN 0 ELSE 1 END
+        FROM export_items i JOIN export_batches b ON i.batchId=b.id
+        UNION ALL
+        SELECT 'REMOVAL',r.mediaId,NULL,COALESCE(m.title,r.storageName),r.createdAt,r.state,NULL,r.sizeBytes,
+            CASE WHEN r.state='DONE' THEN 0 ELSE 1 END
+        FROM private_removals r LEFT JOIN media m ON m.id=r.mediaId WHERE r.purpose='PURGE'
+
+    ), grouped AS (
+        SELECT kind,COALESCE(batchId,id) AS id,batchId,
+            CASE WHEN batchId IS NULL THEN MAX(name)
+                 ELSE CAST(SUM(CASE WHEN unfinished=0 THEN 1 ELSE 0 END) AS TEXT)
+                     || ' / ' || CAST(COUNT(*) AS TEXT) || ' файлов' END AS name,
+            MIN(startedAt) AS startedAt,
+            CASE WHEN batchId IS NULL THEN MAX(state)
+                 WHEN MAX(CASE WHEN state IN ('FAILED','UNKNOWN','REVIEW_REQUIRED') OR
+                      (error IS NOT NULL AND error NOT IN ('DUPLICATE_SKIPPED','NAME_CONFLICT_SKIPPED','MOVE_SOURCE_SKIPPED','DUPLICATE_KEEP_BOTH_SOURCE_RETAINED','SOURCE_DELETE_NOT_ENABLED','PRIVATE_SOURCE_REMOVAL_PENDING')) THEN 1 ELSE 0 END)=1 THEN 'REVIEW_REQUIRED'
+                 WHEN MAX(CASE WHEN state IN ('COPYING','RESERVED','VERIFIED','CATALOG_COMMITTED','CREATING','PUBLISHING') THEN 1 ELSE 0 END)=1 AND MAX(unfinished)=1 THEN 'COPYING'
+                 WHEN MAX(unfinished)=1 THEN 'PENDING'
+                 ELSE 'COMPLETED' END AS state,
+            MAX(CASE WHEN error NOT IN ('DUPLICATE_SKIPPED','NAME_CONFLICT_SKIPPED','MOVE_SOURCE_SKIPPED','DUPLICATE_KEEP_BOTH_SOURCE_RETAINED','SOURCE_DELETE_NOT_ENABLED','PRIVATE_SOURCE_REMOVAL_PENDING') THEN error ELSE NULL END) AS error,
+            COALESCE(SUM(bytes),0) AS bytes,MAX(unfinished) AS unfinished
+        FROM history GROUP BY kind,COALESCE(batchId,id),batchId
+    )
+    SELECT * FROM grouped WHERE (unfinished=1 OR startedAt>=:since)
+        AND (:kind='ALL' OR kind=:kind)
+        AND (:errors=0 OR error IS NOT NULL OR state IN ('FAILED','REVIEW_REQUIRED','UNKNOWN'))
+    ORDER BY startedAt DESC,kind,id LIMIT :limit""")
+    abstract fun observeBatches(since:Long,kind:String,errors:Boolean,limit:Int):Flow<List<OperationJournalRow>>
+
     // A whole batch must be resolved. Retain cancelled-copy stages, failed/retryable
     // items, unknown source outcomes and any pending private removal evidence.
     @Query("""SELECT b.id FROM import_batches b WHERE b.createdAt<:before

@@ -235,8 +235,8 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                             menu=false
                         })
                     HorizontalDivider()
-                    LibrarySort.entries.filter {it!=LibrarySort.OLDEST && (collectionId!=null || it !in setOf(LibrarySort.SEASON,LibrarySort.EPISODE))}.forEach { value ->
-                        DropdownMenuItem(text = { Text(stringResource(sortLabel(value))) },
+                    LibrarySort.entries.filter {it!=LibrarySort.OLDEST && (!sequentialCycle || it!=LibrarySort.SEASON) && (collectionId!=null || it !in setOf(LibrarySort.SEASON,LibrarySort.EPISODE))}.forEach { value ->
+                        DropdownMenuItem(text = { Text(if(sequentialCycle && value==LibrarySort.EPISODE)"По номеру части" else stringResource(sortLabel(value))) },
                             onClick = {
                                 sort=value;ascending=value in setOf(LibrarySort.TITLE,LibrarySort.SEASON,LibrarySort.EPISODE)
                                 if(!seriesContext)preferences.edit().putString("sort",value.name).putBoolean("ascending",ascending!!).apply()

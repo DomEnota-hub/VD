@@ -3,6 +3,7 @@ package com.domenota.arcanum.database
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -47,6 +48,20 @@ class OperationJournalDaoTest {
         assertNotNull(db.importDao().batch("new"));assertNotNull(db.importDao().batch("unfinished"))
         assertNotNull(exports.item(partial.id))
         assertEquals(0,db.operationJournalDao().pruneResolved(50){true})
+    }
+    @Test fun batchHistoryAggregatesBeforeApplyingLimit()=runBlocking<Unit> {
+        val dao=db.importDao()
+        dao.enqueue(ImportBatchEntity("group","COPY",1),(0..2).map{i->
+            ImportItemEntity("m$i","group",i,"content://fixture/$i","file$i.mp4","video/mp4","VIDEO",5)
+        })
+        assertNotNull(dao.claimNext("group"));dao.markVerified("m0",5,hash)
+        dao.commitVerified("m0",2);dao.finishCopy("m0")
+        val row=db.operationJournalDao().observeBatches(0,"IMPORT",false,1).first().single()
+        assertEquals("group",row.id)
+        assertEquals("1 / 3 файлов",row.name)
+        assertEquals(15L,row.bytes)
+        assertTrue(row.unfinished)
+        assertEquals("PENDING",row.state)
     }
     @Test fun deniedCleanupLeavesHistory()=runBlocking<Unit> {
         copyImport("old","a",1)
