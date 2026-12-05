@@ -309,6 +309,7 @@ class MainActivity : FragmentActivity() {
                                 onShare = { ids -> if (canUseImportUi()) exportInbox.offer(ids,copyOnly=true) },
                                 onExportSelection = { session,copy -> if(canUseImportUi())exportInbox.offerSelection(session,copy) },
                                 onOpenImportBatch = { id -> if(canUseImportUi()){queueBatch=id;queueOpen=true} },
+                                onOpenImportQueue = { if(canUseImportUi()){queueBatch=null;queueOpen=true} },
                                 onOpenExportBatch = { id -> if(canUseImportUi())exportInbox.offerHistory(id) },
                                 importPanel = if (canUseImportUi()) { {
                                     ImportCompactPanel(arcanum.catalog.importDao(), arcanum.importRuntime) {

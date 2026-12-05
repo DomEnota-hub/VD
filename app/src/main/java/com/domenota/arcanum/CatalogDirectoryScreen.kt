@@ -30,13 +30,23 @@ import java.util.UUID
 
 @Composable
 internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,authorized: () -> Boolean,
-    modifier: Modifier=Modifier,onExport: ((List<String>)->Unit)?=null,onShare: ((List<String>)->Unit)?=null,onExportSelection: ((String,Boolean)->Unit)?=null) {
+    modifier: Modifier=Modifier,onExport: ((List<String>)->Unit)?=null,onShare: ((List<String>)->Unit)?=null,onExportSelection: ((String,Boolean)->Unit)?=null,
+    mainCollections: Boolean=false,searchRequest: Int=0,createRequest: Int=0) {
     val dao=catalog.relationsDao()
     var term by rememberSaveable(kind) { mutableStateOf("") }
     var offset by rememberSaveable(kind) { mutableIntStateOf(0) }
     var rows by remember(kind) { mutableStateOf(emptyList<DirectoryRow>()) }
     var selected by remember(kind) { mutableStateOf<DirectoryRow?>(null) }
     var editor by remember(kind) { mutableStateOf<String?>(null) }
+    var searchOpen by remember(kind) {mutableStateOf(!mainCollections || term.isNotBlank())}
+    var handledSearch by remember(kind) {mutableIntStateOf(searchRequest)}
+    var handledCreate by remember(kind) {mutableIntStateOf(createRequest)}
+    LaunchedEffect(searchRequest,mainCollections) {
+        if(mainCollections && handledSearch!=searchRequest) {handledSearch=searchRequest;searchOpen=!searchOpen}
+    }
+    LaunchedEffect(createRequest,mainCollections) {
+        if(mainCollections && handledCreate!=createRequest) {handledCreate=createRequest;if(authorized())editor=""}
+    }
     var merge by remember(kind) {mutableStateOf<DirectoryRow?>(null)}
     var deletion by remember(kind) { mutableStateOf<DirectoryRow?>(null) }
     var failure by remember { mutableStateOf(false) }
@@ -97,9 +107,9 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
                 seriesContext=kind=="COLLECTION" && group.kind=="SERIES")
         }
     } else Column(modifier,verticalArrangement=Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment=Alignment.CenterVertically) {
+        if(searchOpen || term.isNotBlank() || !mainCollections) Row(verticalAlignment=Alignment.CenterVertically) {
             OutlinedTextField(term,{term=it.take(120);offset=0},singleLine=true,placeholder={Text("Поиск")},leadingIcon={Icon(Icons.Default.Search,null)},shape=RoundedCornerShape(13.dp),modifier=Modifier.weight(1f))
-            IconButton(onClick={editor=""}) {Icon(Icons.Default.Add,"Создать")}
+            if(!mainCollections) IconButton(onClick={if(authorized())editor=""}) {Icon(Icons.Default.Add,"Создать")}
             if(kind=="PERSON") IconButton(onClick={peopleGrid=!peopleGrid}) {Icon(if(peopleGrid) Icons.Default.ViewList else Icons.Default.GridView,"Вид")}
         }
         if(kind in setOf("TAG","PERSON")) FilterChip(unused,{unused=!unused},{Text("Без материалов")})

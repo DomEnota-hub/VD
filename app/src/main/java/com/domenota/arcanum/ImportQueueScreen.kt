@@ -33,22 +33,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun ImportCompactPanel(dao: ImportDao, runtime: ImportRuntime, onOpen: (String?) -> Unit) {
     val runs by runtime.runs.collectAsState()
-    var recent by remember(dao) { mutableStateOf(false) }
-    LaunchedEffect(dao) {
-        try { dao.observeRecentBatches(1).collect { recent = it.isNotEmpty() } }
-        catch (c: CancellationException) { throw c }
-        catch (_: Exception) { recent = true } // Queue screen can report the read error.
-    }
-    if (runs.isEmpty() && recent) {
-        TextButton(onClick={onOpen(null)},modifier=Modifier,
-            contentPadding=PaddingValues(horizontal=8.dp,vertical=0.dp)) {
-            Icon(Icons.Outlined.History,null,modifier=Modifier.size(18.dp),tint=MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.import_queue_title),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.width(4.dp))
-            Icon(Icons.Default.ChevronRight,null,modifier=Modifier.size(16.dp),tint=MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    } else if (runs.isNotEmpty()) {
+    if (runs.isNotEmpty()) {
         Card(onClick = { onOpen(runs.firstOrNull()?.batchId) },shape=RoundedCornerShape(12.dp)) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(stringResource(R.string.import_queue_title), style = MaterialTheme.typography.bodyMedium)

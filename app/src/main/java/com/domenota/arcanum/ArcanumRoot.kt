@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.rememberScrollState
@@ -19,7 +18,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.domenota.arcanum.database.CatalogDatabase
@@ -48,10 +46,14 @@ fun ArcanumRoot(
     importPanel: (@Composable () -> Unit)? = null,
     libraryAuthorized: (() -> Boolean)? = null,
     onOpenImportBatch: ((String)->Unit)?=null,
-    onOpenExportBatch: ((String)->Unit)?=null
+    onOpenExportBatch: ((String)->Unit)?=null,
+    onOpenImportQueue: (() -> Unit)? = null
 ) {
     var destination by rememberSaveable { mutableStateOf(Destination.LIBRARY) }
     val drawer = rememberDrawerState(DrawerValue.Closed)
+    val mainLibrary = destination == Destination.LIBRARY || destination == Destination.COLLECTIONS
+    var searchRequest by remember { mutableIntStateOf(0) }
+    var createRequest by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val context=androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(catalog,libraryAuthorized) {
@@ -71,10 +73,9 @@ fun ArcanumRoot(
         drawerState = drawer,
         gesturesEnabled = !chrome.hidden,
         drawerContent = {
-            val dark = MaterialTheme.colorScheme.background.luminance() < .5f
-            val panel = if (dark) Color(0xFF191A1F) else MaterialTheme.colorScheme.surface
-            val foreground = if (dark) Color(0xFFF0EFF4) else MaterialTheme.colorScheme.onSurface
-            val accent = if (dark) Color(0xFFE8BC65) else MaterialTheme.colorScheme.primary
+            val panel = MaterialTheme.colorScheme.surface
+            val foreground = MaterialTheme.colorScheme.onSurface
+            val accent = MaterialTheme.colorScheme.primary
             ModalDrawerSheet(Modifier.fillMaxWidth(.85f).widthIn(max = 360.dp),
                 drawerShape = RoundedCornerShape(0.dp), drawerContainerColor = panel,
                 drawerContentColor = foreground) {
@@ -90,23 +91,30 @@ fun ArcanumRoot(
                             scope.launch { drawer.close() }; onLock()
                         }, shape = RoundedCornerShape(12.dp),
                             colors = IconButtonDefaults.filledIconButtonColors(containerColor = accent,
-                                contentColor = if (dark) Color.Black else MaterialTheme.colorScheme.onPrimary)) {
+                                contentColor = MaterialTheme.colorScheme.onPrimary)) {
                             Icon(Icons.Default.Lock, stringResource(R.string.security_lock_now))
                         }
                     }
                     val sections = listOf(
-                        "Медиатека" to listOf(Destination.LIBRARY,Destination.FAVORITES,Destination.CONTINUE,Destination.MARKERS),
-                        "Организация" to listOf(Destination.CATEGORIES,Destination.COLLECTIONS,Destination.PEOPLE,Destination.TAGS),
+                        "Медиатека" to listOf(Destination.LIBRARY,Destination.CONTINUE,Destination.FAVORITES),
+                        "Организация" to listOf(Destination.CATEGORIES,Destination.TAGS,Destination.PEOPLE,Destination.MARKERS),
                         "Управление" to listOf(Destination.TRASH,Destination.JOURNAL,Destination.SETTINGS,Destination.ABOUT)
                     )
                     sections.forEachIndexed { index, (label, destinations) ->
                         if(index>0)HorizontalDivider(Modifier.padding(horizontal=12.dp,vertical=6.dp),color=foreground.copy(alpha=.09f))
                         Text(label,style=MaterialTheme.typography.labelMedium,color=foreground.copy(alpha=.62f),
                             modifier=Modifier.padding(start=16.dp,top=6.dp,bottom=3.dp))
+                        if (index == 2 && onOpenImportQueue != null) {
+                            NavigationDrawerItem(label={Text("Импорт")}, selected=false,
+                                onClick={scope.launch { drawer.close() }; onOpenImportQueue()},
+                                icon={Icon(Icons.Outlined.FileDownload,null)}, shape=RoundedCornerShape(12.dp),
+                                colors=NavigationDrawerItemDefaults.colors(unselectedContainerColor=Color.Transparent),
+                                modifier=Modifier.height(48.dp))
+                        }
                         destinations.forEach { item ->
                         NavigationDrawerItem(
-                            label = { Text(stringResource(item.title)) },
-                            selected = destination == item,
+                            label = { Text(if(item == Destination.MARKERS) "Закладки PDF" else stringResource(item.title)) },
+                            selected = destination == item || (item == Destination.LIBRARY && mainLibrary),
                             onClick = { destination = item; scope.launch { drawer.close() } },
                             icon = { Icon(when (item) {
                                 Destination.LIBRARY -> Icons.Outlined.GridView
@@ -124,7 +132,7 @@ fun ArcanumRoot(
                             }, null) },
                             shape = RoundedCornerShape(12.dp),
                             colors = NavigationDrawerItemDefaults.colors(
-                                selectedContainerColor = accent.copy(alpha = .14f),
+                                selectedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
                                 unselectedContainerColor = Color.Transparent,
                                 selectedTextColor = accent, selectedIconColor = accent,
                                 unselectedTextColor = foreground, unselectedIconColor = foreground),
@@ -139,18 +147,19 @@ fun ArcanumRoot(
         Scaffold(
             topBar = {
                 if(!chrome.hidden) TopAppBar(
-                    title = { Text(stringResource(if (destination == Destination.LIBRARY) R.string.app_name else destination.title),fontWeight=FontWeight.Medium,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+                    title = { Text(stringResource(if (mainLibrary) R.string.app_name else destination.title),fontWeight=FontWeight.Medium,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                     navigationIcon = { IconButton(onClick = { scope.launch { drawer.open() } }) {
                         Icon(Icons.Default.Menu, contentDescription = stringResource(R.string.menu),modifier=Modifier.size(24.dp))
                     } },
+                    actions = { if(mainLibrary) IconButton(onClick={searchRequest++}) { Icon(Icons.Outlined.Search,"Поиск") } },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
                 )
             },
             floatingActionButton = {
-                if (!chrome.selecting && destination == Destination.LIBRARY && onImportFiles != null && !catalogError) {
-                    FloatingActionButton(onClick = onImportFiles, shape=RoundedCornerShape(15.dp), containerColor = MaterialTheme.colorScheme.primary,
+                if (!chrome.hidden && mainLibrary && !catalogError && (destination == Destination.COLLECTIONS || onImportFiles != null)) {
+                    FloatingActionButton(onClick = { if(destination == Destination.COLLECTIONS) createRequest++ else onImportFiles?.invoke() }, shape=RoundedCornerShape(15.dp), containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary) {
-                        Icon(Icons.Default.Add, contentDescription = stringResource(R.string.import_files))
+                        Icon(Icons.Default.Add, contentDescription = if(destination == Destination.COLLECTIONS) "Создать коллекцию" else stringResource(R.string.import_files))
                     }
                 }
             },
@@ -158,6 +167,13 @@ fun ArcanumRoot(
         ) { insets ->
             Column(Modifier.fillMaxSize().padding(insets).padding(horizontal = 12.dp, vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (mainLibrary && !chrome.hidden) {
+                    TabRow(selectedTabIndex=if(destination==Destination.LIBRARY) 0 else 1,
+                        containerColor=MaterialTheme.colorScheme.background) {
+                        Tab(selected=destination==Destination.LIBRARY,onClick={destination=Destination.LIBRARY},text={Text("Материалы",maxLines=1)})
+                        Tab(selected=destination==Destination.COLLECTIONS,onClick={destination=Destination.COLLECTIONS},text={Text("Коллекции",maxLines=1)})
+                    }
+                }
                 when (destination) {
                     Destination.LIBRARY -> {
                         if(!chrome.selecting) {
@@ -170,11 +186,9 @@ fun ArcanumRoot(
                             Text(stringResource(R.string.loading))
                         }
                         else {
-                            if(!chrome.selecting) Text(pluralStringResource(R.plurals.material_count, count!!, count!!),
-                                style = MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
                             val gate = libraryAuthorized
                             if (gate != null && gate()) {
-                                LibraryBrowser(catalog, LibraryScope.ALL, gate, Modifier.weight(1f), onExport = onExport,onShare=onShare,onExportSelection=onExportSelection)
+                                LibraryBrowser(catalog, LibraryScope.ALL, gate, Modifier.weight(1f), onExport = onExport,onShare=onShare,onExportSelection=onExportSelection,mainLibrary=true,searchRequest=searchRequest)
                             } else if (count == 0) EmptyState(stringResource(R.string.empty_library))
                         }
                     }
@@ -194,7 +208,8 @@ fun ArcanumRoot(
                         if(gate!=null && gate()) CatalogDirectoryScreen(catalog,when(destination) {
                             Destination.CATEGORIES -> "CATEGORY";Destination.TAGS -> "TAG"
                             Destination.PEOPLE -> "PERSON";else -> "COLLECTION"
-                        },gate,Modifier.weight(1f),onExport,onShare,onExportSelection)
+                        },gate,Modifier.weight(1f),onExport,onShare,onExportSelection,
+                            mainCollections=destination==Destination.COLLECTIONS,searchRequest=searchRequest,createRequest=createRequest)
                     }
                     Destination.MARKERS -> {
                         val gate=libraryAuthorized

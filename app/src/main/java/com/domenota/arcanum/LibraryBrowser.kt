@@ -68,7 +68,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                             onExport: ((List<String>) -> Unit)? = null, onShare: ((List<String>) -> Unit)? = null,onExportSelection: ((String,Boolean)->Unit)?=null,
                             collectionId: String? = null, personId: String? = null,
                             withoutCategory: Boolean = false, personLinks: String = "ALL", seriesContext: Boolean = false,
-                            compactAnnotationToggle: Boolean = false) {
+                            compactAnnotationToggle: Boolean = false, mainLibrary: Boolean = false, searchRequest: Int = 0) {
     val context = LocalContext.current
     val preferences = remember(context) { context.getSharedPreferences("library_display", android.content.Context.MODE_PRIVATE) }
     val retention=remember(context,section) {readTrashRetention(context)}
@@ -83,6 +83,10 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     var ascending by session.ascending;var advanced by session.filters
     var showFilters by remember {mutableStateOf(false)}
     var searchOpen by remember(session){mutableStateOf(typed.isNotBlank())}
+    var handledSearch by remember(session) {mutableIntStateOf(searchRequest)}
+    LaunchedEffect(searchRequest,mainLibrary) {
+        if(mainLibrary && handledSearch!=searchRequest) {handledSearch=searchRequest;searchOpen=!searchOpen}
+    }
     var annotationResults by remember {mutableStateOf(false)}
     val gridState=rememberLazyGridState(session.firstIndex,session.firstOffset)
     LaunchedEffect(gridState) {snapshotFlow {gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset}.collect {
@@ -186,21 +190,27 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
             Text("Фильтры: $additionalFilters",modifier=Modifier.weight(1f),style=MaterialTheme.typography.bodySmall)
             IconButton(onClick={advanced=LibraryQuery()}) {Icon(Icons.Outlined.Clear,"Сбросить фильтры")}
         }
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            LibraryKind.entries.forEach { value ->
-                FilterChip(selected = kind == value, onClick = { kind = value }, label = {
-                    Text(stringResource(when (value) {
-                        LibraryKind.ALL -> R.string.import_all_type
-                        LibraryKind.IMAGE -> R.string.import_images
-                        LibraryKind.VIDEO -> R.string.import_videos
-                        LibraryKind.PDF -> R.string.library_pdf
-                    }))
-                })
-            }
-        }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            CatalogAction(Icons.Outlined.Search,"Поиск"){searchOpen=!searchOpen}
+            var kindMenu by remember {mutableStateOf(false)}
+            @Composable fun kindLabel(value: LibraryKind): String = stringResource(when(value) {
+                LibraryKind.ALL -> R.string.import_all_type
+                LibraryKind.IMAGE -> R.string.import_images
+                LibraryKind.VIDEO -> R.string.import_videos
+                LibraryKind.PDF -> R.string.library_pdf
+            })
+            Box(Modifier.weight(1f)) {
+                TextButton(onClick={kindMenu=true},contentPadding=PaddingValues(horizontal=4.dp)) {
+                    Text(kindLabel(kind),maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f,fill=false))
+                    Icon(Icons.Outlined.ArrowDropDown,"Тип материалов",modifier=Modifier.size(20.dp))
+                }
+                DropdownMenu(kindMenu,{kindMenu=false}) {
+                    LibraryKind.entries.forEach { value ->
+                        DropdownMenuItem(text={Text(kindLabel(value))},onClick={kind=value;kindMenu=false},
+                            trailingIcon={if(kind==value)Icon(Icons.Default.Check,null)})
+                    }
+                }
+            }
+            if(!mainLibrary) CatalogAction(Icons.Outlined.Search,"Поиск"){searchOpen=!searchOpen}
             IconButton(onClick={showFilters=true}) {
                 BadgedBox(badge={if(additionalFilters>0)Badge {Text(additionalFilters.toString())}}) {
                     Icon(Icons.Outlined.FilterAlt,"Расширенные фильтры",tint=if(additionalFilters>0)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
@@ -229,7 +239,6 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                     }
                 }
             }
-            Spacer(Modifier.weight(1f))
             if(compactAnnotationToggle && section!=LibraryScope.TRASH) IconButton(onClick={annotationResults=!annotationResults}) {
                 Icon(if(annotationResults)Icons.Default.GridView else Icons.Default.BookmarkBorder,
                     if(annotationResults)"Материалы" else "Закладки материалов",
@@ -292,7 +301,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 }
             }) {Text("Продолжить сериал")}
         }
-        if(!selecting && section!=LibraryScope.TRASH && !compactAnnotationToggle) TabRow(selectedTabIndex=if(annotationResults)1 else 0,containerColor=MaterialTheme.colorScheme.background) {
+        if(!selecting && !mainLibrary && section!=LibraryScope.TRASH && !compactAnnotationToggle) TabRow(selectedTabIndex=if(annotationResults)1 else 0,containerColor=MaterialTheme.colorScheme.background) {
             Tab(selected=!annotationResults,onClick={annotationResults=false},text={Text("Материалы",maxLines=1)})
             Tab(selected=annotationResults,onClick={annotationResults=true},text={Text("Закладки",maxLines=1)})
         }
@@ -306,7 +315,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
             }
             is LoadState.NotLoading -> if (media.itemCount == 0) ArcanumEmptyState(
                 title=if(!hasSearchConstraints && nestedContext) "Нет связанных материалов" else stringResource(if(hasSearchConstraints) R.string.library_no_matches else if(section==LibraryScope.ALL) R.string.empty_library else R.string.empty_section),
-                description=if(hasSearchConstraints) "Измените запрос или фильтры" else if(nestedContext) "Материалы с этой связью появятся здесь." else "",
+                description="",
                 icon=when(section){
                     LibraryScope.FAVORITES->Icons.Outlined.FavoriteBorder
                     LibraryScope.CONTINUE->Icons.Outlined.PlayCircleOutline
@@ -319,7 +328,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
             items(media.itemCount, key = media.itemKey { it.id }) { index ->
                 val item = media[index]
                 if (item != null) {
-                    Card(shape=RoundedCornerShape(11.dp),modifier=Modifier.combinedClickable(onClick={if(isAuthorized()) {
+                    Card(shape=RoundedCornerShape(14.dp),modifier=Modifier.combinedClickable(onClick={if(isAuthorized()) {
                         keyboard?.hide()
                         if(selecting)selectItem(item)
                         else if(item.kind in setOf("IMAGE","VIDEO","PDF")){autoPlay=false;viewing=item} else selected=item
