@@ -30,15 +30,22 @@ internal class MoveOwner: ViewModel() {
 
 @Composable
 internal fun MoveConfirmation(owner: MoveOwner,onConfirm: () -> Unit,onGrantWrite: () -> Unit,showMessage:Boolean=true) {
+    val context=androidx.compose.ui.platform.LocalContext.current
     val row=owner.target
     if(row!=null && !owner.busy && owner.prepared==null && owner.message==null) AlertDialog(onDismissRequest=owner::cancelTarget,
         title={Text("Завершить перенос?")},
         text={Text(row.originalName)},
         confirmButton={TextButton(enabled=!owner.busy,onClick=onConfirm) {Text("Проверить и переместить")}},
         dismissButton={TextButton(enabled=!owner.busy,onClick=owner::cancelTarget) {Text("Оставить оригинал")}})
-    if(showMessage)owner.message?.let { message -> AlertDialog(onDismissRequest={owner.message=null},
+    if(showMessage && row==null)owner.message?.let { message ->
+        LaunchedEffect(message) {
+            android.widget.Toast.makeText(context,message,android.widget.Toast.LENGTH_LONG).show()
+            owner.message=null
+        }
+    }
+    if(showMessage && row!=null)owner.message?.let { message -> AlertDialog(onDismissRequest={owner.message=null},
         title={Text("Перенос")},text={Text(message)},
         confirmButton={TextButton(onClick={owner.message=null}) {Text("Понятно")}},
         dismissButton={if(row!=null && !owner.busy && owner.prepared==null &&
-            android.net.Uri.parse(row.sourceUri).authority=="com.android.externalstorage.documents") TextButton(onClick={owner.message=null;onGrantWrite()}) {Text("Выбрать тот же файл с правом записи")}}) }
+            supportedMoveDocument(context,android.net.Uri.parse(row.sourceUri))) TextButton(onClick={owner.message=null;onGrantWrite()}) {Text("Выбрать тот же файл с правом записи")}}) }
 }

@@ -303,7 +303,7 @@ internal fun ImportQueueScreen(
                 }
                 if (active == null && work == 0 && value.runState == "READY" && !moveBusy) {
                     nextMove?.let { row ->
-                        if (onFinishMove != null && TransferAcceptance.EXTERNAL_SOURCE_REMOVAL) {
+                        if (onFinishMove != null && TransferAcceptance.EXTERNAL_SOURCE_REMOVAL && (row.sourceUri.startsWith("content://media/") || supportedMoveDocument(context,android.net.Uri.parse(row.sourceUri)))) {
                             if (!row.sourceUri.startsWith("content://media/")) Text(row.originalName, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Button(onClick = { if (isAuthorized()) onFinishMove(row) },
                                 enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Завершить перенос") }
@@ -335,7 +335,7 @@ internal fun ImportQueueScreen(
                 val currentId=active?.progress?.itemId
                 val unresolved=page.filter { it.id!=currentId && (it.state !in setOf("COMPLETED","SOURCE_RETAINED","SKIPPED") || (it.state=="SOURCE_RETAINED" && it.errorCode=="SOURCE_DELETE_NOT_ENABLED")) }
                 val doneRows=page.filter { it.id!=currentId && it.state in setOf("COMPLETED","SOURCE_RETAINED","SKIPPED") && !(it.state=="SOURCE_RETAINED" && it.errorCode=="SOURCE_DELETE_NOT_ENABLED") }
-                item {
+                if(unresolved.isNotEmpty()) item {
                     TextButton(onClick={showWaiting=!showWaiting}) {
                         Text(if(showWaiting)"Скрыть очередь" else "В очереди")
                         Spacer(Modifier.width(6.dp));Icon(if(showWaiting)Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,null)
@@ -369,7 +369,7 @@ internal fun ImportQueueScreen(
                         }
                     }
                 }
-                item {
+                if(doneRows.isNotEmpty()) item {
                     TextButton(onClick={showFinished=!showFinished}) {
                         Text("Обработано · ${value?.let{it.completedCount+it.retainedCount+it.skippedCount} ?: 0}")
                         Spacer(Modifier.width(6.dp));Icon(if(showFinished)Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,null)

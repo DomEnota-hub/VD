@@ -48,7 +48,7 @@ internal class AndroidMoveSources(context: Context, override val route: SourceRe
     private val resolver = app.contentResolver
 
     private fun document(uri: Uri): String {
-        require(uri.scheme == "content" && uri.authority == "com.android.externalstorage.documents" &&
+        require(uri.scheme == "content" && supportedMoveDocument(app,uri) &&
             DocumentsContract.isDocumentUri(app, uri) && uri.pathSegments.size == 2 &&
             uri.pathSegments[0] == "document" && uri.query == null && uri.fragment == null)
         require(resolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission && it.isWritePermission })

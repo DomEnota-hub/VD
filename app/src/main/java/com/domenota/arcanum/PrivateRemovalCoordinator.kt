@@ -12,6 +12,7 @@ import java.nio.file.LinkOption.NOFOLLOW_LINKS
 /** Explicit, journaled private removal. No external delete or background purge. */
 internal class PrivateRemovalCoordinator(context: Context,private val db: CatalogDatabase,
     private val authorized: ()->Boolean) {
+    private val diagnostics=(context.applicationContext as? ArcanumApplication)?.diagnostics
     private val files=PrivateFileStore(context.applicationContext)
     private val dao=db.privateRemovalDao()
     private suspend fun access() {
@@ -20,8 +21,16 @@ internal class PrivateRemovalCoordinator(context: Context,private val db: Catalo
     }
     suspend fun purge(id: String,stamp: Long): Boolean=TransferCoordinator.consumer.withLock {
         access();check(TransferAcceptance.PERMANENT_TRASH_PURGE)
-        val record=dao.preparePurge(id,stamp,System.currentTimeMillis(),authorized)
-        deleteOwned(record)
+        diagnostics?.record(DiagnosticArea.STORAGE,DiagnosticEvent.PURGE_STARTED)
+        try {
+            val record=dao.preparePurge(id,stamp,System.currentTimeMillis(),authorized)
+            val ok=deleteOwned(record)
+            diagnostics?.record(DiagnosticArea.STORAGE,if(ok) DiagnosticEvent.PURGE_FINISHED else DiagnosticEvent.PURGE_FAILED)
+            ok
+        } catch(c:CancellationException){throw c} catch(e:Exception){
+            diagnostics?.record(DiagnosticArea.STORAGE,DiagnosticEvent.PURGE_FAILED)
+            throw e
+        }
     }
     /** Bounded keyset pages; selection rows cascade only for completed removals. */
     suspend fun purgeSelection(session: String): Pair<Int,Int> {

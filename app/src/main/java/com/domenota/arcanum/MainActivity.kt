@@ -252,7 +252,7 @@ class MainActivity : FragmentActivity() {
                                     val journal=arcanum.diagnostics
                                     val report=diagnosticReport(pending.second,DiagnosticBuild(BuildConfig.VERSION_NAME,
                                         BuildConfig.VERSION_CODE,BuildConfig.SOURCE_COMMIT,Build.VERSION.SDK_INT,Build.MODEL),
-                                        journal.snapshot(),journal.droppedCount()).toByteArray(Charsets.UTF_8)
+                                        journal.snapshot(),journal.droppedCount(),journal.crashDetails()).toByteArray(Charsets.UTF_8)
                                     if(!canUseImportUi())throw ImportAccessDenied()
                                     val stream=contentResolver.openOutputStream(pending.first,"w") ?: error("DESTINATION_UNAVAILABLE")
                                     stream.use { out ->
@@ -532,7 +532,7 @@ class MainActivity : FragmentActivity() {
         if (!canUseImportUi() || moveOwner.busy) return
         val row = moveOwner.target ?: return
         val uri = Uri.parse(row.sourceUri)
-        if (uri.authority != "com.android.externalstorage.documents") {
+        if (!supportedMoveDocument(this,uri)) {
             moveOwner.message = "Этот источник не предоставляет поддерживаемый точный доступ для переноса. Оригинал сохранён."
             return
         }
@@ -574,7 +574,7 @@ class MainActivity : FragmentActivity() {
                         moveSystemLauncher.launch(IntentSenderRequest.Builder(pending.request.intentSender).build())
                         requestHandedOff=true
                     }
-                    uri.authority == "com.android.externalstorage.documents" -> {
+                    supportedMoveDocument(this@MainActivity,uri) -> {
                         moveOwner.writeResult?.let { payload ->
                             require(payload.data == uri) { "SOURCE_URI_MISMATCH" }
                             val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
@@ -591,7 +591,12 @@ class MainActivity : FragmentActivity() {
                         moveOwner.messageBatch=row.batchId
                         moveOwner.message="Перемещено: $removed из $total. Не подтверждённые исходники сохранены."
                     }
-                    else -> moveOwner.message = "Провайдер или версия Android не поддерживают безопасный маршрут. Оригинал сохранён."
+                    else -> {
+                        arcanum.diagnostics.record(DiagnosticArea.MOVE,DiagnosticEvent.MOVE_ROUTE_UNSUPPORTED,row.batchId)
+                        moveOwner.messageBatch=row.batchId
+                        moveOwner.target=null
+                        moveOwner.message = "Источник не поддерживает безопасное удаление. Оригинал сохранён."
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 if(!requestHandedOff)recoverAbandonedMove()

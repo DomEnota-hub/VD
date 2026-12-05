@@ -53,7 +53,7 @@ internal class IncomingImport internal constructor(val kind: IncomingImportKind,
         if(payload.flags and required!=required || payload.flags and Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION==0)return
         for(uri in documentResultUris(payload)) {
             if(!authorized())throw ImportAccessDenied()
-            if(uri.toString() !in selected || uri.authority!="com.android.externalstorage.documents" ||
+            if(uri.toString() !in selected || !supportedMoveDocument(context,uri) ||
                 !android.provider.DocumentsContract.isDocumentUri(context,uri))continue
             try {context.contentResolver.takePersistableUriPermission(uri,required)}
             catch(_:SecurityException){ /* No grant: the original must remain until separately authorized. */ }

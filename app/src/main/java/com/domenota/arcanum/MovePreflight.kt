@@ -38,7 +38,7 @@ internal suspend fun inspectMoveSources(context:Context,sources:List<ImportSourc
                     catch(_:Exception){unsupported++}
                 }
             }
-            uri.authority=="com.android.externalstorage.documents" && DocumentsContract.isDocumentUri(context,uri) &&
+            supportedMoveDocument(context,uri) && DocumentsContract.isDocumentUri(context,uri) &&
                 path.size==2 && path[0]=="document" && uri.query==null && uri.fragment==null -> {
                 val supports=runCatching {
                     resolver.query(uri,arrayOf(DocumentsContract.Document.COLUMN_FLAGS),null,null,null)?.use { c ->

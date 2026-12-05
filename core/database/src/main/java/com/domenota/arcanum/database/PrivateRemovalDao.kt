@@ -58,6 +58,12 @@ abstract class PrivateRemovalDao {
     @Query("UPDATE export_items SET state='MOVED',errorCode=NULL WHERE id=:id AND state='SOURCE_RETAINED' AND destinationUri IS NOT NULL")
     protected abstract suspend fun moved(id: String): Int
 
+    @Query("""UPDATE import_items SET errorCode='MOVE_SOURCE_SKIPPED'
+        WHERE id=:id AND state='SOURCE_RETAINED' AND errorCode='SOURCE_DELETE_NOT_ENABLED'
+        AND EXISTS (SELECT 1 FROM import_batches b WHERE b.id=import_items.batchId AND b.mode='MOVE' AND b.runState='READY')
+        AND NOT EXISTS (SELECT 1 FROM source_removal_attempts a WHERE a.itemId=:id AND a.state!='RETAINED')""")
+    protected abstract suspend fun abandonUnstartedMoveForPurge(id:String):Int
+
     private suspend fun checkSource(row: MediaEntity,except: String?) {
         check(row.storageName=="${row.id}.bin" && row.id.matches(Regex("[A-Za-z0-9_-]{1,100}")))
         check(row.sizeBytes>=0 && row.sha256?.matches(Regex("[0-9a-f]{64}"))==true)
@@ -73,6 +79,7 @@ abstract class PrivateRemovalDao {
         requireCatalogAccess(authorized);require(now>=0 && stamp>=0)
         val row=requireNotNull(media(id))
         check(row.trashedAt==stamp)
+        abandonUnstartedMoveForPurge(id)
         checkSource(row,null)
         val existing=find(id)
         if(existing!=null) {
