@@ -134,6 +134,26 @@ class SecurityViewModelTest {
         } finally { vm.invalidateSession(); Dispatchers.resetMain() }
     }
 
+    @Test fun cancelledReauthorizationCannotGrantConfigurationPermit() = runTest {
+        val (manager,setup)=configured(ProtectionMode.BIOMETRIC_PIN)
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val vm=SecurityViewModel(app,manager,setup,SecurityOptionsStore(app)){now}
+        try {
+            vm.enterForeground(true)
+            vm.beginChange()
+            assertTrue(vm.authorizeChangeBiometric())
+            assertTrue(vm.reauthorizationPromptWaiting)
+            assertTrue(vm.cancelReauthorizationPrompt())
+            assertFalse(vm.reauthorizationPromptWaiting)
+            assertFalse(vm.busy)
+            assertFalse(vm.authorizeChangeBiometric())
+            vm.biometricSucceeded()
+            assertEquals(ChangeStage.VERIFY_CURRENT,vm.changeStage)
+            assertFalse(vm.applyChange(ProtectionMode.NONE,null,null))
+            assertEquals(ProtectionMode.BIOMETRIC_PIN,manager.state.value.mode)
+        }finally{vm.invalidateSession();Dispatchers.resetMain()}
+    }
+
     @Test fun modeChangeCannotStartBeforeCurrentMethodIsVerified() = runTest {
         val (manager, setup) = configured(ProtectionMode.PIN)
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))

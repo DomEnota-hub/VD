@@ -121,7 +121,7 @@ private fun FilterSection(title: String,count: Int,content: @Composable ColumnSc
     OutlinedTextField(value,{onChange(it.filter(Char::isDigit).take(16))},label={Text(label)},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
 }
 @Composable private fun FilterSwitch(label: String,value: Boolean,onChange: (Boolean)->Unit) {
-    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {Text(label,Modifier.weight(1f));Switch(value,onChange)}
+    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {Text(label,Modifier.weight(1f));ArcanumSwitch(value,onChange)}
 }
 @Composable
 internal fun FilterDirectoryChoice(catalog: CatalogDatabase,kind: String,selected: String?,authorized: ()->Boolean,direct:Boolean=false,onChange: (String?)->Unit) {

@@ -41,6 +41,52 @@ abstract class CatalogRelationsDao {
         requireCatalogAccess(authorized)
         return id
     }
+    @Query("SELECT id FROM people WHERE normalizedName=:key UNION SELECT personId FROM person_aliases WHERE normalizedName=:key LIMIT 2")
+    protected abstract suspend fun exactPeople(key:String):List<String>
+    @Query("SELECT id FROM tags WHERE replace(normalizedName,'ё','е')=:key UNION SELECT tagId FROM tag_aliases WHERE normalizedName=:key LIMIT 2")
+    protected abstract suspend fun exactTagsForAssignment(key:String):List<String>
+    @Query("SELECT id FROM categories WHERE normalizedName=:key ORDER BY id LIMIT 2")
+    protected abstract suspend fun exactCategories(key:String):List<String>
+    @Query("SELECT id FROM collections WHERE kind='PLAIN' AND normalizedName=:key ORDER BY id LIMIT 2")
+    protected abstract suspend fun exactPlainCollections(key:String):List<String>
+
+    @Transaction
+    open suspend fun assignmentMatches(kind:String,name:String,authorized:()->Boolean):List<String> {
+        requireCatalogAccess(authorized)
+        val key=catalogKey(name)
+        val matches=when(kind) {
+            "TAG"->exactTagsForAssignment(key)
+            "PERSON"->exactPeople(key)
+            "CATEGORY"->exactCategories(key)
+            "COLLECTION"->exactPlainCollections(key)
+            else->error("Unsupported assignment")
+        }
+        requireCatalogAccess(authorized)
+        return matches
+    }
+
+    /** Recheck exact names/aliases inside the write transaction, not just
+     * the currently visible search page. Never overwrite an existing entity. */
+    @Transaction
+    open suspend fun createOrSelectAssignment(kind:String,name:String,authorized:()->Boolean):String {
+        requireCatalogAccess(authorized)
+        val clean=catalogName(name)
+        require(clean.length in 1..120)
+        val matches=assignmentMatches(kind,clean,authorized)
+        check(matches.size<=1) {"AMBIGUOUS_ASSIGNMENT"}
+        matches.firstOrNull()?.let {return it}
+        val id=UUID.randomUUID().toString()
+        when(kind) {
+            "TAG"->saveTag(id,clean,emptyList(),emptyList(),authorized)
+            "PERSON"->savePerson(PersonEntity(id,clean,catalogKey(clean)),emptyList(),emptyList(),authorized)
+            "CATEGORY"->saveCategory(CategoryEntity(id,clean),authorized)
+            "COLLECTION"->saveCollection(CollectionEntity(id,clean),authorized)
+            else->error("Unsupported assignment")
+        }
+        requireCatalogAccess(authorized)
+        return id
+    }
+
     @Query("SELECT * FROM people WHERE id=:id") abstract suspend fun person(id: String): PersonEntity?
     @Query("SELECT COUNT(*) FROM people WHERE normalizedName=:key AND id!=:except")
     abstract fun matchingPersonNames(key: String,except: String): Flow<Int>

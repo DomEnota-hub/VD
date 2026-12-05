@@ -55,11 +55,9 @@ fun ArcanumRoot(
     onCatalogPermissions: (() -> Unit)? = null
 ) {
     var destination by rememberSaveable { mutableStateOf(Destination.LIBRARY) }
-    var showDiagnostics by rememberSaveable { mutableStateOf(false) }
     var importExpanded by remember { mutableStateOf(false) }
     LaunchedEffect(destination) { importExpanded=false }
     androidx.activity.compose.BackHandler(importExpanded) { importExpanded=false }
-    androidx.activity.compose.BackHandler(destination==Destination.ABOUT && showDiagnostics) { showDiagnostics=false }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val mainLibrary = destination == Destination.LIBRARY || destination == Destination.COLLECTIONS
     var searchRequest by remember { mutableIntStateOf(0) }
@@ -262,15 +260,8 @@ fun ArcanumRoot(
                     Destination.ABOUT -> {
                         val gate=libraryAuthorized
                         val journal=(context.applicationContext as? ArcanumApplication)?.diagnostics
-                        if(showDiagnostics && gate!=null && gate() && journal!=null) {
-                            TextButton(onClick={showDiagnostics=false}) { Text("Назад") }
-                            DiagnosticScreen(journal,gate,onDiagnosticExport)
-                        } else {
-                            Text(stringResource(R.string.version, BuildConfig.VERSION_NAME))
-                            if(gate!=null && gate() && journal!=null)
-                                TextButton(onClick={if(gate())showDiagnostics=true}) { Text("Диагностика") }
-                            ComponentVersions()
-                        }
+                        if(gate!=null && gate())AboutScreen(gate,journal,onDiagnosticExport)
+                        else EmptyState(stringResource(R.string.empty_section))
                     }
                 }
             }

@@ -76,6 +76,20 @@ class SecuritySurfaceTest {
         compose.onNodeWithText(catalog).assertDoesNotExist()
     }
 
+    @Test fun sharedReauthorizationScreenUsesSamePinPadButDifferentRequest() {
+        compose.setContent {
+            ArcanumTheme {
+                AuthenticationScreen(AccessState(ProtectionMode.PIN,true,pinLength=4),
+                    false,false,0L,null,false,"Подтверждение","security_current_pin",
+                    {submittedPin=it},{},{},onClose={cancelled=true})
+            }
+        }
+        compose.onNodeWithTag("authentication_surface").assertExists()
+        compose.onNodeWithTag("security_current_pin").performTextInput("2468")
+        compose.runOnIdle{assertEquals("2468",submittedPin)}
+        compose.onNodeWithTag(SecurityTags.PIN).assertDoesNotExist()
+    }
+
     @Test fun pendingBiometricHasVisibleCancelActionAndNoCatalog() {
         access.value = AccessState(ProtectionMode.BIOMETRIC_PIN, false, pinLength = 4)
         step.value = SetupStep.COMPLETE

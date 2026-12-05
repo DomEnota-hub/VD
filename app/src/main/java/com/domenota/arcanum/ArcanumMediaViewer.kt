@@ -1,6 +1,13 @@
 package com.domenota.arcanum
 
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
+import android.os.Build
+import android.view.WindowManager
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.zIndex
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import android.net.Uri
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
@@ -75,21 +82,28 @@ internal fun ArcanumMediaViewer(
         }
     }
     var pagerReady by remember(ids) { mutableStateOf(false) }
-    var chrome by rememberSaveable { mutableStateOf(true) }
+    val chromeState=rememberSaveable { mutableStateOf(true) }
+    var chrome by chromeState
+    val chromeOpacity=remember { Animatable(1f) }
     var zoomed by remember { mutableStateOf(false) }
     var fullscreen by rememberSaveable(item.id) { mutableStateOf(false) }
     var locked by rememberSaveable(item.id) { mutableStateOf(false) }
+    LaunchedEffect(chrome,locked) {
+        if(chrome && !locked) {chromeOpacity.snapTo(0f);chromeOpacity.animateTo(1f,tween(180))}
+        else chromeOpacity.snapTo(0f)
+    }
     var landscape by rememberSaveable(item.id) { mutableStateOf(false) }
     var menu by remember(item.id) { mutableStateOf(false) }
     var info by remember(item.id) { mutableStateOf(false) }
     var photoRotation by rememberSaveable(item.id){mutableStateOf(0)}
-    var rotateVideo by rememberSaveable(item.id){mutableStateOf(false)}
+
     var repeatOne by remember(item.id){mutableStateOf(false)}
     var speed by remember(item.id){mutableStateOf(1f)}
     var audioTrackCount by remember(item.id){mutableStateOf(0)}
     var command by remember(item.id){mutableStateOf<Pair<Int,String>?>(null)}
     var commandSeq by remember(item.id){mutableStateOf(0)}
     val diagnostics=(prefetchContext.applicationContext as? ArcanumApplication)?.diagnostics
+    LaunchedEffect(chrome,locked,fullscreen){if(!chrome || locked || fullscreen)menu=false}
     LaunchedEffect(item.id){chrome=true;if(authorized())diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIEWER_OPENED,value=if(item.kind=="VIDEO")2L else 1L,verbose=true)}
     LaunchedEffect(chrome,locked,fullscreen){if(authorized())diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIEWER_CHROME,
         value=if(chrome && !locked)1L else 0L,total=if(fullscreen)1L else 0L,verbose=true)}
@@ -111,26 +125,70 @@ internal fun ArcanumMediaViewer(
         val view = LocalView.current
         val activity = remember(context) { context.findMlViewerActivity() }
         val window = (view.parent as? DialogWindowProvider)?.window
-        DisposableEffect(fullscreen, landscape, rotateVideo, activity, window) {
-            val previousOrientation = activity?.requestedOrientation
-            val bars = window?.let { WindowInsetsControllerCompat(it, view) }
-            if(rotateVideo && item.kind=="VIDEO")activity?.requestedOrientation=ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            if (fullscreen) {
-                activity?.requestedOrientation = if (landscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                    else ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-                bars?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                bars?.hide(WindowInsetsCompat.Type.systemBars())
-            }
+        val isLandscape=LocalConfiguration.current.orientation==Configuration.ORIENTATION_LANDSCAPE
+        // Explicit full-window geometry: only the overlays consume insets.
+        // Never modify FLAG_SECURE or transfer the viewer to a different Activity.
+        DisposableEffect(window,activity) {
+            val oldOrientation=activity?.requestedOrientation
+            val bars=window?.let{WindowInsetsControllerCompat(it,it.decorView)}
+            val oldBehavior=bars?.systemBarsBehavior
+            val oldStatusIcons=bars?.isAppearanceLightStatusBars
+            val oldNavIcons=bars?.isAppearanceLightNavigationBars
+            @Suppress("DEPRECATION")
+            val oldStatus=window?.statusBarColor
+            @Suppress("DEPRECATION")
+            val oldNav=window?.navigationBarColor
+            val oldStatusContrast=if(Build.VERSION.SDK_INT>=29)window?.isStatusBarContrastEnforced else null
+            val oldNavContrast=if(Build.VERSION.SDK_INT>=29)window?.isNavigationBarContrastEnforced else null
+            window?.setLayout(WindowManager.LayoutParams.MATCH_PARENT,WindowManager.LayoutParams.MATCH_PARENT)
             onDispose {
-                if(fullscreen || rotateVideo) {
-                    if(previousOrientation!=null)activity?.requestedOrientation = previousOrientation
-                    bars?.show(WindowInsetsCompat.Type.systemBars())
+                if(oldOrientation!=null)activity?.requestedOrientation=oldOrientation
+                if(window!=null && bars!=null) {
+                    @Suppress("DEPRECATION")
+                    if(oldStatus!=null)window.statusBarColor=oldStatus
+                    @Suppress("DEPRECATION")
+                    if(oldNav!=null)window.navigationBarColor=oldNav
+                    if(oldBehavior!=null)bars.systemBarsBehavior=oldBehavior
+                    if(oldStatusIcons!=null)bars.isAppearanceLightStatusBars=oldStatusIcons
+                    if(oldNavIcons!=null)bars.isAppearanceLightNavigationBars=oldNavIcons
+                    if(Build.VERSION.SDK_INT>=29) {
+                        if(oldStatusContrast!=null)window.isStatusBarContrastEnforced=oldStatusContrast
+                        if(oldNavContrast!=null)window.isNavigationBarContrastEnforced=oldNavContrast
+                    }
+                    bars.show(WindowInsetsCompat.Type.systemBars())
                 }
             }
         }
+        SideEffect {
+            if(window!=null) {
+                @Suppress("DEPRECATION")
+                window.statusBarColor=android.graphics.Color.TRANSPARENT
+                @Suppress("DEPRECATION")
+                window.navigationBarColor=android.graphics.Color.TRANSPARENT
+                if(Build.VERSION.SDK_INT>=29) {
+                    window.isStatusBarContrastEnforced=false
+                    window.isNavigationBarContrastEnforced=false
+                }
+                val bars=WindowInsetsControllerCompat(window,window.decorView)
+                bars.isAppearanceLightStatusBars=false
+                bars.isAppearanceLightNavigationBars=false
+                bars.systemBarsBehavior=WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                if(fullscreen || !chrome || locked)bars.hide(WindowInsetsCompat.Type.systemBars())
+                else if(isLandscape) {
+                    bars.hide(WindowInsetsCompat.Type.statusBars())
+                    if(item.kind=="VIDEO")bars.hide(WindowInsetsCompat.Type.navigationBars())
+                    else bars.show(WindowInsetsCompat.Type.navigationBars())
+                } else bars.show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+        DisposableEffect(fullscreen,landscape,activity) {
+            val prior=activity?.requestedOrientation
+            if(fullscreen)activity?.requestedOrientation=if(landscape)ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                else ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            onDispose {if(fullscreen && prior!=null)activity?.requestedOrientation=prior}
+        }
         BackHandler(fullscreen || locked) { if(locked)locked=false else fullscreen=false }
-        Box(Modifier.fillMaxSize().background(Color.Black).then(if(fullscreen)Modifier else Modifier.safeDrawingPadding())) {
-            Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().background(Color.Black).testTag("viewer_viewport")) {
                 HorizontalPager(state = pager, key = { page -> queue.getOrNull(page)?.id ?: "pending-gallery-page:$page" },
                     beyondViewportPageCount = 0, userScrollEnabled = pagerReady && !zoomed && !fullscreen && !locked,
                     modifier = Modifier.fillMaxSize()) { page ->
@@ -139,7 +197,7 @@ internal fun ArcanumMediaViewer(
                     if (row.kind == "IMAGE") key(row.id, pager.settledPage) {
                         ZoomablePhoto(row, photos, page+1, queue.size,
                             onZoomedChanged = { if(page==pager.currentPage)zoomed=it },
-                            modifier = Modifier.fillMaxSize(), showMetadata = false, onTap = { chrome = !chrome },rotationDegrees=if(row.id==item.id)photoRotation else 0)
+                            modifier = Modifier.fillMaxSize(), showMetadata = false, onTap = { if(authorized() && row.id==item.id)chrome = !chrome },rotationDegrees=if(row.id==item.id)photoRotation else 0)
                     } else if (pagerReady && row.id==item.id && page==pager.settledPage && !pager.isScrollInProgress) key(row.id) {
                         var uri by remember(row.id) { mutableStateOf<Uri?>(null) }
                         var failed by remember(row.id) { mutableStateOf(false) }
@@ -157,11 +215,11 @@ internal fun ArcanumMediaViewer(
                         if(verified!=null && authorized())LocalVideoPlayer(row,authorized,catalog,onPosition,
                             playOnOpen,onAutoNext,verified,fullscreen,locked,{locked=it},{fullscreen=it},{landscape=it},
                             modifier=Modifier.fillMaxSize(),galleryPagingEnabled=true,
-                            onControlsVisibilityChanged={chrome=it},
+                            // The player mutates the same state directly; no delayed mirror callback.
                             onPreviousVideo=if(hasPreviousVideo && onVideoNeighbor!=null){{playing->if(authorized())onVideoNeighbor(-1,playing)}} else null,
                             onNextVideo=if(hasNextVideo && onVideoNeighbor!=null){{playing->if(authorized())onVideoNeighbor(1,playing)}} else null,
                             repeatOne=repeatOne,requestedSpeed=speed,onAudioTrackCountChanged={audioTrackCount=it},
-                            galleryCommand=command,menuOpen=menu)
+                            galleryCommand=command,menuOpen=menu,galleryChromeState=chromeState,galleryChromeOpacity={chromeOpacity.value})
                         else Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
                             if(failed)TextButton(onClick={failed=false;revision++}) {Text("Не удалось открыть. Повторить")}
                             else CircularProgressIndicator()
@@ -171,22 +229,28 @@ internal fun ArcanumMediaViewer(
                         Icon(Icons.Rounded.PlayArrow,null,Modifier.size(48.dp),Color.White)
                     }
                 }
-                if(chrome && !locked && authorized()) {
+                if(authorized()) {
                     val date=Instant.ofEpochMilli(item.createdAt ?: item.addedAt).atZone(ZoneId.systemDefault())
-                    Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().background(viewerOverlayColor)) {
-                        GalleryV10Header(date.format(DateTimeFormatter.ofPattern("d MMMM yyyy",java.util.Locale("ru"))),
-                            date.format(DateTimeFormatter.ofPattern("HH:mm")),onBack=onBack,onRotate={
-                                if(item.kind=="IMAGE")photoRotation=(photoRotation+90)%360 else rotateVideo=!rotateVideo
-                            })
-                    }
-                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(viewerOverlayColor)) {
-                        GalleryV10Bottom(item.favorite,onShare?.let{action->{if(authorized())action()}},
-                            onMetadata?.let{action->{if(authorized())action(ViewerMetadataField.TAGS)}},
-                            onFavorite?.let{action->{if(authorized())action()}},
-                            onTrash?.let{action->{if(authorized())action()}},{menu=true})
-                    }
+                    ViewerActionOverlay(
+                        visible=chrome && !locked && !fullscreen,
+                        video=item.kind=="VIDEO",landscape=isLandscape,
+                        date=date.format(DateTimeFormatter.ofPattern("d MMMM yyyy",java.util.Locale("ru"))),
+                        time=date.format(DateTimeFormatter.ofPattern("HH:mm")),
+                        favorite=item.favorite,onBack=onBack,onRotate={
+                            if(authorized()) {
+                                if(item.kind=="IMAGE")photoRotation=(photoRotation+90)%360
+                                else activity?.requestedOrientation=if(isLandscape)ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                                    else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                            }
+                        },
+                        onShare=onShare?.let{action->{if(authorized())action()}},
+                        onTags=onMetadata?.let{action->{if(authorized())action(ViewerMetadataField.TAGS)}},
+                        onFavorite=onFavorite?.let{action->{if(authorized())action()}},
+                        onDelete=onTrash?.let{action->{if(authorized())action()}},
+                        onMenu={if(authorized())menu=true},opacity=chromeOpacity.value
+                    )
                 }
-                if(menu && authorized())GalleryV10Popup(isPhoto=item.kind=="IMAGE",repeatOne=repeatOne,speed=speed,
+                if(menu && chrome && !locked && !fullscreen && authorized())Box(Modifier.matchParentSize().zIndex(2f)) { GalleryV10Popup(isPhoto=item.kind=="IMAGE",repeatOne=repeatOne,speed=speed,
                     allowCollection=onMetadata!=null,audioTrackCount=audioTrackCount,onDismiss={menu=false},
                     onSpeed={if(authorized()){speed=it;menu=false}},onAction={action->
                         if(authorized())when(action) {
@@ -197,7 +261,7 @@ internal fun ArcanumMediaViewer(
                             else -> Unit
                         }
                     })
-            }
+                }
         }
         if(info && authorized())MlCatalogInfo(item,catalog,authorized,onClose={info=false},onMetadata=onMetadata?.let { edit ->
             { field -> info=false;edit(field) }

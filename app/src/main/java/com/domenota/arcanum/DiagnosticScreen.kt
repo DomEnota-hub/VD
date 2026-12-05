@@ -51,7 +51,7 @@ internal fun DiagnosticScreen(journal: DiagnosticJournal, authorized: () -> Bool
         Card(Modifier.fillMaxWidth()) {
             Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Расширенное логирование", Modifier.weight(1f))
-                Switch(extended, onCheckedChange = { value ->
+                ArcanumSwitch(extended, onCheckedChange = { value ->
                     if (authorized()) scope.launch {
                         try {
                             withContext(Dispatchers.IO) { journal.setExtended(value) }

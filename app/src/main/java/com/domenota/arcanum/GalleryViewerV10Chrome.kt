@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
@@ -60,7 +61,7 @@ internal val viewerActionBarHeight = 80.dp
 @Composable
 internal fun GalleryV10Header(date: String, time: String, onBack: () -> Unit, onRotate: () -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().height(77.dp).padding(horizontal = 16.dp),
+        modifier = Modifier.fillMaxWidth().height(77.dp).testTag("viewer_header").padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -91,16 +92,84 @@ internal fun GalleryV10Bottom(
             Triple("trash","В корзину",onDelete),Triple("more","Ещё",onMenu))
             .forEach { (key,label,click) ->
                 IconButton(onClick={click?.invoke()},enabled=click!=null,
-                    modifier=Modifier.size(56.dp).semantics {contentDescription=label}) {
+                    modifier=Modifier.size(width=59.dp,height=58.dp).semantics {contentDescription=label}) {
                     when(key) {
                         "tags" -> Icon(ArcanumTagIcon,null,Modifier.size(30.dp),tint=Color.White)
                         "heart" -> Icon(if(isFavorite)Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                             null,Modifier.size(30.dp),tint=if(isFavorite)Color(0xFFF04452) else Color.White)
-                        "share" -> GalleryShareIcon(Modifier.size(26.dp))
+                        "share" -> GalleryShareIcon(Modifier.size(26.dp).testTag("gallery-share-glyph"))
                         else -> GalleryV10Icon(key,Modifier.size(30.dp))
                     }
                 }
             }
+    }
+}
+
+/** Shared donor-style overlays, independent from pager measurement.
+ * Portrait: original 80dp lower actions. Landscape video: actions move into header,
+ * leaving only the timeline below, as in ML. No external/PiP routes are introduced.
+ */
+@Composable
+internal fun BoxScope.ViewerActionOverlay(
+    visible:Boolean,video:Boolean,landscape:Boolean,date:String,time:String,favorite:Boolean,
+    onBack:()->Unit,onRotate:()->Unit,onShare:(()->Unit)?,onTags:(()->Unit)?,
+    onFavorite:(()->Unit)?,onDelete:(()->Unit)?,onMenu:()->Unit,
+    opacity:Float=1f
+) {
+    if(!visible)return
+    Box(Modifier.align(Alignment.TopCenter).zIndex(1f).fillMaxWidth().alpha(opacity).background(viewerOverlayColor)
+        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal+WindowInsetsSides.Top))) {
+        if(video)GalleryVideoHeader(date,time,landscape,favorite,onBack,onRotate,onShare,onTags,onFavorite,onDelete,onMenu)
+        else GalleryV10Header(date,time,onBack,onRotate)
+    }
+    if(!video || !landscape)Box(Modifier.align(Alignment.BottomCenter).zIndex(1f).fillMaxWidth().alpha(opacity)
+        .background(viewerOverlayColor)
+        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal+WindowInsetsSides.Bottom))) {
+        GalleryV10Bottom(favorite,onShare,onTags,onFavorite,onDelete,onMenu)
+    }
+}
+
+@Composable
+private fun GalleryVideoHeader(date:String,time:String,landscape:Boolean,favorite:Boolean,
+    onBack:()->Unit,onRotate:()->Unit,onShare:(()->Unit)?,onTags:(()->Unit)?,onFavorite:(()->Unit)?,
+    onDelete:(()->Unit)?,onMenu:()->Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth().testTag("viewer_header")) {
+        val compact=landscape && maxWidth<610.dp
+        val veryCompact=landscape && maxWidth<520.dp
+        Row(Modifier.fillMaxWidth().height(if(landscape)68.dp else 75.dp)
+            .padding(horizontal=if(landscape)12.dp else 16.dp),
+            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)) {
+            IconButton(onClick=onBack,modifier=Modifier.size(42.dp)) {
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack,"Назад",Modifier.size(28.dp),tint=Color.White)
+            }
+            if(veryCompact)Spacer(Modifier.weight(1f))
+            else Column(Modifier.weight(1f),verticalArrangement=Arrangement.Center) {
+                Text(date,color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=if(landscape)16.sp else 17.sp,
+                    maxLines=1,overflow=TextOverflow.Ellipsis)
+                Spacer(Modifier.height(3.dp))
+                Text(time,color=v10Muted,fontSize=12.sp,maxLines=1)
+            }
+            if(landscape) {
+                listOf(Triple("share","Поделиться",onShare),Triple("tags","Теги",onTags),
+                    Triple("heart",if(favorite)"Из избранного" else "В избранное",onFavorite),
+                    Triple("trash","В корзину",onDelete),Triple("more","Ещё",onMenu)).forEach{(asset,label,action)->
+                    IconButton(onClick={action?.invoke()},enabled=action!=null,
+                        modifier=Modifier.size(if(asset=="share")48.dp else if(compact)36.dp else 43.dp)
+                            .semantics{contentDescription=label}) {
+                        when(asset) {
+                            "share"->GalleryShareIcon(Modifier.size(if(compact)23.dp else 25.dp).testTag("gallery-share-glyph"))
+                            "tags"->Icon(ArcanumTagIcon,null,Modifier.size(if(compact)24.dp else 28.dp),tint=Color.White)
+                            "heart"->Icon(if(favorite)Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,null,
+                                Modifier.size(if(compact)24.dp else 28.dp),tint=if(favorite)Color(0xFFF04452) else Color.White)
+                            else->GalleryV10Icon(asset,Modifier.size(if(compact)24.dp else 28.dp))
+                        }
+                    }
+                }
+            }
+            IconButton(onClick=onRotate,modifier=Modifier.size(43.dp).semantics{contentDescription="Повернуть экран"}) {
+                GalleryV10Icon("rotate",Modifier.size(27.dp))
+            }
+        }
     }
 }
 
@@ -208,7 +277,8 @@ internal fun GalleryV10Popup(
         .onGloballyPositioned { rootTopPx = it.positionInRoot().y }) {
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .55f)).clickable(onClick = onDismiss))
         val menuWidth = minOf(287.dp, (maxWidth - 32.dp).coerceAtLeast(1.dp))
-        val menuBottom = viewerActionBarHeight + 8.dp
+        val landscapeVideo=!isPhoto && maxWidth>maxHeight
+        val menuBottom = if(landscapeVideo)56.dp else viewerActionBarHeight + 8.dp
         val bodyHeight = minOf(maxHeight * .65f,(maxHeight-menuBottom-8.dp).coerceAtLeast(1.dp))
         val menuRows = (if (isPhoto) v10PhotoRows else v10VideoRows).filter { (allowCollection || it.id != "album") && (showNotes || it.id != "notes") }
         Column(

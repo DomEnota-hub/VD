@@ -81,6 +81,7 @@ internal fun SecuritySettingsScreen(
                 OptionSwitch(R.string.security_block_screenshots, options.blockScreenshots, enabled) {
                     security.updateOptions(options.copy(blockScreenshots = it))
                 }
+                Text("Экраны авторизации всегда защищены от снимков.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 HorizontalDivider()
                 OptionSwitch(R.string.security_hide_recents, options.hideRecents, enabled) {
                     security.updateOptions(options.copy(hideRecents = it))
@@ -100,53 +101,26 @@ internal fun SecuritySettingsScreen(
         val dismiss = { if (security.cancelChange()) cancelPrompt() }
         Dialog(onDismissRequest = dismiss,
             properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false, securePolicy = SecureFlagPolicy.SecureOn)) {
-            Surface(Modifier.fillMaxWidth(.94f).heightIn(max = 680.dp),
-                shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
-                Column(Modifier.safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    key(security.changeStage, security.resetToken) {
-                        when (security.changeStage) {
-                            ChangeStage.VERIFY_CURRENT -> {
-                                Text(stringResource(R.string.security_verify_current), style = MaterialTheme.typography.titleLarge)
-                                var pin by remember { mutableStateOf("") }
-                                if (access.mode.hasPin) {
-                                    PinField(pin, access.pinLength, !security.busy && remaining == 0L,
-                                        R.string.security_enter_pin, "security_current_pin") { value ->
-                                        if (value.length == access.pinLength) {
-                                            pin = ""
-                                            security.authorizeChangePin(value)
-                                        } else pin = value
-                                    }
-                                    if (remaining > 0) {
-                                        val seconds = ((remaining / 1000) + if (remaining % 1000 == 0L) 0 else 1)
-                                            .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-                                        Text(pluralStringResource(R.plurals.security_pin_blocked, seconds, seconds),
-                                            color = MaterialTheme.colorScheme.error)
-                                    }
-                                }
-                                if (access.mode.hasBiometric) {
-                                    OutlinedButton(onClick = {
-                                        pin = ""
-                                        if (security.authorizeChangeBiometric()) showPrompt()
-                                    }, enabled = security.biometricAvailable && !security.busy && !security.promptCancelling,
-                                        modifier = Modifier.fillMaxWidth()) {
-                                        Text(stringResource(R.string.security_use_biometric))
-                                    }
-                                }
+            key(security.changeStage,security.resetToken) {
+                when(security.changeStage) {
+                    ChangeStage.VERIFY_CURRENT -> AuthenticationScreen(
+                        access,security.biometricAvailable && !security.promptCancelling,
+                        security.busy,remaining,security.error,security.reauthorizationPromptWaiting,
+                        stringResource(R.string.security_verify_current),"security_current_pin",
+                        security::authorizeChangePin,{if(security.authorizeChangeBiometric())showPrompt()},
+                        {if(security.cancelReauthorizationPrompt())cancelPrompt()},onClose=dismiss)
+                    ChangeStage.SELECT_NEW -> Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background) {
+                        Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
+                            verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                            Text(stringResource(R.string.security_new_mode),style=MaterialTheme.typography.titleLarge)
+                            ProtectionForm(security.biometricAvailable && !security.promptCancelling,security.busy){mode,pin,confirm->
+                                if(security.applyChange(mode,pin,confirm))showPrompt()
                             }
-                            ChangeStage.SELECT_NEW -> {
-                                Text(stringResource(R.string.security_new_mode), style = MaterialTheme.typography.titleLarge)
-                                ProtectionForm(security.biometricAvailable && !security.promptCancelling, security.busy) { mode, pin, confirm ->
-                                    if (security.applyChange(mode, pin, confirm)) showPrompt()
-                                }
-                            }
-                            ChangeStage.CLOSED -> Unit
+                            security.error?.let{Text(it,color=MaterialTheme.colorScheme.error)}
+                            OutlinedButton(onClick=dismiss,modifier=Modifier.fillMaxWidth()){Text(stringResource(R.string.security_cancel))}
                         }
                     }
-                    security.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                    OutlinedButton(onClick = dismiss, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.security_cancel))
-                    }
+                    ChangeStage.CLOSED -> Unit
                 }
             }
         }
@@ -159,10 +133,7 @@ private fun OptionSwitch(label: Int, checked: Boolean, enabled: Boolean, onChang
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(stringResource(label), modifier = Modifier.weight(1f))
         val accessibleLabel = stringResource(label)
-        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled,
-            colors = SwitchDefaults.colors(uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                uncheckedTrackColor = MaterialTheme.colorScheme.surface,
-                uncheckedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant),
+        ArcanumSwitch(checked = checked, onCheckedChange = onChange, enabled = enabled,
             modifier = Modifier.semantics { contentDescription = accessibleLabel })
     }
 }

@@ -54,6 +54,30 @@ class CatalogDatabaseTest {
         assertEquals(saved, db.mediaDao().find("m"))
     }
 
+    @Test fun assignmentUsesExactAliasesAndNeverOverwritesExistingRows() = runBlocking {
+        val dao=db.relationsDao()
+        dao.saveTag("t","Природа",listOf("Лес"),emptyList()){true}
+        assertEquals(listOf("t"),dao.assignmentMatches("TAG"," ЛЕС "){true})
+        assertEquals("t",dao.createOrSelectAssignment("TAG","лес"){true})
+        assertEquals("Природа",dao.tag("t")?.name)
+        val a=dao.createOrSelectAssignment("COLLECTION","Архив"){true}
+        assertEquals(a,dao.createOrSelectAssignment("COLLECTION","АРХИВ"){true})
+        assertTrue(runCatching{dao.createOrSelectAssignment("PERSON","Имя"){false}}.isFailure)
+        assertTrue(dao.assignmentMatches("PERSON","Имя"){true}.isEmpty())
+    }
+
+    @Test fun explicitCategoryIdentityDoesNotChooseAnotherSameNamedCategory() = runBlocking {
+        val dao=db.relationsDao()
+        dao.saveCategory(CategoryEntity("a","Архив")){true}
+        dao.saveCategory(CategoryEntity("b","Архив")){true}
+        db.mediaDao().insert(MediaEntity("m","IMAGE","m.bin","Фото","photo.jpg","image/jpeg",1,1,categoryId="b"))
+        val org=db.organizationDao()
+        org.saveMetadata("m","Фото","","",emptyList(),{true},categorySelection=MetadataCategorySelection("b"))
+        assertEquals("b",db.mediaDao().find("m")?.categoryId)
+        org.saveMetadata("m","Фото","","",emptyList(),{true},categorySelection=MetadataCategorySelection(null))
+        assertNull(db.mediaDao().find("m")?.categoryId)
+    }
+
     @Test fun duplicateLinkDoesNotDuplicateCount() = runBlocking {
         db.mediaDao().insert(MediaEntity("m", "IMAGE", "m.jpg", "Фото", "photo.jpg", "image/jpeg", 1, 1))
         db.organizationDao().insertTag(TagEntity("t", "Природа", "природа"))

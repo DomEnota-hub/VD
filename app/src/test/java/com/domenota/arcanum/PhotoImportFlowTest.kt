@@ -151,6 +151,15 @@ class PhotoImportFlowTest {
         }
         compose.onNodeWithTag("photo_viewer_image").assertExists()
         compose.onNodeWithTag("viewer_action_bar").assertIsDisplayed()
+        compose.onNodeWithTag("viewer_header").assertIsDisplayed()
+        val viewport=compose.onNodeWithTag("viewer_viewport").fetchSemanticsNode().boundsInRoot
+        val header=compose.onNodeWithTag("viewer_header").fetchSemanticsNode().boundsInRoot
+        val bottom=compose.onNodeWithTag("viewer_action_bar").fetchSemanticsNode().boundsInRoot
+        assertTrue(header.height>0f && bottom.height>0f)
+        assertTrue(header.top>=viewport.top-1f && bottom.bottom<=viewport.bottom+1f)
+        assertTrue(header.bottom<bottom.top)
+        assertTrue(bottom.center.y>viewport.center.y)
+        assertTrue(bottom.width>=viewport.width*.8f)
         compose.onNodeWithContentDescription("Ещё").assertIsDisplayed()
         compose.onNodeWithContentDescription("В избранное").assertIsDisplayed()
         compose.onNodeWithContentDescription("В корзину").assertIsDisplayed()

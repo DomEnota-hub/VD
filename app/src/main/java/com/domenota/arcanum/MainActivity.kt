@@ -228,7 +228,7 @@ class MainActivity : FragmentActivity() {
                         importNotice = null
                     }
                 }
-                SideEffect { applyPrivacy(options, foreground, route == EntryScreen.CATALOG) }
+                SideEffect { applyPrivacy(options, foreground, route == EntryScreen.CATALOG && security.changeStage == ChangeStage.CLOSED) }
                 val catalogAvailable=canUseImportUi()
                 LaunchedEffect(catalogAvailable) {
                     arcanum.diagnostics.record(DiagnosticArea.SECURITY,

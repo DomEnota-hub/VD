@@ -62,9 +62,9 @@ internal fun AnnotationHub(catalog: CatalogDatabase,authorized: ()->Boolean,modi
             FilterChip(selected=favorite,onClick={favorite=!favorite},label={Text("Избранное")})
             var menu by remember {mutableStateOf(false)}
             Box {CatalogAction(Icons.Outlined.Sort,"Порядок"){menu=true}
-                DropdownMenu(menu,{menu=false}) {
+                ArcanumMenu(menu,{menu=false}) {
                     listOf("NEWEST" to "Сначала новые","NAME" to "По названию","MATERIAL" to "По материалу","POSITION" to "По позиции").forEach {(value,label)->
-                        DropdownMenuItem(text={Text(label)},onClick={sort=value;menu=false})
+                        ArcanumMenuRow(label,sort==value,{sort=value;menu=false},{Icon(Icons.Outlined.Sort,null)})
                     }
                 }
             }
@@ -89,12 +89,12 @@ internal fun AnnotationHub(catalog: CatalogDatabase,authorized: ()->Boolean,modi
                     if(row.favorite)Icon(Icons.Outlined.Favorite,null,Modifier.size(18.dp),tint=MaterialTheme.colorScheme.primary)
                     Box {
                         IconButton(onClick={if(authorized())menu=true}){Icon(Icons.Outlined.MoreVert,"Действия")}
-                        DropdownMenu(menu,{menu=false}) {
-                            DropdownMenuItem(text={Text("Открыть")},onClick={menu=false;open(row)})
-                            DropdownMenuItem(text={Text(if(row.favorite)"Из избранного" else "В избранное")},onClick={
+                        ArcanumMenu(menu,{menu=false}) {
+                            ArcanumMenuAction("Открыть",{menu=false;open(row)},{Icon(Icons.Outlined.OpenInNew,null)})
+                            ArcanumMenuAction(if(row.favorite)"Из избранного" else "В избранное",{
                                 menu=false;action{catalog.annotationDao().setBookmarkFavorite(row.id,!row.favorite,authorized)}
-                            })
-                            DropdownMenuItem(text={Text("Удалить закладку")},onClick={menu=false;if(authorized())removal=row})
+                            },{Icon(Icons.Outlined.FavoriteBorder,null)})
+                            ArcanumMenuAction("Удалить закладку",{menu=false;if(authorized())removal=row},{Icon(Icons.Outlined.DeleteOutline,null,tint=MaterialTheme.colorScheme.error)})
                         }
                     }
                 }

@@ -36,6 +36,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -79,13 +81,15 @@ internal fun GalleryVideoChrome(
     modifier: Modifier = Modifier,
     centerControlsVisible: Boolean = true,
     onScrubState: (Boolean)->Unit = {},
+    opacity:Float=1f,
+    fullscreen:Boolean=false,
 ) {
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     var scrubbing by remember { mutableStateOf<Float?>(null) }
     Box(modifier.fillMaxSize()) {
         if (!locked && visible) {
             if (centerControlsVisible) Row(
-                modifier = Modifier.align(Alignment.Center),
+                modifier = Modifier.align(Alignment.Center).alpha(opacity),
                 horizontalArrangement = Arrangement.spacedBy(if (landscape) 16.dp else 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -109,13 +113,13 @@ internal fun GalleryVideoChrome(
             // One slim, contiguous timeline; no Material3 track gap or thick pill.
             // Keep a 40dp scrubbing target, independent of its 4dp visual stroke.
             Row(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().alpha(opacity)
                     .then(if (landscape) Modifier.background(viewerOverlayColor) else Modifier)
                     .navigationBarsPadding()
-                    .padding(bottom = viewerActionBarHeight)
+                    .padding(bottom = if(landscape || fullscreen)8.dp else viewerActionBarHeight)
                     .then(if (landscape) Modifier else Modifier.background(viewerOverlayColor))
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-                    .height(48.dp)
+                    .height(48.dp).testTag("viewer_timeline")
                     .padding(horizontal = if (landscape) 24.dp else 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -140,7 +144,7 @@ internal fun GalleryVideoChrome(
         // insets avoid the old lock drift when portrait chrome/nav bars hide.
         if ((!locked && visible) || (locked && unlockVisible)) {
             Box(
-                Modifier.align(Alignment.CenterEnd)
+                Modifier.align(Alignment.CenterEnd).alpha(if(locked)1f else opacity)
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                     .padding(end = 16.dp),
             ) {

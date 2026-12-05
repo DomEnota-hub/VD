@@ -109,10 +109,10 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
                         var menu by remember(group.id){mutableStateOf(false)}
                         Box {
                             IconButton(onClick={if(authorized())menu=true}){Icon(Icons.Default.MoreVert,"Действия")}
-                            DropdownMenu(menu,{menu=false}) {
-                                DropdownMenuItem(text={Text("Изменить")},onClick={menu=false;if(authorized())editor=group.id},leadingIcon={Icon(Icons.Outlined.Edit,null)})
-                                DropdownMenuItem(text={Text("Обложка")},onClick={menu=false;if(authorized())choosingCover=group},leadingIcon={Icon(Icons.Outlined.Image,null)})
-                                DropdownMenuItem(text={Text("Удалить запись")},onClick={menu=false;if(authorized())deletion=group},leadingIcon={Icon(Icons.Outlined.DeleteOutline,null)})
+                            ArcanumMenu(menu,{menu=false}) {
+                                ArcanumMenuAction("Изменить",{menu=false;if(authorized())editor=group.id},{Icon(Icons.Outlined.Edit,null)})
+                                ArcanumMenuAction("Обложка",{menu=false;if(authorized())choosingCover=group},{Icon(Icons.Outlined.Image,null)})
+                                ArcanumMenuAction("Удалить запись",{menu=false;if(authorized())deletion=group},{Icon(Icons.Outlined.DeleteOutline,null,tint=MaterialTheme.colorScheme.error)})
                             }
                         }
                     } else IconButton(onClick={if(authorized())editor=group.id}) {Icon(Icons.Outlined.Edit,"Изменить")}
@@ -166,11 +166,11 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
                                         Icon(Icons.Default.MoreVert,"Действия",Modifier.padding(4.dp),tint=androidx.compose.ui.graphics.Color.White)
                                     }
                                 }
-                                DropdownMenu(menu,{menu=false}){
-                                    DropdownMenuItem({Text("Изменить")},{menu=false;editor=row.id})
-                                    DropdownMenuItem({Text("Обложка")},{menu=false;choosingCover=row})
-                                    DropdownMenuItem({Text("В начало")},{menu=false;action{dao.moveToFirst(kind,row.id,authorized)}})
-                                    DropdownMenuItem({Text("Удалить запись")},{menu=false;deletion=row})
+                                ArcanumMenu(menu,{menu=false}){
+                                    ArcanumMenuAction("Изменить",{menu=false;editor=row.id},{Icon(Icons.Outlined.Edit,null)})
+                                    ArcanumMenuAction("Обложка",{menu=false;choosingCover=row},{Icon(Icons.Outlined.Image,null)})
+                                    ArcanumMenuAction("В начало",{menu=false;action{dao.moveToFirst(kind,row.id,authorized)}},{Icon(Icons.Outlined.VerticalAlignTop,null)})
+                                    ArcanumMenuAction("Удалить запись",{menu=false;deletion=row},{Icon(Icons.Outlined.DeleteOutline,null,tint=MaterialTheme.colorScheme.error)})
                                 }
                             }
                         }
@@ -205,12 +205,12 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
                         var menu by remember(row.id) {mutableStateOf(false)}
                         Box {
                             IconButton(onClick={menu=true}) {Icon(Icons.Default.MoreVert,"Действия")}
-                            DropdownMenu(menu,{menu=false}) {
-                                DropdownMenuItem({Text("Изменить")},{menu=false;editor=row.id})
-                                if(kind=="COLLECTION")DropdownMenuItem({Text("Обложка")},{menu=false;choosingCover=row})
-                                if(kind in setOf("CATEGORY","COLLECTION")) DropdownMenuItem({Text("Переместить в начало")},{menu=false;action {dao.moveToFirst(kind,row.id,authorized)}})
-                                if(kind in setOf("TAG","PERSON"))DropdownMenuItem({Text("Объединить с другой записью")},{menu=false;merge=row})
-                                DropdownMenuItem({Text("Удалить запись")},{menu=false;deletion=row})
+                            ArcanumMenu(menu,{menu=false}) {
+                                ArcanumMenuAction("Изменить",{menu=false;editor=row.id},{Icon(Icons.Outlined.Edit,null)})
+                                if(kind=="COLLECTION")ArcanumMenuAction("Обложка",{menu=false;choosingCover=row},{Icon(Icons.Outlined.Image,null)})
+                                if(kind in setOf("CATEGORY","COLLECTION")) ArcanumMenuAction("Переместить в начало",{menu=false;action {dao.moveToFirst(kind,row.id,authorized)}},{Icon(Icons.Outlined.VerticalAlignTop,null)})
+                                if(kind in setOf("TAG","PERSON"))ArcanumMenuAction("Объединить с другой записью",{menu=false;merge=row},{Icon(Icons.Outlined.MergeType,null)})
+                                ArcanumMenuAction("Удалить запись",{menu=false;deletion=row},{Icon(Icons.Outlined.DeleteOutline,null,tint=MaterialTheme.colorScheme.error)})
                             }
                         }
                     }
@@ -274,12 +274,12 @@ private fun DirectoryEditor(catalog: CatalogDatabase,kind: String,id: String,aut
         } catch(c: CancellationException) {throw c} catch(_: Exception) {error="Не удалось прочитать запись"}
     }
     if(kind=="COLLECTION") LaunchedEffect(dao,parentTerm) {dao.collections(catalogKey(parentTerm),200,0).collect {if(authorized()) parents=it.filter {r->r.id!=actualId && r.kind=="PLAIN"}}}
-    AlertDialog(onDismissRequest=::close,title={Text(if(id.isEmpty()) when(kind) {
+    if(!discard && !choosePortrait)AssignmentDialog(onDismissRequest=::close,title={Text(if(id.isEmpty()) when(kind) {
         "TAG" -> "Новый тег"; "PERSON" -> "Новый человек"; "COLLECTION" -> "Новая коллекция"; else -> "Новая категория"
     } else when(kind) {
         "TAG" -> "Изменить тег"; "PERSON" -> "Изменить сведения"; "COLLECTION" -> "Изменить коллекцию"; else -> "Изменить категорию"
     })},
-        text={Column(Modifier.heightIn(max=480.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(name,{name=it.take(120);dirty=true},label={Text("Название / имя")},enabled=ready && !saving,singleLine=true)
             if(kind in setOf("PERSON","COLLECTION")) OutlinedTextField(description,{description=it.take(if(kind=="PERSON")16000 else 8000);dirty=true},label={Text("Описание")},minLines=2,maxLines=5,enabled=!saving)
             if(kind in setOf("TAG","PERSON")) OutlinedTextField(aliases,{aliases=it.take(maxOf(32000,aliases.length));dirty=true},label={Text("Псевдонимы")},minLines=2,maxLines=5,enabled=!saving)
@@ -292,7 +292,7 @@ private fun DirectoryEditor(catalog: CatalogDatabase,kind: String,id: String,aut
                 FilterChip(icon==value,{icon=value;dirty=true},{Icon(when(value) {"Movie"->Icons.Default.Movie;"Image"->Icons.Default.Image;"Book"->Icons.Default.MenuBook;else->Icons.Default.Folder},null)})
             }}
             if(kind=="COLLECTION") {
-                Row(verticalAlignment=Alignment.CenterVertically) {Switch(series,{series=it;if(it)parent=null;dirty=true},enabled=!saving && (oldCast.isEmpty() || !series));Text("Цикл")}
+                Row(verticalAlignment=Alignment.CenterVertically) {ArcanumSwitch(series,{series=it;if(it)parent=null;dirty=true},enabled=!saving && (oldCast.isEmpty() || !series));Text("Цикл")}
                 if(series) {
                     if(id.isEmpty())SettingsChoiceRow("Структура",cycleLayout,listOf("SEASONS" to "По сезонам",
                         "SEQUENCE" to "Последовательный список"),!saving){cycleLayout=it;dirty=true}
@@ -304,9 +304,9 @@ private fun DirectoryEditor(catalog: CatalogDatabase,kind: String,id: String,aut
                 if(!series) {
                     var menu by remember {mutableStateOf(false)}
                     Box {OutlinedButton(onClick={menu=true}) {Text(parentLabel.ifBlank {"Без родительской подборки"})}
-                        DropdownMenu(menu,{menu=false}) {
-                            DropdownMenuItem({Text("Без родителя")},{parent=null;parentLabel="";menu=false;dirty=true})
-                            parents.forEach {row ->DropdownMenuItem({Text(row.name)},{parent=row.id;parentLabel=row.name;menu=false;dirty=true})}
+                        ArcanumMenu(menu,{menu=false}) {
+                            ArcanumMenuRow("Без родителя",parent==null,{parent=null;parentLabel="";menu=false;dirty=true},{Icon(Icons.Outlined.FolderOff,null)})
+                            parents.forEach {row ->ArcanumMenuRow(row.name,parent==row.id,{parent=row.id;parentLabel=row.name;menu=false;dirty=true},{Icon(Icons.Outlined.Folder,null)})}
                         }
                     }
                     OutlinedTextField(parentTerm,{parentTerm=it.take(120)},label={Text("Поиск родительской подборки")},singleLine=true)

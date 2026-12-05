@@ -1,0 +1,40 @@
+# Preview.8 — пакет 6–10: контрольная точка (05.12.2026)
+
+База: 531acee85a4a38a049c3bfd2e374b8fa24a7e509. Целевой CI 47537031207 на arcanum/preview8-packet1-qa: Plan/Core/App success. Проверочная arcanum/ui-v4 остаётся на e2a264992a1d9538d8e5297ec570375d16044c31. Итоговый Build/Lint/Core/App/UI ещё не выполнялся. Первый пакет 29 ID остаётся предметом native acceptance.
+
+## Уточнение владельца
+UI-REV-049 снят: чёрный первый кадр исходного сериала является содержимым файла, не ошибкой генератора. Не менять выбор кадра, кэш или декодирование ради этого замечания. Этап 7 закрыт как неприменимый к наблюдению, ID не перенумеровывать. 50 актуальных ID, из них 21 во втором пакете.
+
+## Утверждённые решения, обязательные для сохранения
+- 025–029: восстановить фото/видео по точному ML 1.7.250 SHA 38ced7faf658e82b8f486090f504bbda9804d592. Фото/видео на полный viewport, верхняя дата/время/назад/поворот, нижняя share/тег/избранное/красная корзина/круглое многоточие, оригинальные ML glyphs, popup справа над нижней панелью. Landscape video — donor top action row, timeline внизу; полноэкранный режим отдельно. Никаких внешних редакторов, PiP, cast, поиска музыки, обоев, паспортов ML. Share через имеющийся защищённый экспорт. Не менять AppSlider (UI-001).
+- 003,036–038: единый stable assignment UI для тегов/людей/коллекций/категорий, создание при отсутствии exact match, фиксированные header/footer и независимая прокрутка результатов, IME/focus/cursor без изменения позиции окна. Никаких вложенных диалогов. Типы и ограничения связей сохранять.
+- 039–041: единый визуальный компонент PIN/биометрии при входе и изменении защиты, разные назначения и прежние authorization gates. Проверить настройку скриншотов, не ослаблять защиту auth screen без согласованной политики.
+- 042–043: выключенный switch светлый thumb и различимый нейтральный track, on золотой; disabled отдельный. AppSlider 4dp continuous track/12dp round thumb.
+- 044–046: «О приложении» с оригинальным логотипом, Arcanum, версией и группой четырёх строк с иконками/chevron: Сведения о сборке, Диагностика, Компоненты и библиотеки, Лицензии открытого ПО. Версия/code/SHA, копирование сведений, журнал; не терять notices/license texts.
+- 047–048: вариант А, вертикальное меню типа материалов с иконкой на строку, скруглённой подложкой, selected #39331F / #FFC000 и галочкой. Те же принципы в фильтрах, сортировке и прочих dropdown. Не заменять на плитки 2×2.
+- 050–051: меню вида с графическими иконками 2/3/4 столбцов, крупной ленты, названия и размер в сетке отдельным контрастным switch. Заголовки «2 в ряд», «3 в ряд», «4 в ряд», «Крупная лента». Выбранный пункт с жёлтой иконкой/текстом/галочкой. Палитра UI_V4, минимум лишнего текста.
+- 001–024,030–035: не регрессировать принятые решения первого пакета, native QA по PREVIEW8_PACKET1_FOLLOWUP.md.
+
+## Текущая реализация этапа 6 (черновик, не коммит)
+- Actual route LibraryBrowser → ArcanumMediaViewer для IMAGE/VIDEO. Старые панели под общим chrome; native причина отсутствия нижней панели не доказана. Donor full-window viewport без root safeDrawingPadding; отдельные insets для overlay. Арканум сохраняет protected Dialog, SecureFlagPolicy.Inherit.
+- Перенесены принципы ML layout: полноразмерный viewport, top/bottom overlay z-order, отдельная landscape video header, nav/status bar ownership и восстановление ориентации, timeline padding 80dp portrait / 8dp landscape, точная геометрия portrait buttons 59×58dp. No thumbnail changes.
+- GalleryV10Icon: 11 существующих PNG base64 payloads совпадают с exact ML donor; остальные ML keys относятся к неиспользуемым функциям. Нет оснований заменять их.
+- Общий MutableState<Boolean> внешней панели и LocalVideoPlayer (без delayed mirror callback); меню закрывается при скрытии chrome/lock/fullscreen.
+- PhotoImportFlowTest расширен проверкой взаимных bounds header/bottom/viewport; не ослаблены прежние assertions. Требуется actual video bounds/UI test и реальная visual acceptance, совместные анимации, проверить меню и gestures, системные insets, воспроизведение после rotation. Не считать 025–029 закрытыми до результата.
+- 008/014: нативная проверка пакетного MOVE остаётся открытой, как и физическое ускорение. Не ослаблять файловые проверки.
+
+Коммит этапов 6–10 только после завершения. Версию поднимать до preview.8/code9 перед общим CI. ML, applicationId, signing key неизменны. APK не выпускается до исправления viewer и итоговых пяти зелёных этапов на одном SHA.
+
+## Продолжение этапов 6 и 8
+- Добавлена синхронная анимация появления 180ms всех chrome-панелей. При hide/lock интерактивные controls удаляются сразу (без fade-out), чтобы не перехватывать скрытые нажатия. Это осознанное отклонение от симметричного fade; требуется визуальная приёмка.
+- Перенесены exact ML XML `ml_gallery_player_view.xml` и `ml_gallery_player_content.xml` (включая лицензионное уведомление), отключён native controller не только флагом, но и на уровне layout. GalleryVideoChrome сохраняет AppSlider UI-001. Добавлены portrait/landscape bounds tests в UI suite. Реальное декодирование и воспроизведение на устройстве ещё не подтверждены.
+- Добавлен AssignmentDialog: фиксированный viewport относительно экрана/IME, заголовок и footer отдельно от scrollable body. AssignmentSearchField/AssignmentResults общие, список и chips имеют фиксированную высоту. Теги, люди, коллекции, категории и bulk используют общий компонент; категории выбираются по ID, не имени. Точное имя/псевдоним проверяется транзакционно, создание не открывает вложенный диалог, в режиме удаления создание отключено. Draft tag names сохраняют прежний transactional commit. DirectoryEditor/SeriesPicker используют стабильный shell. Сохранены предупреждения discard, защищённый Dialog и прежние DAO gates.
+- Добавлены UI bounds/focus regression и database tests на alias/identity. Проверка IME на физическом устройстве, все маршруты и компиляция остаются открыты. Этапы 9–10 ещё не начаты. Не запускать полный CI до второго пакета, целевой CI только по необходимости. Не изменять номер версии до общего кандидата.
+
+## Этапы 9–10 — исходники кандидата
+- AuthenticationScreen общий для EntryScreen.UNLOCK и ChangeStage.VERIFY_CURRENT; сохраняет логотип, PIN pad, masked non-saveable input, биометрическую кнопку, throttle/error и отдельные callbacks для unlock/configuration permit. Повторный biometric cancel отменяет kernel challenge, поздний callback не выдаёт permit; регрессии SecurityViewModelTest/SecuritySurfaceTest добавлены. FLAG_SECURE на обеих авторизациях, включая host при changeStage; настройка screenshots относится к каталогу, legacy recents restriction сохранён. Это осознанное решение не ослаблять защиту auth screen; добавлено пояснение.
+- ArcanumControls: единый switch (gold on, light grey thumb/grey track off, muted disabled), Option A dropdowns (vertical rows, gold selected #39331F, icons/check), actual 2/3/4-column/feed glyph. Аудит всех 88 app main Kotlin files: raw Switch только в ArcanumControls; обычные dropdown routes обновлены, viewer V10 popup оставлен donor-specific. AppSlider не менять.
+- AboutScreen: original logo, Arcanum/version, четыре согласованные строки, build metadata/copy, diagnostic journal, resolved dependency inventory и полный набор license/notice assets (без сокращения содержимого). No new network, signing or file removal behavior.
+- Добавлен ArcanumControlsTest; UI suite включает ViewerOverlayLayoutTest и AssignmentDialogLayoutTest. Номер кандидата 0.1.0-preview.8 / code9; feature gates независимы от версии.
+- Реализация этапов 6–10 подготовлена, 049 снят владельцем. Все 50 актуальных замечаний имеют реализацию или документированный native acceptance gate, но не присваивать PASS по одному наличию кода. Полный CI v4 на едином SHA, затем device acceptance. Room schema 6.json ещё не закреплена в Git; не генерировать вручную. Не утверждать, что actual MediaStore MOVE, native keyboard, visual ML parity или playback доказаны до испытания.
+- Коммит второго пакета является кандидатом к итоговой проверке, не подписанным APK. Не выпускать до зелёных Build/Lint/Core/App/UI и UI-001, сохранить original signing/applicationId, ML неизменён.

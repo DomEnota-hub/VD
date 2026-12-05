@@ -141,7 +141,7 @@ private data class SettingLink(val key: String,val title: String,val subtitle: S
 }
 @Composable private fun OptionSwitch(label: String,value: Boolean,onChange: (Boolean)->Unit) {
     Surface(shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surface) {
-        Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {Icon(when(label){"Автопереход"->Icons.Outlined.SkipNext;"Крупная лента"->Icons.Outlined.ViewStream;else->Icons.Outlined.Label},null,tint=MaterialTheme.colorScheme.onSurfaceVariant);Text(label,Modifier.weight(1f));Switch(value,onChange)}
+        Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {Icon(when(label){"Автопереход"->Icons.Outlined.SkipNext;"Крупная лента"->Icons.Outlined.ViewStream;else->Icons.Outlined.Label},null,tint=MaterialTheme.colorScheme.onSurfaceVariant);Text(label,Modifier.weight(1f));ArcanumSwitch(value,onChange)}
     }
 }
 

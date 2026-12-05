@@ -76,10 +76,10 @@ internal fun OperationJournal(catalog: CatalogDatabase,authorized: ()->Boolean,o
                     Text(if(kind=="ALL")"Все операции" else journalKind(kind),maxLines=1)
                     Icon(Icons.Outlined.ArrowDropDown,null)
                 }
-                DropdownMenu(open,{open=false}) {
+                ArcanumMenu(open,{open=false}) {
                     listOf("ALL","IMPORT","EXPORT","REMOVAL").forEach {value->
-                        DropdownMenuItem(text={Text(if(value=="ALL")"Все операции" else journalKind(value))},
-                            onClick={kind=value;limit=50;open=false},trailingIcon={if(kind==value)Icon(Icons.Outlined.Check,null)})
+                        ArcanumMenuRow(if(value=="ALL")"Все операции" else journalKind(value),kind==value,
+                            {kind=value;limit=50;open=false},{Icon(when(value){"IMPORT"->Icons.Outlined.FileDownload;"EXPORT"->Icons.Outlined.FileUpload;"REMOVAL"->Icons.Outlined.DeleteOutline;else->Icons.Outlined.List},null)})
                     }
                 }
             }

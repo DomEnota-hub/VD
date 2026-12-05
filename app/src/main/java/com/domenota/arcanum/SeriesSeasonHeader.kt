@@ -39,9 +39,9 @@ internal fun SeriesSeasonHeader(catalog:CatalogDatabase,group:DirectoryRow,autho
             }
             if(cycle!=null && !sequence)Box{
                 TextButton(onClick={menu=true}){Text(season?.let{"Сезон $it"} ?: "Все сезоны");Icon(Icons.Outlined.ArrowDropDown,null)}
-                DropdownMenu(menu,{menu=false}){
-                    DropdownMenuItem(text={Text("Все сезоны")},onClick={onSeason(null);menu=false})
-                    seasons.forEach{n->DropdownMenuItem(text={Text("Сезон $n")},onClick={onSeason(n);menu=false})}
+                ArcanumMenu(menu,{menu=false}){
+                    ArcanumMenuRow("Все сезоны",season==null,{onSeason(null);menu=false},{Icon(Icons.Outlined.VideoLibrary,null)})
+                    seasons.forEach{n->ArcanumMenuRow("Сезон $n",season==n,{onSeason(n);menu=false},{Icon(Icons.Outlined.VideoLibrary,null)})}
                 }
             }
         }

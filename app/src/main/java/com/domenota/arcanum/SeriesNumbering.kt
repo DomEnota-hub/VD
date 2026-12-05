@@ -104,17 +104,17 @@ internal fun SeriesPickerDialog(catalog: CatalogDatabase,authorized: ()->Boolean
     val dao=catalog.relationsDao()
     val scope=rememberCoroutineScope()
     var term by remember {mutableStateOf("")}
-    var offset by remember {mutableIntStateOf(0)}
+    var limit by remember(term){mutableIntStateOf(50)}
     var rows by remember {mutableStateOf(emptyList<DirectoryRow>())}
     var ready by remember {mutableStateOf(false)}
     var failed by remember {mutableStateOf(false)}
     var creating by remember {mutableStateOf(false)}
     var layout by remember {mutableStateOf("SEASONS")}
     val normalized=catalogKey(term)
-    LaunchedEffect(catalog,term,offset) {
+    LaunchedEffect(catalog,term,limit) {
         try {
             ready=false;failed=false
-            dao.seriesDirectory(normalized,50,offset).collect {
+            dao.seriesDirectory(normalized,limit,0).collect {
                 requireCatalogAccess(authorized);rows=it;ready=true
             }
         }catch(c: CancellationException){throw c}
@@ -122,9 +122,9 @@ internal fun SeriesPickerDialog(catalog: CatalogDatabase,authorized: ()->Boolean
     }
     val canCreate=ready && !failed && catalogName(term).isNotBlank() &&
         rows.none {catalogKey(it.name)==normalized}
-    AlertDialog(onDismissRequest={if(!creating)onClose()},title={Text("Выбрать цикл")},
+    AssignmentDialog(onDismissRequest={if(!creating)onClose()},title={Text("Выбрать цикл")},
         text={Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
-            OutlinedTextField(term,{term=it.take(120);offset=0;ready=false},
+            OutlinedTextField(term,{term=it.take(120);ready=false},
                 label={Text("Поиск цикла")},singleLine=true,enabled=!creating,modifier=Modifier.fillMaxWidth())
             Box(Modifier.fillMaxWidth().height(180.dp)) {
                 if(!ready && !failed)CircularProgressIndicator(Modifier.align(androidx.compose.ui.Alignment.Center))
@@ -136,10 +136,9 @@ internal fun SeriesPickerDialog(catalog: CatalogDatabase,authorized: ()->Boolean
                     }
                 }
             }
-            if(offset>0 || rows.size==50)Row {
-                CatalogAction(Icons.Outlined.ChevronLeft,"Назад",enabled=ready && offset>0 && !creating){offset=(offset-50).coerceAtLeast(0)}
-                CatalogAction(Icons.Outlined.ChevronRight,"Далее",enabled=ready && rows.size==50 && !creating){offset+=50}
-            }
+            if(rows.size==limit && limit<Int.MAX_VALUE)TextButton(enabled=ready && !creating,onClick={
+                limit=(limit.toLong()+50).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            }){Text("Показать ещё")}
             if(canCreate) {
                 SettingsChoiceRow("Структура",layout,listOf("SEASONS" to "По сезонам",
                     "SEQUENCE" to "Последовательный список"),!creating){layout=it}

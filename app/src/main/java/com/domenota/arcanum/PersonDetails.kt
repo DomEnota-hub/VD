@@ -75,9 +75,9 @@ internal fun PersonDetails(catalog: CatalogDatabase,person: DirectoryRow,authori
                         Text(linkOptions.first {it.first==links}.second,maxLines=1)
                         Icon(Icons.Default.ExpandMore,null)
                     }
-                    DropdownMenu(expanded=linkMenu,onDismissRequest={linkMenu=false}) {
+                    ArcanumMenu(expanded=linkMenu,onDismissRequest={linkMenu=false}) {
                         linkOptions.forEach {(value,label)->
-                            DropdownMenuItem(text={Text(label)},onClick={links=value;linkMenu=false})
+                            ArcanumMenuRow(label,links==value,{links=value;linkMenu=false},{Icon(Icons.Outlined.Link,null)})
                         }
                     }
                 }

@@ -114,8 +114,8 @@ internal fun BulkActions(catalog: CatalogDatabase,session: String,query: Library
     })
     val targetSeries=numberSeries
     if(numbering && targetSeries!=null)SeriesNumberingDialog(catalog,targetSeries,session,authorized,onClose={numbering=false;numberSeries=null})
-    if(categoryPicker)AlertDialog(onDismissRequest={if(!busy)categoryPicker=false},title={Text("Назначить категорию")},
-        text={Column {Text("${totals.count} материалов",style=MaterialTheme.typography.bodySmall);FilterDirectoryChoice(catalog,"CATEGORY",categoryId,authorized,direct=true) {categoryId=it}}},
+    if(categoryPicker)AssignmentDialog(onDismissRequest={if(!busy)categoryPicker=false},title={Text("Назначить категорию")},
+        text={Column {Text("${totals.count} материалов",style=MaterialTheme.typography.bodySmall);MaterialLinkChoices(catalog,"CATEGORY",setOfNotNull(categoryId),authorized,!busy,single=true){categoryId=it.firstOrNull()}}},
         confirmButton={TextButton(enabled=!busy && categoryId!=null,onClick={action {bulk.category(session,requireNotNull(categoryId));categoryPicker=false}}) {Text("Применить")}},
         dismissButton={TextButton(enabled=!busy,onClick={categoryPicker=false}) {Text("Отмена")}})
     confirmation?.let {choice->AlertDialog(onDismissRequest={if(!busy)confirmation=null},title={Text("Применить к ${totals.count} материалам?")},
@@ -133,10 +133,10 @@ internal fun BulkActions(catalog: CatalogDatabase,session: String,query: Library
                 }}
             confirmation=null
         }}) {Text("Применить")}},dismissButton={TextButton(enabled=!busy,onClick={confirmation=null}) {Text("Отмена")}})}
-    links?.let {kind->AlertDialog(onDismissRequest={if(!busy)links=null},title={Text(when(kind){"TAG"->"Теги";"PERSON"->"Люди";else->"Коллекции"})},text={Column {
+    links?.let {kind->AssignmentDialog(onDismissRequest={if(!busy)links=null},title={Text(when(kind){"TAG"->"Теги";"PERSON"->"Люди";else->"Коллекции"})},text={Column {
         Text("${totals.count} материалов",style=MaterialTheme.typography.bodySmall)
         Row {FilterChip(!removing,{removing=false;chosen=emptySet()},{Text("Добавить")});Spacer(Modifier.width(8.dp));FilterChip(removing,{removing=true;chosen=emptySet()},{Text("Убрать")})}
-        MaterialLinkChoices(catalog,kind,chosen,authorized,!busy) {chosen=it}
+        key(kind,removing) {MaterialLinkChoices(catalog,kind,chosen,authorized,!busy,allowCreate=!removing) {chosen=it}}
     }},confirmButton={TextButton(enabled=!busy && chosen.isNotEmpty(),onClick={action {bulk.links(session,kind,chosen,removing);links=null}}) {Text("Применить")}},
         dismissButton={TextButton(enabled=!busy,onClick={links=null}) {Text("Отмена")}})}
 }

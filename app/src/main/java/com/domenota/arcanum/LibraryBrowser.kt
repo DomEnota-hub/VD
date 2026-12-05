@@ -209,10 +209,11 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                     Text(libraryKindLabel(kind),maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f,fill=false))
                     Icon(Icons.Outlined.ArrowDropDown,"Тип материалов",modifier=Modifier.size(20.dp))
                 }
-                DropdownMenu(kindMenu,{kindMenu=false}) {
+                ArcanumMenu(kindMenu,{kindMenu=false}) {
                     LibraryKind.entries.filter {(!visualOnly || it!=LibraryKind.PDF) && (!seriesContext || it==LibraryKind.VIDEO)}.forEach { value ->
-                        DropdownMenuItem(text={Text(libraryKindLabel(value))},onClick={kind=value;kindMenu=false},
-                            trailingIcon={if(kind==value)Icon(Icons.Default.Check,null)})
+                        ArcanumMenuRow(libraryKindLabel(value),kind==value,{kind=value;kindMenu=false},leading={
+                            Icon(when(value){LibraryKind.ALL->Icons.Outlined.GridView;LibraryKind.IMAGE->Icons.Outlined.Image;LibraryKind.VIDEO->Icons.Outlined.VideoLibrary;LibraryKind.PDF->Icons.Outlined.PictureAsPdf},null)
+                        })
                     }
                 }
             }
@@ -227,21 +228,20 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 IconButton(onClick = { menu = true }) {
                     Icon(Icons.Outlined.Sort, "Сортировка: "+stringResource(sortLabel(sort)))
                 }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text={Text(if(ascending==true)"По возрастанию" else "По убыванию")},
-                        leadingIcon={Icon(Icons.Default.SwapVert,null)},onClick={
+                ArcanumMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    ArcanumMenuAction(if(ascending==true)"По возрастанию" else "По убыванию",onClick={
                             ascending=!(ascending ?: (sort in setOf(LibrarySort.OLDEST,LibrarySort.TITLE,LibrarySort.SEASON,LibrarySort.EPISODE)))
                             if(!seriesContext)preferences.edit().putBoolean("ascending",ascending!!).apply()
                             menu=false
-                        })
+                        },leading={Icon(Icons.Default.SwapVert,null)})
                     HorizontalDivider()
                     LibrarySort.entries.filter {it!=LibrarySort.OLDEST && (!sequentialCycle || it!=LibrarySort.SEASON) && (collectionId!=null || it !in setOf(LibrarySort.SEASON,LibrarySort.EPISODE))}.forEach { value ->
-                        DropdownMenuItem(text = { Text(if(sequentialCycle && value==LibrarySort.EPISODE)"По номеру части" else stringResource(sortLabel(value))) },
+                        ArcanumMenuRow(if(sequentialCycle && value==LibrarySort.EPISODE)"По номеру части" else stringResource(sortLabel(value)),sort==value,
                             onClick = {
                                 sort=value;ascending=value in setOf(LibrarySort.TITLE,LibrarySort.SEASON,LibrarySort.EPISODE)
                                 if(!seriesContext)preferences.edit().putString("sort",value.name).putBoolean("ascending",ascending!!).apply()
                                 menu=false
-                            })
+                            },leading={Icon(Icons.Outlined.Sort,null)})
                     }
                 }
             }
@@ -257,21 +257,19 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                     Icon(if (feed) Icons.Outlined.ViewStream else Icons.Outlined.GridView,
                         stringResource(R.string.library_display))
                 }
-                DropdownMenu(expanded = displayMenu, onDismissRequest = { displayMenu = false }) {
+                ArcanumMenu(expanded = displayMenu, onDismissRequest = { displayMenu = false }) {
                     listOf(2, 3, 4).forEach { n ->
-                        DropdownMenuItem(text = { Text(stringResource(R.string.library_grid, n)) },
-                            trailingIcon = { if (!feed && columns == n) Icon(Icons.Default.Check, null) },
-                            onClick = {
+                        ArcanumMenuRow("$n в ряд",!feed && columns==n,onClick = {
                                 columns = n; feed = false
                                 preferences.edit().putInt("grid", n).putBoolean("feed", false).apply()
                                 displayMenu = false
-                            })
+                            },leading={GridModeGlyph(n)})
                     }
-                    DropdownMenuItem(text = { Text(stringResource(R.string.library_feed)) },
-                        trailingIcon = { if (feed) Icon(Icons.Default.Check, null) },
-                        onClick = { feed = true; preferences.edit().putBoolean("feed", true).apply(); displayMenu = false })
+                    ArcanumMenuRow(stringResource(R.string.library_feed),feed,
+                        onClick = { feed = true; preferences.edit().putBoolean("feed", true).apply(); displayMenu = false },leading={GridModeGlyph(1)})
+                    HorizontalDivider(Modifier.padding(horizontal=8.dp))
                     DropdownMenuItem(text = { Text(stringResource(R.string.library_labels)) },
-                        trailingIcon = { Switch(checked = labels, onCheckedChange = null) },
+                        trailingIcon = { ArcanumSwitch(checked = labels, onCheckedChange = null) },
                         onClick = { labels = !labels; preferences.edit().putBoolean("labels", labels).apply() })
                 }
             }

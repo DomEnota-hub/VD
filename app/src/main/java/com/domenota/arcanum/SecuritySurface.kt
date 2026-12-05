@@ -95,20 +95,10 @@ internal fun SecuritySurface(
                 R.string.security_step_protection, busy, error) {
                 ProtectionForm(biometricAvailable, busy, actions.configure)
             }
-            EntryScreen.UNLOCK -> Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background) {
-                Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
-                    horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
-                    Image(painterResource(R.drawable.arcanum_logo),null,Modifier.size(80.dp))
-                    Spacer(Modifier.height(16.dp))
-                    Text(stringResource(R.string.app_name),style=MaterialTheme.typography.headlineSmall)
-                    Text(stringResource(R.string.security_locked),style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                    val haptic=LocalHapticFeedback.current
-                    LaunchedEffect(error){if(error!=null && access.mode.hasPin)haptic.performHapticFeedback(HapticFeedbackType.LongPress)}
-                    Spacer(Modifier.height(24.dp))
-                    UnlockForm(access, biometricAvailable, busy, remainingBlockMillis, actions, unlockPromptWaiting)
-                    if(error!=null)Text(error,color=MaterialTheme.colorScheme.error,modifier=Modifier.padding(top=12.dp))
-                }
-            }
+            EntryScreen.UNLOCK -> AuthenticationScreen(
+                access,biometricAvailable,busy,remainingBlockMillis,error,unlockPromptWaiting,
+                stringResource(R.string.security_locked),SecurityTags.PIN,
+                actions.unlockPin,actions.requestBiometric,actions.cancelUnlockPrompt)
             EntryScreen.PERMISSIONS -> SecurityFrame(R.string.security_permissions_title,
                 R.string.security_step_permissions, busy, error) {
                 Text(stringResource(R.string.security_permissions_media))
@@ -250,18 +240,49 @@ internal fun ProtectionForm(
     ) { Text(stringResource(R.string.security_save_protection)) }
 }
 
+/** Shared presentation only. The caller owns a purpose-specific authentication gate. */
+@Composable
+internal fun AuthenticationScreen(
+    access:AccessState,biometricAvailable:Boolean,busy:Boolean,remainingBlockMillis:Long,
+    error:String?,promptWaiting:Boolean,subtitle:String,pinTag:String,
+    onPin:(String)->Unit,onBiometric:()->Unit,onCancelPrompt:()->Unit,
+    onClose:(()->Unit)?=null
+) {
+    Surface(Modifier.fillMaxSize().testTag("authentication_surface"),color=MaterialTheme.colorScheme.background) {
+        Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()
+            .verticalScroll(rememberScrollState()).padding(24.dp),
+            horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
+            Image(painterResource(R.drawable.arcanum_logo),null,Modifier.size(80.dp))
+            Spacer(Modifier.height(16.dp))
+            Text(stringResource(R.string.app_name),style=MaterialTheme.typography.headlineSmall)
+            Text(subtitle,style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            val haptic=LocalHapticFeedback.current
+            LaunchedEffect(error){if(error!=null && access.mode.hasPin)haptic.performHapticFeedback(HapticFeedbackType.LongPress)}
+            Spacer(Modifier.height(24.dp))
+            UnlockForm(access,biometricAvailable,busy,remainingBlockMillis,onPin,onBiometric,onCancelPrompt,promptWaiting,pinTag)
+            // Reserved error area: no shifting keypad when a PIN fails or work starts.
+            Box(Modifier.fillMaxWidth().heightIn(min=36.dp).padding(top=8.dp),contentAlignment=Alignment.Center) {
+                if(error!=null)Text(error,color=MaterialTheme.colorScheme.error)
+                else if(busy && !promptWaiting)Text(stringResource(R.string.security_processing),
+                    style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if(onClose!=null)TextButton(onClick=onClose) {Text(stringResource(R.string.security_cancel))}
+        }
+    }
+}
+
 @Composable
 private fun UnlockForm(
     access: AccessState,
     biometricAvailable: Boolean,
     busy: Boolean,
     remainingBlockMillis: Long,
-    actions: SecurityActions,
-    unlockPromptWaiting: Boolean
+    onPin:(String)->Unit,onBiometric:()->Unit,onCancelPrompt:()->Unit,
+    unlockPromptWaiting: Boolean,pinTag:String
 ) {
     if (unlockPromptWaiting) {
         Text(stringResource(R.string.security_waiting_biometric), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        OutlinedButton(onClick = actions.cancelUnlockPrompt, modifier = Modifier.fillMaxWidth()) {
+        OutlinedButton(onClick = onCancelPrompt, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(if (access.mode.hasPin) R.string.security_use_pin_instead else R.string.security_cancel))
         }
     }
@@ -272,11 +293,11 @@ private fun UnlockForm(
     var pin by remember { mutableStateOf("") }
     val blocked = remainingBlockMillis > 0L
     if (access.mode.hasPin) {
-        UnlockPinPad(pin, access.pinLength, !busy && !blocked) { value ->
+        UnlockPinPad(pin, access.pinLength, !busy && !blocked,pinTag) { value ->
             if (!busy && !blocked) {
                 if (value.length == access.pinLength) {
                     pin = ""
-                    actions.unlockPin(value)
+                    onPin(value)
                 } else pin = value
             }
         }
@@ -291,7 +312,7 @@ private fun UnlockForm(
     if (access.mode.hasBiometric && !unlockPromptWaiting) {
         Box(Modifier.fillMaxWidth().padding(top=16.dp),contentAlignment=Alignment.Center) {
             Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                FilledTonalIconButton(onClick={pin="";actions.requestBiometric()},enabled=biometricAvailable && !busy,
+                FilledTonalIconButton(onClick={pin="";onBiometric()},enabled=biometricAvailable && !busy,
                     modifier=Modifier.size(if(access.mode.hasPin)56.dp else 92.dp)) {
                     Icon(Icons.Outlined.Fingerprint,stringResource(R.string.security_use_biometric),Modifier.size(if(access.mode.hasPin)28.dp else 46.dp))
                 }
@@ -331,12 +352,12 @@ internal fun PinField(
 /** Masked input retains editable accessibility semantics and the existing PIN tag.
  * Digits are never saveable. Both keyboard and pad feed the same authorization callback. */
 @Composable
-private fun UnlockPinPad(value: String,digits: Int,enabled: Boolean,onChange: (String)->Unit) {
+private fun UnlockPinPad(value: String,digits: Int,enabled: Boolean,tag:String,onChange: (String)->Unit) {
     BasicTextField(value=value,onValueChange={next->
         if(enabled && next.length<=digits && next.all {it in '0'..'9'})onChange(next)
     },enabled=enabled,singleLine=true,visualTransformation=PasswordVisualTransformation(),
         keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.NumberPassword,imeAction=ImeAction.Done,autoCorrectEnabled=false),
-        modifier=Modifier.fillMaxWidth().testTag(SecurityTags.PIN),
+        modifier=Modifier.fillMaxWidth().testTag(tag),
         decorationBox={inner->
             Box(Modifier.fillMaxWidth().height(48.dp),contentAlignment=Alignment.Center) {
                 Box(Modifier.alpha(0f)){inner()}

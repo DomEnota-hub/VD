@@ -43,10 +43,9 @@ internal fun SettingsChoiceRow(title: String,value: String,values: List<Pair<Str
                 }
                 Icon(Icons.Outlined.ExpandMore,null,tint=MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            DropdownMenu(expanded=open,onDismissRequest={open=false}) {
+            ArcanumMenu(expanded=open,onDismissRequest={open=false}) {
                 values.forEach {(id,label)->
-                    DropdownMenuItem(text={Text(label)},onClick={open=false;if(enabled)onChange(id)},
-                        trailingIcon={if(value==id)Icon(Icons.Outlined.Check,null,tint=MaterialTheme.colorScheme.primary)})
+                    ArcanumMenuRow(label,value==id,{open=false;if(enabled)onChange(id)},leading={Icon(Icons.Outlined.RadioButtonUnchecked,null)},enabled=enabled)
                 }
             }
         }
@@ -67,7 +66,7 @@ internal fun SettingsChoiceRow(title: String,value: String,values: List<Pair<Str
             Icon(when(key){"prefetch"->Icons.Outlined.PhotoLibrary;"animation"->Icons.Outlined.PlayCircleOutline;"night"->Icons.Outlined.DarkMode;else->Icons.Outlined.Settings},null,tint=MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.width(10.dp))
             Text(title,Modifier.weight(1f))
-            Switch(value,{if(authorized()){value=it;prefs.edit().putBoolean(key,it).apply()}},enabled=authorized())
+            ArcanumSwitch(value,{if(authorized()){value=it;prefs.edit().putBoolean(key,it).apply()}},enabled=authorized())
         }
     }
 }
@@ -253,43 +252,4 @@ internal fun SettingsChoiceRow(title: String,value: String,values: List<Pair<Str
     if(help)AlertDialog(onDismissRequest={help=false},title={Text("Разрешения")},text={
         Text("Доступ к отдельным документам и папкам выдаётся при их выборе. Галерея может быть ограничена выбранными фото и видео. Доступ к исходным байтам зависит от разрешения на метаданные. Управление медиаданными сокращает системные подтверждения, но не отменяет проверку каждого исходника. При отказе используйте системный выбор файлов.")
     },confirmButton={TextButton(onClick={help=false}){Text("Закрыть")}})
-}
-@Composable internal fun ComponentVersions() {
-    val context=LocalContext.current
-    val entries=remember(context){runCatching{context.assets.list("licenses")?.sorted().orEmpty()}.getOrDefault(emptyList())}
-    var selected by remember {mutableStateOf<String?>(null)}
-    Column(Modifier.verticalScroll(rememberScrollState())) {
-        Text("Компоненты",style=MaterialTheme.typography.titleMedium)
-        Text("PDFiumAndroid 1.0.32 · PDFium")
-        Text("AndroidX Room, Compose, Media3, Kotlin")
-        HorizontalDivider()
-        Text("Лицензии открытого ПО",style=MaterialTheme.typography.titleMedium)
-        entries.forEach {name->
-            val label=when(name) {
-                "Apache-2.0.txt"->"Apache License 2.0"
-                "PdfiumAndroid-1.0.32.txt"->"PDFiumAndroid и PDFium"
-                "dependencies.txt"->"Версии используемых библиотек"
-                "archive-notices.txt"->"Уведомления сторонних библиотек"
-                else->name
-            }
-            TextButton(onClick={selected=name}){Text(label)}
-        }
-        if(entries.isEmpty())Text("Уведомления не найдены в этой сборке.",color=MaterialTheme.colorScheme.error)
-    }
-    selected?.let {name->
-        var lines by remember(name){mutableStateOf<List<String>?>(null)}
-        LaunchedEffect(name) {
-            lines=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching {context.assets.open("licenses/$name").bufferedReader().use {it.readLines()}
-                    .chunked(20).map {it.joinToString("\n")}}.getOrElse {listOf("Не удалось открыть уведомление.")}
-            }
-        }
-        AlertDialog(onDismissRequest={selected=null},title={Text(name)},text={
-            val blocks=lines
-            if(blocks==null)CircularProgressIndicator()
-            else androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max=480.dp)){
-                items(blocks.size){index->Text(blocks[index],style=MaterialTheme.typography.bodySmall)}
-            }
-        },confirmButton={TextButton(onClick={selected=null}){Text("Закрыть")}})
-    }
 }

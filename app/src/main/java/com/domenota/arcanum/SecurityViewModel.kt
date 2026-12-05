@@ -66,6 +66,8 @@ internal class SecurityViewModel internal constructor(
         private set
     var unlockPromptWaiting by mutableStateOf(false)
         private set
+    var reauthorizationPromptWaiting by mutableStateOf(false)
+        private set
 
     // Secrets live only in process memory until submitted/cancelled, never SavedStateHandle.
     private sealed interface Pending {
@@ -83,6 +85,7 @@ internal class SecurityViewModel internal constructor(
         // But an absent callback must not indefinitely disable the independent PIN path.
         promptCancelling = pending == Pending.Cancelling
         unlockPromptWaiting = pending is Pending.Unlock
+        reauthorizationPromptWaiting = pending is Pending.Reauthorize
         busy = operation != null || (pending != null && !promptCancelling) || permissionInFlight
     }
     private fun message(id: Int) = getApplication<Application>().getString(id)
@@ -318,6 +321,16 @@ internal class SecurityViewModel internal constructor(
     }
 
     /** Called by settings on dismiss; do not let an abandoned form retain a permit or a PIN. */
+    @MainThread fun cancelReauthorizationPrompt():Boolean {
+        val request=pending as? Pending.Reauthorize ?: return false
+        if(changeStage!=ChangeStage.VERIFY_CURRENT)return false
+        manager.cancelBiometricAuthentication(request.challenge)
+        pending=Pending.Cancelling
+        error=null
+        updateBusy()
+        return true
+    }
+
     @MainThread fun cancelChange(): Boolean {
         if (changeStage == ChangeStage.CLOSED) return false
         operationGeneration++

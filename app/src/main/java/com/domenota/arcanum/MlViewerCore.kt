@@ -92,6 +92,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -171,6 +172,8 @@ internal fun LocalVideoPlayer(
     onAudioTrackCountChanged: (Int) -> Unit = {},
     galleryCommand: Pair<Int,String>? = null,
     menuOpen: Boolean = false,
+    galleryChromeState:MutableState<Boolean>?=null,
+    galleryChromeOpacity:()->Float={1f},
 ) {
     val context = LocalContext.current
     val diagnostics=(context.applicationContext as? ArcanumApplication)?.diagnostics
@@ -218,7 +221,8 @@ internal fun LocalVideoPlayer(
     var playbackSpeed by remember(uri) { mutableStateOf(1f) }
     var playbackEnded by remember(uri) { mutableStateOf(false) }
     var scrubPositionMs by remember(uri) { mutableStateOf<Long?>(null) }
-    var chromeVisible by remember(uri) { mutableStateOf(true) }
+    val localChromeState=remember(uri) { mutableStateOf(true) }
+    var chromeVisible by (galleryChromeState ?: localChromeState)
     var unlockVisible by remember(uri) { mutableStateOf(false) }
     var controlRevision by remember(uri) { mutableStateOf(0) }
     var timelineDragging by remember(uri) {mutableStateOf(false)}
@@ -471,7 +475,8 @@ internal fun LocalVideoPlayer(
     ) {
         AndroidView(
             factory = { viewContext ->
-                PlayerView(viewContext).apply {
+                (if(galleryPagingEnabled)android.view.LayoutInflater.from(viewContext)
+                    .inflate(R.layout.ml_gallery_player_view,null,false) as PlayerView else PlayerView(viewContext)).apply {
                     playerView = this
                     this.player = player
                     useController = false
@@ -678,7 +683,7 @@ internal fun LocalVideoPlayer(
             onSeekTo={if(authorized()){player.seekTo(it);controlRevision++}},
             onScrubState={timelineDragging=it;controlRevision++},
             onLockChange={if(authorized())onControlsLockedChange(it)},
-            centerControlsVisible=scrubPositionMs==null)
+            centerControlsVisible=scrubPositionMs==null,opacity=galleryChromeOpacity(),fullscreen=fullscreen)
         if (!controlsLocked) scrubPositionMs?.let { position ->
             Text("${formatVideoTime(position)} / ${formatVideoTime(playableDurationMs)}",
                 color = androidx.compose.ui.graphics.Color.White,

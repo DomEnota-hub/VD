@@ -26,6 +26,8 @@ abstract class OrganizationDao {
     @Query("SELECT tagId FROM media_tags WHERE mediaId = :mediaId ORDER BY tagId")
     abstract suspend fun tagIds(mediaId: String): List<String>
 
+    @Query("SELECT COUNT(*) FROM categories WHERE id=:id")
+    protected abstract suspend fun categoryExists(id:String):Int
     @Query("SELECT name FROM categories WHERE id = :id")
     protected abstract suspend fun categoryName(id: String?): String?
     @Query("SELECT t.name FROM tags t JOIN media_tags mt ON mt.tagId=t.id WHERE mt.mediaId=:id ORDER BY t.normalizedName")
@@ -59,13 +61,16 @@ abstract class OrganizationDao {
 
     @Transaction
     open suspend fun saveMetadata(id: String, title: String, description: String,
-        category: String, tags: List<String>, authorized: () -> Boolean, knownTagIds: Set<String>? = null) {
+        category: String, tags: List<String>, authorized: () -> Boolean, knownTagIds: Set<String>? = null,
+        categorySelection: MetadataCategorySelection? = null) {
         fun gate() { if (!authorized()) throw CancellationException("Metadata access revoked") }
         gate()
         require(title.trim().length <= 250 && description.length <= 8000)
         val cleanTitle=title.trim().ifBlank { requireNotNull(originalName(id)) }
         require(category.trim().length <= 120 && tags.size <= 100 && tags.all { it.trim().length in 1..120 })
-        val resolvedCategory = category.trim().takeIf { it.isNotEmpty() }?.let { name ->
+        val resolvedCategory = if(categorySelection!=null)categorySelection.id?.also {
+            check(categoryExists(it)==1) { "CATEGORY_UNAVAILABLE" }
+        } else category.trim().takeIf { it.isNotEmpty() }?.let { name ->
             categoryId(name) ?: UUID.randomUUID().toString().also { insertCategory(CategoryEntity(it, name, catalogKey(name))) }
         }
         gate()
@@ -105,3 +110,6 @@ abstract class OrganizationDao {
     @Query("DELETE FROM media_tags WHERE mediaId=:media AND tagId=:tag")
     abstract suspend fun removeTag(media: String,tag: String): Int
 }
+
+/** Explicit category identity; null id means clear, null selection means legacy name route. */
+data class MetadataCategorySelection(val id:String?)
