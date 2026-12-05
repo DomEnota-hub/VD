@@ -75,7 +75,7 @@ internal class TransferCoordinator(
      * leaves its durable checkpoint for the next authorized drain. No busy loop:
      * callers choose a bounded amount of work and schedule the next drain.
      */
-    suspend fun drain(batchId: String, maxItems: Int = 32): Int = consumer.withLock {
+    suspend fun drain(batchId: String, maxItems: Int = 32, batchCopy: Boolean = false): Int = consumer.withLock {
         require(batchId.isNotBlank() && maxItems in 1..256)
         requireAccess()
         dao.recoverInterruptedCopies(batchId)
@@ -89,7 +89,7 @@ internal class TransferCoordinator(
                     handled++
                     continue
                 }
-                val next = dao.claimNext(batchId) ?: break
+                val next = dao.claimNext(batchId,batchCopy) ?: break
                 process(next)
                 handled++
             }

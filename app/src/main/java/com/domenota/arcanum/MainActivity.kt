@@ -204,12 +204,16 @@ class MainActivity : FragmentActivity() {
                         if (prepared != null && result != null && Build.VERSION.SDK_INT >= 30 && !moveOwner.busy) {
                             moveOwner.busy = true
                             try {
-                                val success = moveCompletion().finishMediaStoreWriteResult(prepared, result,
-                                    AndroidMoveSources(this@MainActivity, SourceRemovalRoute.MEDIASTORE))
-                                moveOwner.prepared = null; moveOwner.resultCode = null; moveOwner.target = null
-                                moveOwner.message = if (success) "Перенос завершён. Исходник удалён после повторной проверки."
-                                    else "Перенос не завершён или результат требует проверки. Сохранённый материал не удалён."
-                                if (success && canUseImportUi()) resumeImport(prepared.item.batchId)
+                                val entries = moveOwner.preparedBatch.ifEmpty { listOf(prepared) }
+                                val source = AndroidMoveSources(this@MainActivity, SourceRemovalRoute.MEDIASTORE)
+                                var removed = 0
+                                for (entry in entries) {
+                                    if (!canUseImportUi()) throw ImportAccessDenied()
+                                    if (moveCompletion().finishMediaStoreWriteResult(entry,result,source)) removed++
+                                }
+                                moveOwner.prepared = null; moveOwner.preparedBatch = emptyList()
+                                moveOwner.resultCode = null; moveOwner.target = null
+                                moveOwner.message = "Перемещено: $removed из ${entries.size}"
                             } catch (cancelled: CancellationException) { throw cancelled }
                             catch (_: Exception) { moveOwner.message = "Не удалось зафиксировать перенос. Не повторяйте удаление вслепую." }
                             finally { moveOwner.busy = false }
@@ -291,8 +295,10 @@ class MainActivity : FragmentActivity() {
                                     onRetry = ::retryImport,
                                     onKeepBoth = ::keepBoth, onRegrant = ::openRegrant,
                                     onFinishMove = { row ->
-                                        if (canUseImportUi() && moveOwner.reconciled && !moveOwner.busy && moveOwner.prepared == null)
+                                        if (canUseImportUi() && moveOwner.reconciled && !moveOwner.busy && moveOwner.prepared == null) {
                                             moveOwner.target = row
+                                            if (Uri.parse(row.sourceUri).authority == "media" && Build.VERSION.SDK_INT >= 30) confirmMove()
+                                        }
                                     },
                                     onSkipMove = ::skipMove,onSkipDuplicate=::skipDuplicate,onCancelQueued=::cancelQueued)
                             }
@@ -387,7 +393,7 @@ class MainActivity : FragmentActivity() {
         if (!canUseImportUi() || moveOwner.busy || moveOwner.prepared != null) return
         val row = moveOwner.target ?: return
         if (!TransferAcceptance.EXTERNAL_SOURCE_REMOVAL) {
-            moveOwner.message = "Реальный перенос разрешён только в приватной preview.4 (версия 5). Оригинал сохранён."
+            moveOwner.message = "Удаление исходников недоступно. Файлы сохранены."
             return
         }
         moveOwner.busy = true
@@ -398,9 +404,10 @@ class MainActivity : FragmentActivity() {
                 when {
                     uri.authority == "media" && Build.VERSION.SDK_INT >= 30 -> {
                         val source = AndroidMoveSources(this@MainActivity, SourceRemovalRoute.MEDIASTORE)
-                        val pending = moveCompletion().prepareMediaStoreWrite(row.id, source)
+                        val pending = moveCompletion().prepareMediaStoreBatch(row.batchId, source)
                         if (!canUseImportUi()) throw ImportAccessDenied()
-                        moveOwner.prepared = pending.prepared
+                        moveOwner.preparedBatch = pending.prepared
+                        moveOwner.prepared = pending.prepared.first()
                         moveSystemLauncher.launch(IntentSenderRequest.Builder(pending.request.intentSender).build())
                     }
                     uri.authority == "com.android.externalstorage.documents" -> {

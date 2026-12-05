@@ -154,10 +154,13 @@ internal class AndroidMoveSources(context: Context, override val route: SourceRe
     }
 
     @RequiresApi(30)
-    internal fun systemWriteRequest(uri: String): PendingIntent {
-        require(route == SourceRemovalRoute.MEDIASTORE)
-        val exact = Uri.parse(uri); media(exact)
-        return MediaStore.createWriteRequest(resolver, listOf(exact))
+    internal fun systemWriteRequest(uri: String): PendingIntent = systemWriteRequest(listOf(uri))
+
+    @RequiresApi(30)
+    internal fun systemWriteRequest(uris: List<String>): PendingIntent {
+        require(route == SourceRemovalRoute.MEDIASTORE && uris.size in 1..500 && uris.distinct().size == uris.size)
+        val exact = uris.map { Uri.parse(it).also { target -> media(target) } }
+        return MediaStore.createWriteRequest(resolver, exact)
     }
 
     @RequiresApi(30)
@@ -195,6 +198,7 @@ internal data class PreparedMove(val attemptId: String, val item: ImportItemEnti
                                  val proof: SourceRemovalProof, val revision: MoveSourceRevision)
 internal data class PreparedMediaStoreMove(val prepared: PreparedMove, val request: PendingIntent)
 internal data class PreparedMediaStoreWrite(val prepared: PreparedMove, val request: PendingIntent)
+internal data class PreparedMediaStoreBatch(val prepared: List<PreparedMove>, val request: PendingIntent)
 
 /**
  * Explicit foreground completion boundary, not the background copy permit.
@@ -277,6 +281,31 @@ internal class MoveCompletion(private val db: CatalogDatabase, private val files
             try { access(); PreparedMediaStoreWrite(prepared,source.systemWriteRequest(prepared.item.sourceUri)) }
             catch(c: CancellationException) { throw c }
             catch(e: Exception) { finishLocked(prepared,SourceRemovalOutcome.INDETERMINATE);throw e }
+        }
+
+    /** Same per-item durable proof; one Android write grant for a bounded exact batch. */
+    @RequiresApi(30)
+    suspend fun prepareMediaStoreBatch(batchId: String, source: AndroidMoveSources): PreparedMediaStoreBatch =
+        TransferCoordinator.consumer.withLock {
+            access(); check(removalEnabled()) { "MOVE_NOT_ENABLED" }
+            require(source.route == SourceRemovalRoute.MEDIASTORE)
+            val rows = db.importDao().mediaMoveCandidates(batchId,500)
+            val prepared = mutableListOf<PreparedMove>()
+            try {
+                for (row in rows) {
+                    access()
+                    try { prepared += prepareLocked(row.id,source) }
+                    catch (c: CancellationException) { throw c }
+                    catch (_: Exception) { /* Unverified source stays untouched. */ }
+                }
+                check(prepared.isNotEmpty()) { "NO_VERIFIED_SOURCE" }
+                access()
+                PreparedMediaStoreBatch(prepared.toList(),source.systemWriteRequest(prepared.map { it.item.sourceUri }))
+            } catch (c: CancellationException) { throw c }
+            catch (e: Exception) {
+                for (entry in prepared) finishLocked(entry,SourceRemovalOutcome.INDETERMINATE)
+                throw e
+            }
         }
 
     @RequiresApi(30)

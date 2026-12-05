@@ -11,6 +11,7 @@ import com.domenota.arcanum.database.ImportItemEntity
 internal class MoveOwner: ViewModel() {
     var target by mutableStateOf<ImportItemEntity?>(null)
     var prepared: PreparedMove? by mutableStateOf(null)
+    var preparedBatch: List<PreparedMove> by mutableStateOf(emptyList())
     var resultCode: Int? by mutableStateOf(null)
     var writeResult: Intent? by mutableStateOf(null)
     var job: kotlinx.coroutines.Job? = null

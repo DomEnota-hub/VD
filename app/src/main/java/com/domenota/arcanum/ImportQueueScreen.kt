@@ -187,12 +187,11 @@ internal fun ImportQueueScreen(
                 if (value.runState == "PAUSED") Text(stringResource(R.string.import_paused))
                 if (active != null) CurrentImportProgress(active.progress)
                 val work = value.queuedCount + value.copyingCount + value.verifiedCount + value.committedCount
-                if (value.moveWaitingCount > 0 && value.queuedCount > 0)
-                    Text(stringResource(R.string.import_move_waiting_source), style = MaterialTheme.typography.bodySmall)
-                if (active == null && value.runState == "READY") {
+                
+                if (active == null && work == 0 && value.runState == "READY") {
                     nextMove?.let { row ->
                         if (onFinishMove != null && TransferAcceptance.EXTERNAL_SOURCE_REMOVAL) {
-                            Text(row.originalName, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (!row.sourceUri.startsWith("content://media/")) Text(row.originalName, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Button(onClick = { if (isAuthorized()) onFinishMove(row) },
                                 enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Завершить перенос") }
                         }
@@ -213,7 +212,7 @@ internal fun ImportQueueScreen(
                         CatalogAction(Icons.Outlined.Pause,stringResource(R.string.import_pause),enabled=!busy){action {onPause(id)}}
                     if(onCancelQueued!=null && active==null && value.queuedCount>0)
                         TextButton(enabled=!busy,onClick={cancelRemainder=true}) {Text("Отменить остаток")}
-                    if (active == null && work > 0 && (value.moveWaitingCount == 0 || value.runState=="PAUSED"))
+                    if (active == null && work > 0 && (value.duplicateCount == 0 || value.runState=="PAUSED"))
                         Button(onClick = { action { onResume(id) } }, enabled = !busy) {
                             Text(stringResource(R.string.import_resume))
                         }

@@ -113,7 +113,7 @@ class ImportService : Service() {
             { app.importRuntime.isActive(command.runId) })
         val observer = launch { coordinator.progress.collect { app.importRuntime.progress(command.runId, it) } }
         try {
-            while (coordinator.drain(command.batchId) > 0) yield()
+            while (coordinator.drain(command.batchId,batchCopy=true) > 0) yield()
         } finally { observer.cancel() }
     }
 

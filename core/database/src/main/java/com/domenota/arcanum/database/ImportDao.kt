@@ -57,6 +57,15 @@ abstract class ImportDao {
         ORDER BY i.ordinal LIMIT 1""")
     abstract suspend fun nextMoveConfirmation(batchId: String): ImportItemEntity?
 
+    @Query("""SELECT i.* FROM import_items i JOIN import_batches b ON b.id=i.batchId JOIN media m ON m.id=i.id
+        WHERE b.id=:batchId AND b.mode='MOVE' AND b.runState='READY'
+        AND i.state='SOURCE_RETAINED' AND i.errorCode='SOURCE_DELETE_NOT_ENABLED'
+        AND i.sourceUri LIKE 'content://media/%' AND m.trashedAt IS NULL
+        AND m.sha256=i.verifiedSha256 AND m.sizeBytes=i.verifiedSize
+        AND NOT EXISTS (SELECT 1 FROM source_removal_attempts a WHERE a.itemId=i.id)
+        ORDER BY i.ordinal LIMIT :limit""")
+    abstract suspend fun mediaMoveCandidates(batchId: String, limit: Int): List<ImportItemEntity>
+
     @Query("""SELECT i.* FROM import_items i JOIN import_batches b ON b.id=i.batchId
         WHERE b.id=:batchId AND b.mode='MOVE' AND b.runState='READY'
         AND i.state='SOURCE_RETAINED' AND i.errorCode='SOURCE_DELETE_NOT_ENABLED'
@@ -182,12 +191,12 @@ abstract class ImportDao {
         AND (b.mode != 'MOVE' OR NOT EXISTS (
             SELECT 1 FROM import_items waiting WHERE waiting.batchId = b.id
             AND (waiting.state IN ('CATALOG_COMMITTED', 'DUPLICATE_PENDING','DUPLICATE_SKIPPING')
-                OR (waiting.state = 'SOURCE_RETAINED'
+                OR (:batchCopy = 0 AND waiting.state = 'SOURCE_RETAINED'
                     AND COALESCE(waiting.errorCode, '') NOT IN ('DUPLICATE_KEEP_BOTH_SOURCE_RETAINED','MOVE_SOURCE_SKIPPED')))))
         AND NOT EXISTS (SELECT 1 FROM import_items busy WHERE busy.state IN ('COPYING', 'VERIFIED')
             AND (:batchId IS NULL OR busy.batchId = :batchId))
         ORDER BY b.createdAt, b.id, i.ordinal LIMIT 1""")
-    abstract suspend fun nextQueued(batchId: String? = null): ImportItemEntity?
+    abstract suspend fun nextQueued(batchId: String? = null, batchCopy: Boolean = false): ImportItemEntity?
 
     /** Same backpressure at the atomic claim boundary, not just in the selection query. */
     @Query("""UPDATE import_items SET state = 'COPYING', errorCode = NULL
@@ -196,14 +205,14 @@ abstract class ImportDao {
             AND b.runState = 'READY' AND (b.mode != 'MOVE' OR NOT EXISTS (
                 SELECT 1 FROM import_items waiting WHERE waiting.batchId = b.id
                 AND (waiting.state IN ('COPYING', 'VERIFIED', 'CATALOG_COMMITTED', 'DUPLICATE_PENDING','DUPLICATE_SKIPPING')
-                    OR (waiting.state = 'SOURCE_RETAINED'
+                    OR (:batchCopy = 0 AND waiting.state = 'SOURCE_RETAINED'
                         AND COALESCE(waiting.errorCode, '') NOT IN ('DUPLICATE_KEEP_BOTH_SOURCE_RETAINED','MOVE_SOURCE_SKIPPED'))))))""")
-    abstract suspend fun claim(id: String): Int
+    abstract suspend fun claim(id: String, batchCopy: Boolean = false): Int
 
     @Transaction
-    open suspend fun claimNext(batchId: String? = null): ImportItemEntity? {
-        val next = nextQueued(batchId) ?: return null
-        return if (claim(next.id) == 1) next.copy(state = "COPYING") else null
+    open suspend fun claimNext(batchId: String? = null, batchCopy: Boolean = false): ImportItemEntity? {
+        val next = nextQueued(batchId,batchCopy) ?: return null
+        return if (claim(next.id,batchCopy) == 1) next.copy(state = "COPYING") else null
     }
 
     @Query("""UPDATE import_items SET state = 'VERIFIED', verifiedSize = :size, verifiedSha256 = :sha
