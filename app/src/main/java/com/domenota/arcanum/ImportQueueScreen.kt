@@ -222,7 +222,7 @@ internal fun ImportQueueScreen(
                         CatalogAction(Icons.Outlined.Pause,stringResource(R.string.import_pause),enabled=!busy){action {onPause(id)}}
                     if(onCancelQueued!=null && active==null && value.queuedCount>0)
                         TextButton(enabled=!busy,onClick={cancelRemainder=true}) {Text("Отменить остаток")}
-                    if (active == null && work > 0 && (value.duplicateCount == 0 || value.runState=="PAUSED"))
+                    if (active == null && work > 0)
                         Button(onClick = { action { onResume(id) } }, enabled = !busy) {
                             Text(stringResource(R.string.import_resume))
                         }

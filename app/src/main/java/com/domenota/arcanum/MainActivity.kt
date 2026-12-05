@@ -257,7 +257,8 @@ class MainActivity : FragmentActivity() {
                                 IncomingImportScreen(request, documents, ::canUseImportUi,
                                     onCancel = { importInbox.consume(request.id) },
                                     onConfirm = { sources, mode, temporaryUris -> confirmDocumentImport(request, sources, mode, temporaryUris) },
-                                    catalog=arcanum.catalog,onConfirmSeries={sources,mode,uris,plan->confirmDocumentImport(request,sources,mode,uris,plan)})
+                                    catalog=arcanum.catalog,onConfirmSeries={sources,mode,uris,plan->confirmDocumentImport(request,sources,mode,uris,plan)},
+                                    onBatchConfirm={sources,mode,uris,plan,policy->confirmDocumentImport(request,sources,mode,uris,plan,policy)})
                             }
                         } else if (canUseImportUi() && regrantInbox.ready != null) {
                             val pending = requireNotNull(regrantInbox.ready)
@@ -276,7 +277,8 @@ class MainActivity : FragmentActivity() {
                                     onConfirm = { sources, mode -> confirmGalleryImport(session, sources, mode) },
                                     thumbnailLoader = thumbnails, permissionRevision = galleryPermissionRevision,
                                     catalog=arcanum.catalog,onConfirmSeries={sources,mode,plan->confirmGalleryImport(session,sources,mode,plan)},
-                                    onRequestOriginal=::requestOriginalMedia)
+                                    onRequestOriginal=::requestOriginalMedia,
+                                    onBatchConfirm={sources,mode,plan,policy->confirmGalleryImport(session,sources,mode,plan,policy)})
                             }
                         } else if (canUseImportUi() && exportInbox.draft != null) {
                             ExportScreen(requireNotNull(exportInbox.draft), arcanum.catalog, ::canUseImportUi,
@@ -490,11 +492,13 @@ class MainActivity : FragmentActivity() {
 
     private suspend fun confirmDocumentImport(request: IncomingImport, sources: List<ImportSource>,
                                                mode: com.domenota.arcanum.database.ImportMode, temporaryUris: Set<String>,
-                                               series: com.domenota.arcanum.database.ImportSeriesPlan?=null) {
+                                               series: com.domenota.arcanum.database.ImportSeriesPlan?=null,
+                                               policy:ImportDuplicatePolicy=ImportDuplicatePolicy.ASK) {
         val selectedUris = sources.mapTo(hashSetOf()) { it.uri }
         require(selectedUris.containsAll(temporaryUris))
         if (importInbox.authorizedRequest(::canUseImportUi)?.id != request.id) throw ImportAccessDenied()
         val app = application as ArcanumApplication
+        ImportPolicyStore(app).record(request.id,policy)
         val batch = ImportSelectionQueue(app.catalog.importDao(), ::canUseImportUi)
             .enqueue(sources, mode, requestId = request.id,series=series)
         // No suspension between consuming the durable request and issuing the run.
@@ -506,8 +510,10 @@ class MainActivity : FragmentActivity() {
     }
 
     private suspend fun confirmGalleryImport(session: String, sources: List<ImportSource>,
-                                              mode: com.domenota.arcanum.database.ImportMode,series: com.domenota.arcanum.database.ImportSeriesPlan?=null) {
+                                              mode: com.domenota.arcanum.database.ImportMode,series: com.domenota.arcanum.database.ImportSeriesPlan?=null,
+                                               policy:ImportDuplicatePolicy=ImportDuplicatePolicy.ASK) {
         if (!canUseImportUi() || gallerySession != session || importInbox.hasPending) throw ImportAccessDenied()
+        ImportPolicyStore(arcanum).record(session,policy)
         val batch = ImportSelectionQueue(arcanum.catalog.importDao(), ::canUseImportUi)
             .enqueue(sources.sortedBy { it.uri }, mode, requestId = session,series=series)
         if (gallerySession != session) return

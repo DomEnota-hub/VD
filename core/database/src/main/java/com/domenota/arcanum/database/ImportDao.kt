@@ -190,7 +190,7 @@ abstract class ImportDao {
         AND (:batchId IS NULL OR b.id = :batchId)
         AND (b.mode != 'MOVE' OR NOT EXISTS (
             SELECT 1 FROM import_items waiting WHERE waiting.batchId = b.id
-            AND (waiting.state IN ('CATALOG_COMMITTED', 'DUPLICATE_PENDING','DUPLICATE_SKIPPING')
+            AND ((waiting.state = 'CATALOG_COMMITTED' OR (:batchCopy = 0 AND waiting.state IN ('DUPLICATE_PENDING','DUPLICATE_SKIPPING')))
                 OR (:batchCopy = 0 AND waiting.state = 'SOURCE_RETAINED'
                     AND COALESCE(waiting.errorCode, '') NOT IN ('DUPLICATE_KEEP_BOTH_SOURCE_RETAINED','MOVE_SOURCE_SKIPPED')))))
         AND NOT EXISTS (SELECT 1 FROM import_items busy WHERE busy.state IN ('COPYING', 'VERIFIED')
@@ -204,7 +204,7 @@ abstract class ImportDao {
         AND EXISTS (SELECT 1 FROM import_batches b WHERE b.id = import_items.batchId
             AND b.runState = 'READY' AND (b.mode != 'MOVE' OR NOT EXISTS (
                 SELECT 1 FROM import_items waiting WHERE waiting.batchId = b.id
-                AND (waiting.state IN ('COPYING', 'VERIFIED', 'CATALOG_COMMITTED', 'DUPLICATE_PENDING','DUPLICATE_SKIPPING')
+                AND ((waiting.state IN ('COPYING', 'VERIFIED', 'CATALOG_COMMITTED') OR (:batchCopy = 0 AND waiting.state IN ('DUPLICATE_PENDING','DUPLICATE_SKIPPING')))
                     OR (:batchCopy = 0 AND waiting.state = 'SOURCE_RETAINED'
                         AND COALESCE(waiting.errorCode, '') NOT IN ('DUPLICATE_KEEP_BOTH_SOURCE_RETAINED','MOVE_SOURCE_SKIPPED'))))))""")
     abstract suspend fun claim(id: String, batchCopy: Boolean = false): Int
@@ -357,6 +357,10 @@ abstract class ImportDao {
         ORDER BY ordinal LIMIT :limit OFFSET :offset""")
     abstract suspend fun pendingDuplicates(batchId: String, limit: Int, offset: Int): List<ImportItemEntity>
 
+    @Query("""SELECT * FROM import_items WHERE batchId=:batchId AND state IN ('DUPLICATE_PENDING','DUPLICATE_SKIPPING')
+        ORDER BY ordinal LIMIT :limit""")
+    abstract suspend fun duplicateWork(batchId:String,limit:Int):List<ImportItemEntity>
+
     /** Only the explicitly selected, unchanged pending row may be published. */
     @Query("""UPDATE import_items SET state = :terminalState, errorCode = :reason
         WHERE id = :id AND state = 'DUPLICATE_PENDING'
@@ -373,7 +377,7 @@ abstract class ImportDao {
      * No additional migration is needed. No automatic decision or deletion.
      */
     @Transaction
-    open suspend fun commitKeepBoth(expected: ImportItemEntity, addedAt: Long) {
+    open suspend fun commitKeepBoth(expected: ImportItemEntity, addedAt: Long, moveEligible:Boolean=false) {
         require(expected.state == "DUPLICATE_PENDING" && ID.matches(expected.id) && addedAt >= 0)
         check(item(expected.id) == expected) { "Conflict changed; review again" }
         val parent = requireNotNull(batch(expected.batchId))
@@ -392,7 +396,9 @@ abstract class ImportDao {
         val terminal = if (mode == ImportMode.COPY) "COMPLETED" else "SOURCE_RETAINED"
         // Keep this distinct from ordinary MOVE. A conflict resolution must not
         // implicitly qualify for the future source-removal journal.
-        val reason = if (mode == ImportMode.MOVE) "DUPLICATE_KEEP_BOTH_SOURCE_RETAINED" else null
+        val reason = if (mode == ImportMode.MOVE) {
+            if(moveEligible) "SOURCE_DELETE_NOT_ENABLED" else "DUPLICATE_KEEP_BOTH_SOURCE_RETAINED"
+        } else null
         check(finishKeepBoth(expected.id, parent.mode, terminal, reason) == 1)
     }
 

@@ -105,7 +105,7 @@ internal class TransferCoordinator(
      * import permit. Shares the same consumer lock as drain. No source open,
      * merge, overwrite, restore, remove or additional file copy.
      */
-    suspend fun keepBothDuplicate(expected: ImportItemEntity) = consumer.withLock {
+    suspend fun keepBothDuplicate(expected: ImportItemEntity,moveEligible:Boolean=false) = consumer.withLock {
         requireAccess()
         require(expected.state == "DUPLICATE_PENDING")
         check(dao.item(expected.id) == expected) { "Conflict changed; review again" }
@@ -113,7 +113,7 @@ internal class TransferCoordinator(
         check(dao.findMedia(expected.id) == null) { "Incoming catalog ID already exists" }
         check(files.verify(expected)) { "Incoming private copy is not verified" }
         requireReady(expected)
-        dao.commitKeepBoth(expected, wallNow())
+        dao.commitKeepBoth(expected, wallNow(),moveEligible)
     }
 
     private suspend fun process(row: ImportItemEntity) {

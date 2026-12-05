@@ -113,7 +113,34 @@ class ImportService : Service() {
             { app.importRuntime.isActive(command.runId) })
         val observer = launch { coordinator.progress.collect { app.importRuntime.progress(command.runId, it) } }
         try {
-            while (coordinator.drain(command.batchId,batchCopy=true) > 0) yield()
+            val policy=ImportPolicyStore(app).read(command.batchId)
+            val dao=app.catalog.importDao()
+            val active={app.importRuntime.isActive(command.runId)}
+            while(active()) {
+                if(coordinator.drain(command.batchId,batchCopy=true)>0){yield();continue}
+                if(policy==ImportDuplicatePolicy.ASK || dao.batch(command.batchId)?.runState!="READY")break
+                var resolved=0
+                for(row in dao.duplicateWork(command.batchId,100)) {
+                    if(!active() || dao.batch(command.batchId)?.runState!="READY")break
+                    try {
+                        when(policy) {
+                            ImportDuplicatePolicy.SKIP -> {
+                                if(!TransferAcceptance.PRIVATE_SOURCE_REMOVAL || row.errorCode !in setOf("DUPLICATE_ACTIVE","DUPLICATE_IN_TRASH"))continue
+                                DuplicateSkipCoordinator(app.catalog,PrivateFileStore(app),active).skip(row)
+                            }
+                            ImportDuplicatePolicy.KEEP_BOTH -> {
+                                if(row.state!="DUPLICATE_PENDING")continue
+                                coordinator.keepBothDuplicate(row,moveEligible=true)
+                            }
+                            ImportDuplicatePolicy.ASK -> break
+                        }
+                        resolved++
+                    }catch(c:CancellationException){throw c}
+                    catch(_:Exception){ /* Preserve the unresolved item and all originals. */ }
+                }
+                if(resolved==0)break
+                yield()
+            }
         } finally { observer.cancel() }
     }
 

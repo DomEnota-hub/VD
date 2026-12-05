@@ -29,7 +29,8 @@ internal fun IncomingImportScreen(
     onCancel: () -> Unit,
     onConfirm: suspend (List<ImportSource>, ImportMode, Set<String>) -> Unit,
     catalog: CatalogDatabase?=null,
-    onConfirmSeries: (suspend (List<ImportSource>,ImportMode,Set<String>,ImportSeriesPlan)->Unit)?=null
+    onConfirmSeries: (suspend (List<ImportSource>,ImportMode,Set<String>,ImportSeriesPlan)->Unit)?=null,
+    onBatchConfirm: (suspend (List<ImportSource>,ImportMode,Set<String>,ImportSeriesPlan?,ImportDuplicatePolicy)->Unit)?=null
 ) {
     var selection by remember(request.id) { mutableStateOf<DocumentSelection?>(null) }
     var loading by remember(request.id) { mutableStateOf(true) }
@@ -104,14 +105,15 @@ internal fun IncomingImportScreen(
     }
 
     if (confirming && result != null) {
-        fun submit(mode: ImportMode,plan: ImportSeriesPlan?) {
+        fun submit(mode: ImportMode,plan: ImportSeriesPlan?,policy:ImportDuplicatePolicy=ImportDuplicatePolicy.ASK) {
             if (!busy && !submitted) {
                 busy = true
                 scope.launch {
                     try {
                         if (!isAuthorized()) throw ImportAccessDenied()
                         // The caller must consume request.id only after durable enqueue succeeds.
-                        if(plan!=null)requireNotNull(onConfirmSeries).invoke(result.accepted,mode,result.temporaryUris,plan)
+                        if(onBatchConfirm!=null)onBatchConfirm(result.accepted,mode,result.temporaryUris,plan,policy)
+                        else if(plan!=null)requireNotNull(onConfirmSeries).invoke(result.accepted,mode,result.temporaryUris,plan)
                         else onConfirm(result.accepted, mode, result.temporaryUris)
                         submitted = true
                         confirming = false
@@ -124,6 +126,7 @@ internal fun IncomingImportScreen(
         ImportConfirmationDialog(summarizeSources(result.accepted), busy, onDismiss = {
             if (!busy) confirming = false
         }, onConfirm = {mode->submit(mode,null)},catalog=catalog,sources=result.accepted,
-            authorized=isAuthorized,onPlanConfirm=if(onConfirmSeries!=null){{mode,plan->submit(mode,plan)}} else null)
+            authorized=isAuthorized,onPlanConfirm=if(onConfirmSeries!=null){{mode,plan->submit(mode,plan)}} else null,
+            onBatchConfirm=if(onBatchConfirm!=null){{mode,plan,policy->submit(mode,plan,policy)}} else null)
     }
 }

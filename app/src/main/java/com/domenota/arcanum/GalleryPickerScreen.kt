@@ -63,7 +63,8 @@ internal fun GalleryPickerScreen(
     permissionRevision: Int = 0,
     catalog: CatalogDatabase?=null,
     onConfirmSeries: (suspend (List<ImportSource>,ImportMode,ImportSeriesPlan)->Unit)?=null,
-    onRequestOriginal: (()->Unit)?=null
+    onRequestOriginal: (()->Unit)?=null,
+    onBatchConfirm: (suspend (List<ImportSource>,ImportMode,ImportSeriesPlan?,ImportDuplicatePolicy)->Unit)?=null
 ) {
     val selection = remember(data) { GallerySelection() }
     val coroutineScope = rememberCoroutineScope()
@@ -269,14 +270,15 @@ internal fun GalleryPickerScreen(
     }
 
     if (confirming) {
-        fun submit(mode: ImportMode,plan: ImportSeriesPlan?) {
+        fun submit(mode: ImportMode,plan: ImportSeriesPlan?,policy:ImportDuplicatePolicy=ImportDuplicatePolicy.ASK) {
             if (!submitting) {
                 submitting = true
                 coroutineScope.launch {
                     try {
                         if (!isAuthorized()) throw ImportAccessDenied()
                         val selected=selection.snapshot()
-                        if(plan!=null)requireNotNull(onConfirmSeries).invoke(selected,mode,plan) else onConfirm(selected,mode)
+                        if(onBatchConfirm!=null)onBatchConfirm(selected,mode,plan,policy)
+                        else if(plan!=null)requireNotNull(onConfirmSeries).invoke(selected,mode,plan) else onConfirm(selected,mode)
                         selection.clear()
                         confirming = false
                     } catch (cancelled: CancellationException) { throw cancelled }
@@ -288,7 +290,8 @@ internal fun GalleryPickerScreen(
         ImportConfirmationDialog(selection.summary(), busy = submitting, onDismiss = {
             if (!submitting) confirming = false
         }, onConfirm = {mode->submit(mode,null)},catalog=catalog,sources=selection.snapshot(),
-            authorized=isAuthorized,onPlanConfirm=if(onConfirmSeries!=null){{mode,plan->submit(mode,plan)}} else null)
+            authorized=isAuthorized,onPlanConfirm=if(onConfirmSeries!=null){{mode,plan->submit(mode,plan)}} else null,
+            onBatchConfirm=if(onBatchConfirm!=null){{mode,plan,policy->submit(mode,plan,policy)}} else null)
     }
 }
 
@@ -321,15 +324,17 @@ internal fun ImportConfirmationDialog(summary: SourceSummary, busy: Boolean,
                                       onDismiss: () -> Unit, onConfirm: (ImportMode) -> Unit,
                                       catalog: CatalogDatabase?=null,sources: List<ImportSource> = emptyList(),
                                       authorized: ()->Boolean={true},
-                                      onPlanConfirm: ((ImportMode,ImportSeriesPlan)->Unit)?=null) {
+                                      onPlanConfirm: ((ImportMode,ImportSeriesPlan)->Unit)?=null,
+                                      onBatchConfirm: ((ImportMode,ImportSeriesPlan?,ImportDuplicatePolicy)->Unit)?=null) {
     val context=androidx.compose.ui.platform.LocalContext.current
     var mode by remember { mutableStateOf(if(transferPrefs(context).getString("import_mode","MOVE")=="COPY")ImportMode.COPY else ImportMode.MOVE) }
+    var policy by remember { mutableStateOf(if(TransferAcceptance.PRIVATE_SOURCE_REMOVAL)ImportDuplicatePolicy.SKIP else ImportDuplicatePolicy.ASK) }
     var chooseSeries by remember {mutableStateOf(false)}
     var seriesId by remember {mutableStateOf<String?>(null)}
     var seriesName by remember {mutableStateOf("")}
     var season by remember {mutableStateOf("1")}
     var episode by remember {mutableStateOf("1")}
-    val available=catalog!=null && onPlanConfirm!=null && sources.size in 1..500 && sources.all {it.kind==SourceKind.VIDEO}
+    val available=catalog!=null && (onPlanConfirm!=null || onBatchConfirm!=null) && sources.size in 1..500 && sources.all {it.kind==SourceKind.VIDEO}
     LaunchedEffect(seriesId) {
         val id=seriesId
         if(id!=null && catalog!=null && authorized())seriesName=catalog.relationsDao().collection(id)?.name.orEmpty()
@@ -356,6 +361,11 @@ internal fun ImportConfirmationDialog(summary: SourceSummary, busy: Boolean,
                     else if (TransferAcceptance.EXTERNAL_SOURCE_REMOVAL) R.string.import_move_active_notice
                     else R.string.import_move_notice),
                     style = MaterialTheme.typography.bodySmall)
+                if(onBatchConfirm!=null)SettingsChoiceRow("Дубликаты",policy.name,
+                    buildList {
+                        if(TransferAcceptance.PRIVATE_SOURCE_REMOVAL)add("SKIP" to "Пропустить")
+                        add("KEEP_BOTH" to "Сохранить оба");add("ASK" to "Спрашивать")
+                    },!busy){policy=ImportDuplicatePolicy.valueOf(it)}
                 if(available) {
                     TextButton(enabled=!busy,onClick={chooseSeries=true}) {Text(if(seriesId==null)"Назначить сериал" else seriesName.ifBlank {"Выбрать другой сериал"})}
                     if(seriesId!=null) {
@@ -375,7 +385,7 @@ internal fun ImportConfirmationDialog(summary: SourceSummary, busy: Boolean,
             }
         },
         confirmButton = {
-            Button(onClick = { if(plan!=null)requireNotNull(onPlanConfirm).invoke(mode,plan) else onConfirm(mode) },
+            Button(onClick = { if(onBatchConfirm!=null)onBatchConfirm(mode,plan,policy) else if(plan!=null)requireNotNull(onPlanConfirm).invoke(mode,plan) else onConfirm(mode) },
                 enabled = !busy && summary.count > 0 && (seriesId==null || plan!=null)) {
                 Text(stringResource(R.string.import_enqueue))
             }
