@@ -340,7 +340,7 @@ internal fun LocalVideoPlayer(
                 catch (_: Exception) { /* A progress write failure cannot open an external file. */ }
                 from = null
             }
-            if (wall - lastWrite >= 5000 || ended) {
+            if (wall - lastWrite >= 5000) {
                 if (duration > 0 && item.trashedAt == null && authorized()) latestPosition(
                     if (ended) 0L else mlResumePosition(now, duration, false), duration)
                 lastWrite = wall
@@ -473,6 +473,7 @@ internal fun LocalVideoPlayer(
                                 // ML's native slot is retained. The visible and interactive track is UI-001 AppSlider.
                                 it.alpha = 0f
                                 it.isEnabled = false
+                                it.isClickable = false
                                 it.importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                             }
                         findViewById<android.view.View>(androidx.media3.ui.R.id.exo_position)

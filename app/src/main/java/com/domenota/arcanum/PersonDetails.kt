@@ -57,7 +57,7 @@ internal fun PersonDetails(catalog: CatalogDatabase,person: DirectoryRow,authori
                 if(aliases.isNotEmpty())Text(aliases.joinToString(", "),style=MaterialTheme.typography.bodySmall,maxLines=2,overflow=TextOverflow.Ellipsis)
             }
         }
-        val tabs=listOf("MEDIA" to "Материалы","MARKERS" to "Метки","COLLECTIONS" to "Коллекции")
+        val tabs=listOf("MEDIA" to "Материалы","COLLECTIONS" to "Коллекции")
         TabRow(selectedTabIndex=tabs.indexOfFirst {it.first==tab}.coerceAtLeast(0),containerColor=MaterialTheme.colorScheme.background) {
             tabs.forEach {(value,label)->
                 Tab(selected=tab==value,onClick={tab=value;collection=null},text={Text(label,maxLines=1)})
@@ -81,7 +81,6 @@ internal fun PersonDetails(catalog: CatalogDatabase,person: DirectoryRow,authori
                 key(links) {LibraryBrowser(catalog,LibraryScope.ALL,authorized,Modifier.weight(1f),personId=person.id,personLinks=links,
                     onExport=onExport,onShare=onShare,onExportSelection=onExportSelection,compactAnnotationToggle=true)}
             }
-            "MARKERS" -> AnnotationHub(catalog,authorized,Modifier.weight(1f),personId=person.id,onShare=onShare)
             else -> {
                 val group=collection
                 if(group!=null) {

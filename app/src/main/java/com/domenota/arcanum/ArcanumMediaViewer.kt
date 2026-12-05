@@ -1,0 +1,233 @@
+package com.domenota.arcanum
+
+import android.content.pm.ActivityInfo
+import android.net.Uri
+import android.text.format.Formatter
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.ui.window.SecureFlagPolicy
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import com.domenota.arcanum.database.*
+import java.time.*
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * ML GalleryMediaViewer.kt @ 7f72377bd6c7be8d2264d8825a19350246047de5:
+ * black scaffold, date header, four original action icons (editor removed), horizontal
+ * pager, settled-page-only video, same LocalVideoPlayer and ZoomablePhoto.
+ * Catalog window, ownership and export are the only private-app adapters.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@Composable
+internal fun ArcanumMediaViewer(
+    item: MediaEntity, media: List<MediaEntity>, photos: PrivatePhotos,
+    catalog: CatalogDatabase, authorized: () -> Boolean,
+    onBack: () -> Unit, onShare: (() -> Unit)?, onFavorite: (() -> Unit)?,
+    onTrash: (() -> Unit)?, onMetadata: ((ViewerMetadataField) -> Unit)?,
+    onSelect: (MediaEntity) -> Unit, onPosition: (Long, Long) -> Unit,
+    playOnOpen: Boolean = false, onAutoNext: (() -> Unit)? = null,
+) {
+    if (!authorized()) return
+    val queue = remember(media, item) {
+        val rows = media.filter { it.kind in setOf("IMAGE","VIDEO") }.distinctBy { it.id }
+        if (rows.any { it.id == item.id }) rows.map { if(it.id==item.id)item else it }
+        else listOf(item) + rows
+    }
+    val ids = queue.map { it.id }
+    val pager = rememberPagerState(initialPage = ids.indexOf(item.id).coerceAtLeast(0), pageCount = { queue.size })
+    var pagerReady by remember(ids) { mutableStateOf(false) }
+    var chrome by rememberSaveable { mutableStateOf(true) }
+    var zoomed by remember { mutableStateOf(false) }
+    var fullscreen by rememberSaveable(item.id) { mutableStateOf(false) }
+    var locked by rememberSaveable(item.id) { mutableStateOf(false) }
+    var landscape by rememberSaveable(item.id) { mutableStateOf(false) }
+    var menu by remember(item.id) { mutableStateOf(false) }
+    var info by remember(item.id) { mutableStateOf(false) }
+    LaunchedEffect(ids, item.id) {
+        pagerReady = false
+        pager.scrollToPage(ids.indexOf(item.id).coerceAtLeast(0))
+        zoomed = false
+        pagerReady = true
+    }
+    LaunchedEffect(pager.settledPage, pager.isScrollInProgress, pagerReady) {
+        if (pagerReady && !pager.isScrollInProgress && authorized())
+            queue.getOrNull(pager.settledPage)?.takeIf { it.id != item.id }?.let(onSelect)
+    }
+    Dialog(onDismissRequest = onBack, properties = DialogProperties(
+        usePlatformDefaultWidth = false, decorFitsSystemWindows = false,
+        securePolicy = SecureFlagPolicy.Inherit)) {
+        val context = LocalContext.current
+        val view = LocalView.current
+        val activity = remember(context) { context.findMlViewerActivity() }
+        val window = (view.parent as? DialogWindowProvider)?.window
+        DisposableEffect(fullscreen, landscape, activity, window) {
+            val previousOrientation = activity?.requestedOrientation
+            val bars = window?.let { WindowInsetsControllerCompat(it, view) }
+            if (fullscreen) {
+                activity?.requestedOrientation = if (landscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    else ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                bars?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                bars?.hide(WindowInsetsCompat.Type.systemBars())
+            }
+            onDispose {
+                if(fullscreen) {
+                    if(previousOrientation!=null)activity?.requestedOrientation = previousOrientation
+                    bars?.show(WindowInsetsCompat.Type.systemBars())
+                }
+            }
+        }
+        BackHandler(fullscreen || locked) { if(locked)locked=false else fullscreen=false }
+        Box(Modifier.fillMaxSize().background(Color.Black).then(if(fullscreen)Modifier else Modifier.safeDrawingPadding())) {
+            Scaffold(containerColor = Color.Black, contentColor = Color.White, contentWindowInsets = WindowInsets(0,0,0,0),
+                topBar = {
+                    if (chrome && !fullscreen && !locked) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Назад", tint = Color.White) }
+                        val date = Instant.ofEpochMilli(item.createdAt ?: item.addedAt).atZone(ZoneId.systemDefault())
+                        Column(Modifier.weight(1f).padding(start = 5.dp)) {
+                            Text(date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG)), fontSize = 15.sp,
+                                fontWeight = FontWeight.Medium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(date.format(DateTimeFormatter.ofPattern("HH:mm")), fontSize = 11.sp, color = Color(0xFFAAAAAA))
+                        }
+                        IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, "Действия с файлом", tint = Color.White) }
+                    }
+                }, bottomBar = {
+                    if (chrome && !fullscreen && !locked) Row(Modifier.fillMaxWidth().padding(horizontal = 7.dp, vertical = 18.dp),
+                        horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically) {
+                        if(onShare!=null)IconButton({ if(authorized())onShare() }) { Icon(Icons.Rounded.IosShare, "Поделиться", tint = Color.White) }
+                        if(onFavorite!=null)IconButton({ if(authorized())onFavorite() }) {
+                            Icon(if(item.favorite)Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Избранное",
+                                tint=if(item.favorite)MaterialTheme.colorScheme.primary else Color.White)
+                        }
+                        if(onTrash!=null)IconButton({ if(authorized())onTrash() }) { Icon(Icons.Rounded.DeleteOutline,"В корзину",tint=MaterialTheme.colorScheme.error) }
+                        IconButton({ menu = true }) { Icon(Icons.Rounded.MoreHoriz, "Ещё", tint = Color.White) }
+                    }
+                }) { padding ->
+                HorizontalPager(state = pager, key = { page -> queue.getOrNull(page)?.id ?: "pending-gallery-page:$page" },
+                    beyondViewportPageCount = 0, userScrollEnabled = pagerReady && !zoomed && !fullscreen && !locked,
+                    modifier = Modifier.fillMaxSize().padding(padding)) { page ->
+                    val row = queue.getOrNull(page) ?: return@HorizontalPager
+                    if(!authorized())return@HorizontalPager
+                    if (row.kind == "IMAGE") key(row.id, pager.settledPage) {
+                        ZoomablePhoto(row, photos, page+1, queue.size,
+                            onZoomedChanged = { if(page==pager.currentPage)zoomed=it },
+                            modifier = Modifier.fillMaxSize(), showMetadata = false, onTap = { chrome = !chrome })
+                    } else if (pagerReady && row.id==item.id && page==pager.settledPage && !pager.isScrollInProgress) key(row.id) {
+                        var uri by remember(row.id) { mutableStateOf<Uri?>(null) }
+                        var failed by remember(row.id) { mutableStateOf(false) }
+                        var revision by remember(row.id) { mutableStateOf(0) }
+                        LaunchedEffect(row.id,revision) {
+                            try {
+                                requireCatalogAccess(authorized)
+                                val file=withContext(Dispatchers.IO){ownedViewerFile(context,row,"VIDEO")}
+                                requireCatalogAccess(authorized)
+                                uri=Uri.fromFile(file);failed=false
+                            }catch(c: CancellationException){throw c}catch(_: Exception){failed=true}
+                        }
+                        val verified=uri
+                        if(verified!=null && authorized())LocalVideoPlayer(row,authorized,catalog,onPosition,
+                            playOnOpen,onAutoNext,verified,fullscreen,locked,{locked=it},{fullscreen=it},{landscape=it},
+                            modifier=Modifier.fillMaxSize(),galleryPagingEnabled=true)
+                        else Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
+                            if(failed)TextButton(onClick={failed=false;revision++}) {Text("Не удалось открыть. Повторить")}
+                            else CircularProgressIndicator()
+                        }
+                    } else Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
+                        PrivateMediaThumbnail(row,photos,ContentScale.Fit){}
+                        Icon(Icons.Rounded.PlayArrow,null,Modifier.size(48.dp),Color.White)
+                    }
+                }
+            }
+        }
+        if(menu)ModalBottomSheet(onDismissRequest={menu=false},sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)) {
+            Column(Modifier.fillMaxWidth().padding(horizontal=17.dp).navigationBarsPadding().padding(bottom=12.dp)) {
+                TextButton({menu=false;info=true},Modifier.fillMaxWidth()) { Icon(Icons.Rounded.Info,null);Spacer(Modifier.width(12.dp));Text("Сведения") }
+                if(onMetadata!=null)TextButton({menu=false;if(authorized())onMetadata(ViewerMetadataField.ALL)},Modifier.fillMaxWidth()) {
+                    Icon(Icons.Rounded.Edit,null);Spacer(Modifier.width(12.dp));Text("Изменить сведения")
+                }
+            }
+        }
+        if(info && authorized())MlCatalogInfo(item,catalog,authorized,onClose={info=false},onMetadata=onMetadata?.let { edit ->
+            { field -> info=false;edit(field) }
+        })
+    }
+}
+
+@Composable
+private fun MlCatalogInfo(item: MediaEntity,catalog: CatalogDatabase,authorized: () -> Boolean,
+    onClose: () -> Unit,onMetadata: ((ViewerMetadataField)->Unit)?) {
+    val context=LocalContext.current
+    var relations by remember(item.id) {mutableStateOf<List<Pair<ViewerMetadataField,String>>?>(null)}
+    var error by remember(item.id) {mutableStateOf(false)}
+    LaunchedEffect(item.id) {
+        try {
+            requireCatalogAccess(authorized)
+            val metadata=catalog.organizationDao().materialMetadata(item)
+            val collections=catalog.relationsDao().materialCollections(item.id)
+            val people=catalog.relationsDao().materialPeople(item.id)
+            requireCatalogAccess(authorized)
+            relations=listOf(ViewerMetadataField.CATEGORY to metadata.category,
+                ViewerMetadataField.TAGS to metadata.tags.joinToString(", "),
+                ViewerMetadataField.COLLECTIONS to collections.joinToString(", "){it.name},
+                ViewerMetadataField.PEOPLE to people.joinToString(", "){it.name})
+        } catch(c: CancellationException){throw c}catch(_: Exception){error=true}
+    }
+    AlertDialog(onDismissRequest=onClose,title={Text("Сведения")},text={
+        Column(Modifier.heightIn(max=400.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+            Text(item.originalName)
+            if(item.title!=item.originalName)Text(item.title)
+            if(item.width!=null && item.height!=null)Text("${item.width} × ${item.height}")
+            Text(Formatter.formatFileSize(context,item.sizeBytes))
+            HorizontalDivider()
+            relations?.forEach { (field,value) ->
+                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                    Icon(when(field){
+                        ViewerMetadataField.CATEGORY->Icons.Rounded.FolderOpen
+                        ViewerMetadataField.TAGS->ArcanumTagIcon
+                        ViewerMetadataField.COLLECTIONS->Icons.Rounded.CollectionsBookmark
+                        ViewerMetadataField.PEOPLE->Icons.Rounded.People
+                        else->Icons.Rounded.Info
+                    },null,tint=MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column(Modifier.weight(1f)) {
+                        Text(when(field){ViewerMetadataField.CATEGORY->"Категория";ViewerMetadataField.TAGS->"Теги"
+                            ViewerMetadataField.COLLECTIONS->"Коллекции";ViewerMetadataField.PEOPLE->"Люди";else->"Сведения"},
+                            style=MaterialTheme.typography.labelMedium)
+                        Text(value.ifBlank{"Не назначено"},style=MaterialTheme.typography.bodyMedium)
+                    }
+                    if(onMetadata!=null)IconButton(onClick={if(authorized())onMetadata(field)}) {Icon(Icons.Rounded.Edit,"Изменить")}
+                }
+            }
+            if(relations==null && !error)CircularProgressIndicator()
+            if(error)Text("Не удалось загрузить сведения",color=MaterialTheme.colorScheme.error)
+        }
+    },confirmButton={TextButton(onClick=onClose){Text("Закрыть")}})
+}

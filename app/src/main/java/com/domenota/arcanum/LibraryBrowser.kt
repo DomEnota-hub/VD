@@ -225,7 +225,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
             Spacer(Modifier.weight(1f))
             if(compactAnnotationToggle && section!=LibraryScope.TRASH) IconButton(onClick={annotationResults=!annotationResults}) {
                 Icon(if(annotationResults)Icons.Default.GridView else Icons.Default.BookmarkBorder,
-                    if(annotationResults)"Материалы" else "Метки и закладки материалов",
+                    if(annotationResults)"Материалы" else "Закладки материалов",
                     tint=if(annotationResults)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if(!selecting && !annotationResults) IconButton(onClick={selecting=true}) {Icon(Icons.Outlined.CheckCircle,"Выбрать материалы")}
@@ -288,7 +288,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
         }
         if(section!=LibraryScope.TRASH && !compactAnnotationToggle) TabRow(selectedTabIndex=if(annotationResults)1 else 0,containerColor=MaterialTheme.colorScheme.background) {
             Tab(selected=!annotationResults,onClick={annotationResults=false},text={Text("Материалы",maxLines=1)})
-            Tab(selected=annotationResults,onClick={annotationResults=true},text={Text("Метки и закладки",maxLines=1)})
+            Tab(selected=annotationResults,onClick={annotationResults=true},text={Text("Закладки",maxLines=1)})
         }
         if(annotationResults && section!=LibraryScope.TRASH) {
             AnnotationHub(catalog,isAuthorized,Modifier.weight(1f),context=query.copy(text=""),externalText=applied,onShare=onShare)
@@ -382,7 +382,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
         val onFavorite: (() -> Unit)? = if (!active) null else ({
             action {
                 if (catalog.mediaDao().setActiveFavorite(item.id, !item.favorite) == 1)
-                    viewing = viewing?.takeIf { it.id == item.id }?.copy(favorite = !item.favorite)
+                    if(viewing?.id == item.id) viewing = viewing?.copy(favorite = !item.favorite)
             }
         })
         val onTrash: (() -> Unit)? = if (!active) null else ({ trashTarget = item })
@@ -424,24 +424,21 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
             }}
         }
         when (item.kind) {
-            "IMAGE" -> PhotoViewer(item, photos, onClose = { viewing = null }, onInfo = { selected = item },
-                onFavorite = onFavorite, onTrash = onTrash, onMetadata = onMetadata,
-                onNavigate = {navigate(it)},position=viewerPosition.first,count=viewerPosition.second,
-                contextItems=contextRows,onJump=::jumpTo,onSelect={if(isAuthorized())viewing=it},
-                onShare=if(onShare!=null && active) ({onShare(listOf(item.id))}) else null)
-            "VIDEO" -> key(item.id) { PrivateVideoViewer(item, isAuthorized, onClose = { viewing = null },
-                onInfo = { selected = item }, onPosition = { position, duration ->
-                    if (section != LibraryScope.TRASH) {
-                        // Final pause/release may arrive after gate closure: retain only
-                        // opaque progress in the VM; write Room only while authorized.
-                        viewing=viewing?.takeIf {it.id==item.id}?.copy(positionMs=position,durationMs=duration)
-                        if(isAuthorized())scope.launch {if(isAuthorized())catalog.mediaDao().saveVideoPosition(item.id,position,duration)}
-                    }
-                }, onFavorite = onFavorite, onTrash = onTrash, onMetadata = onMetadata,
-                onPrevious = if (previous!=null) ({ navigate(-1) }) else null,
-                onNext = if (next!=null) ({ navigate(1) }) else null,
-                onShare=if(onShare!=null && active) ({onShare(listOf(item.id))}) else null,catalog=catalog,playOnOpen=autoPlay,
-                onAutoNext=if(series && next!=null) ({navigate(1,true)}) else null) }
+            "IMAGE", "VIDEO" -> key(item.id) {
+                ArcanumMediaViewer(item, contextRows, photos, catalog, isAuthorized,
+                    onBack = { viewing = null },
+                    onShare = if(onShare!=null && active) ({onShare(listOf(item.id))}) else null,
+                    onFavorite = onFavorite, onTrash = onTrash, onMetadata = onMetadata,
+                    onSelect = { target -> if(isAuthorized()) {autoPlay=false;viewing=target} },
+                    onPosition = { position, duration ->
+                        if (section != LibraryScope.TRASH && isAuthorized()) {
+                            if(viewing?.id==item.id) viewing=viewing?.copy(positionMs=position,durationMs=duration)
+                            scope.launch {if(isAuthorized())catalog.mediaDao().saveVideoPosition(item.id,position,duration)}
+                        }
+                    },
+                    playOnOpen = autoPlay,
+                    onAutoNext = if(series && next!=null) ({navigate(1,true)}) else null)
+            }
             "PDF" -> PrivatePdfViewer(item, isAuthorized, onClose = { viewing = null },
                 onInfo = { selected = item }, catalog=catalog)
         }

@@ -18,7 +18,7 @@
             android:foregroundServiceType="dataSync" android:stopWithTask="false" />
         <service android:name=".ExportService" android:exported="false"
             android:foregroundServiceType="dataSync" android:stopWithTask="false" />
-        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask">
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask" android:configChanges="orientation|screenSize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
