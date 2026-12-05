@@ -1,6 +1,11 @@
 package com.domenota.arcanum
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.Image
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
@@ -93,9 +98,12 @@ internal fun SecuritySurface(
             EntryScreen.UNLOCK -> Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background) {
                 Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
                     horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
-                    Icon(Icons.Outlined.Lock,null,tint=MaterialTheme.colorScheme.primary,modifier=Modifier.size(44.dp))
-                    Spacer(Modifier.height(20.dp))
-                    Text(stringResource(R.string.security_locked),style=MaterialTheme.typography.titleLarge)
+                    Image(painterResource(R.drawable.arcanum_logo),null,Modifier.size(80.dp))
+                    Spacer(Modifier.height(16.dp))
+                    Text(stringResource(R.string.app_name),style=MaterialTheme.typography.headlineSmall)
+                    Text(stringResource(R.string.security_locked),style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    val haptic=LocalHapticFeedback.current
+                    LaunchedEffect(error){if(error!=null && access.mode.hasPin)haptic.performHapticFeedback(HapticFeedbackType.LongPress)}
                     Spacer(Modifier.height(24.dp))
                     UnlockForm(access, biometricAvailable, busy, remainingBlockMillis, actions, unlockPromptWaiting)
                     if(error!=null)Text(error,color=MaterialTheme.colorScheme.error,modifier=Modifier.padding(top=12.dp))
@@ -259,7 +267,6 @@ private fun UnlockForm(
     }
     if (access.mode == ProtectionMode.NONE) {
         // Only the controller may call unlockWithoutProtection for an explicitly saved NONE mode.
-        CircularProgressIndicator()
         return
     }
     var pin by remember { mutableStateOf("") }
@@ -281,12 +288,15 @@ private fun UnlockForm(
                 color = MaterialTheme.colorScheme.error)
         }
     }
-    if (access.mode.hasBiometric) {
-        OutlinedButton(onClick = {
-            pin = ""
-            actions.requestBiometric()
-        }, enabled = biometricAvailable && !busy, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.security_use_biometric))
+    if (access.mode.hasBiometric && !unlockPromptWaiting) {
+        Box(Modifier.fillMaxWidth().padding(top=16.dp),contentAlignment=Alignment.Center) {
+            Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                FilledTonalIconButton(onClick={pin="";actions.requestBiometric()},enabled=biometricAvailable && !busy,
+                    modifier=Modifier.size(if(access.mode.hasPin)56.dp else 92.dp)) {
+                    Icon(Icons.Outlined.Fingerprint,stringResource(R.string.security_use_biometric),Modifier.size(if(access.mode.hasPin)28.dp else 46.dp))
+                }
+                if(!access.mode.hasPin)Text(stringResource(R.string.security_use_biometric),style=MaterialTheme.typography.bodyMedium)
+            }
         }
         if (!biometricAvailable) Text(stringResource(R.string.security_biometric_unavailable),
             color = MaterialTheme.colorScheme.error)
@@ -332,8 +342,9 @@ private fun UnlockPinPad(value: String,digits: Int,enabled: Boolean,onChange: (S
                 Box(Modifier.alpha(0f)){inner()}
                 Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                     repeat(digits){index->
-                        Surface(Modifier.size(12.dp),shape=CircleShape,
-                            color=if(index<value.length)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant){}
+                        val dot by animateColorAsState(if(index<value.length)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                            label="pinDot")
+                        Surface(Modifier.size(12.dp),shape=CircleShape,color=dot){}
                     }
                 }
             }

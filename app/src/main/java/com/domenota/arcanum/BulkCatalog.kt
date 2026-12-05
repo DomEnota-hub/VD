@@ -40,6 +40,20 @@ internal class BulkCatalog(private val db: CatalogDatabase,private val authorize
             requireCatalogAccess(authorized)
         }
     }
+    suspend fun markWatched(session:String,value:Boolean)=withContext(Dispatchers.IO) {
+        db.withTransaction {
+            requireCatalogAccess(authorized)
+            val sql="SELECT m.id FROM media m JOIN selection_entries s ON s.mediaId=m.id WHERE s.sessionId=? AND m.kind='VIDEO' AND m.trashedAt IS NULL"
+            val ids=db.openHelper.readableDatabase.query(androidx.sqlite.db.SimpleSQLiteQuery(sql,arrayOf(session))).use {cursor->
+                buildList {while(cursor.moveToNext())add(cursor.getString(0))}
+            }
+            for(id in ids) {
+                requireCatalogAccess(authorized)
+                db.annotationDao().setWatched(id,value,authorized)
+            }
+            requireCatalogAccess(authorized)
+        }
+    }
     suspend fun favorite(session: String,value: Boolean)=write {
         db.openHelper.writableDatabase.execSQL("UPDATE media SET favorite=? WHERE trashedAt IS NULL AND id IN (SELECT mediaId FROM selection_entries WHERE sessionId=?)",arrayOf(if(value)1 else 0,session))
     }

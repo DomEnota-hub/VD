@@ -97,9 +97,9 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     LaunchedEffect(gridState) {snapshotFlow {gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset}.collect {
         session.firstIndex=it.first;session.firstOffset=it.second
     }}
-    var columns by remember(preferences) { mutableIntStateOf(preferences.getInt("grid", 3).coerceIn(2, 4)) }
+    var columns by remember(preferences) { mutableIntStateOf(preferences.getInt("grid", 2).coerceIn(2, 4)) }
     var feed by remember(preferences) { mutableStateOf(preferences.getBoolean("feed", false)) }
-    var labels by remember(preferences) { mutableStateOf(preferences.getBoolean("labels", false)) }
+    var labels by remember(preferences) { mutableStateOf(preferences.getBoolean("labels", true)) }
     var viewing by session.viewing
     var autoPlay by session.autoPlay
     var selecting by session.selecting
@@ -295,10 +295,10 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                     val ordered=query.copy(kind=LibraryKind.VIDEO,sort=LibrarySort.SEASON,ascending=true,unwatched=true,seasonNumber=null)
                     val inProgress=catalog.mediaDao().libraryRows(ordered.copy(scope=LibraryScope.CONTINUE).page(1,0)).firstOrNull()
                     val target=inProgress ?: catalog.mediaDao().libraryRows(ordered.page(1,0)).firstOrNull()
-                    if(target!=null && isAuthorized()) {autoPlay=false;viewing=target}
+                    if(target!=null && isAuthorized()) {autoPlay=true;viewing=target}
                     else if(isAuthorized()) android.widget.Toast.makeText(context,"Все серии просмотрены или нет подходящих видео",android.widget.Toast.LENGTH_SHORT).show()
                 }
-            }) {Text("Продолжить сериал")}
+            },modifier=Modifier.fillMaxWidth()) {Text("Продолжить просмотр")}
         }
         if(!selecting && !mainLibrary && !visualOnly && section!=LibraryScope.TRASH && !compactAnnotationToggle) TabRow(selectedTabIndex=if(annotationResults)1 else 0,containerColor=MaterialTheme.colorScheme.background) {
             Tab(selected=!annotationResults,onClick={annotationResults=false},text={Text("Материалы",maxLines=1)})
@@ -352,15 +352,17 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                             if(!selecting) IconButton(onClick={if(isAuthorized())selected=item}) {Icon(Icons.Default.MoreVert,"Действия")}
                         } else Column(Modifier.fillMaxWidth()) {
                             var aspect by remember(item.id, item.sha256) { mutableFloatStateOf(1f) }
-                            Box(Modifier.fillMaxWidth().aspectRatio(if (feed) aspect.coerceIn(.35f, 4f) else 1f),
+                            Box(Modifier.fillMaxWidth().aspectRatio(if (feed) aspect.coerceIn(.35f, 4f) else 1.6f),
                                 contentAlignment = Alignment.Center) {
                                 PrivateMediaThumbnail(item, photos, if (feed) ContentScale.Fit else ContentScale.Crop) { aspect = it }
                                 if(item.favorite && !selecting) Icon(Icons.Default.Favorite,null,tint=MaterialTheme.colorScheme.primary,
                                     modifier=Modifier.align(Alignment.TopStart).padding(6.dp).background(androidx.compose.ui.graphics.Color.Black.copy(alpha=.65f),CircleShape).padding(4.dp).size(16.dp))
-                                if (item.kind == "VIDEO") Icon(Icons.Default.PlayCircle, null,
-                                    tint = androidx.compose.ui.graphics.Color.White,
-                                    modifier = Modifier.align(Alignment.BottomStart).padding(6.dp)
-                                        .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = .65f), CircleShape).size(28.dp))
+                                if (item.kind == "VIDEO") {
+                                    Text(item.durationMs?.let{galleryVideoClock(it)} ?: "—",color=Color.White,
+                                        style=MaterialTheme.typography.labelSmall,
+                                        modifier=Modifier.align(Alignment.BottomEnd).padding(5.dp)
+                                            .background(Color.Black.copy(alpha=.75f),RoundedCornerShape(4.dp)).padding(horizontal=5.dp,vertical=3.dp))
+                                }
                                 if (item.kind == "PDF") Text("PDF", color = androidx.compose.ui.graphics.Color.White,
                                     style = MaterialTheme.typography.labelSmall,
                                     modifier = Modifier.align(Alignment.BottomStart).padding(6.dp)
@@ -384,7 +386,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                             if (labels || feed) {
                                 Text(item.title, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), maxLines = 2,
                                     overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                                Text(Formatter.formatFileSize(context, item.sizeBytes),
+                                if(feed)Text(Formatter.formatFileSize(context, item.sizeBytes),
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall)
                             }
                         }

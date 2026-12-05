@@ -73,10 +73,14 @@ internal fun BulkActions(catalog: CatalogDatabase,session: String,query: Library
                 add(BulkTile("Восстановить",Icons.Outlined.Restore,{choose("RESTORE")}))
                 if(TransferAcceptance.PERMANENT_TRASH_PURGE)add(BulkTile("Удалить навсегда",Icons.Outlined.DeleteForever,{choose("PURGE")},true))
             } else {
+                if(seriesId!=null) {
+                    add(BulkTile("Просмотрено",Icons.Outlined.CheckCircle,{menu=false;action{bulk.markWatched(session,true)}}))
+                    add(BulkTile("Не просмотрено",Icons.Outlined.RadioButtonUnchecked,{menu=false;action{bulk.markWatched(session,false)}}))
+                }
                 add(BulkTile("Серии",Icons.Outlined.VideoLibrary,{menu=false;if(seriesId!=null){numberSeries=seriesId;numbering=true}else chooseSeries=true}))
                 add(BulkTile("В избранное",Icons.Outlined.FavoriteBorder,{choose("FAVORITE")}))
                 add(BulkTile("Из избранного",Icons.Outlined.HeartBroken,{choose("UNFAVORITE")}))
-                listOf("TAG" to "Теги","PERSON" to "Люди","COLLECTION" to "Подборки").forEach {(kind,label)->
+                listOf("TAG" to "Теги","PERSON" to "Люди","COLLECTION" to "Коллекции").forEach {(kind,label)->
                     add(BulkTile(label,directoryIcon(kind),{menu=false;links=kind;chosen=emptySet();removing=false}))
                 }
                 add(BulkTile("Категория",Icons.Outlined.Folder,{menu=false;categoryId=null;categoryPicker=true}))

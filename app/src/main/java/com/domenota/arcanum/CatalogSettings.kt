@@ -9,6 +9,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -96,9 +97,9 @@ private data class SettingLink(val key: String,val title: String,val subtitle: S
 @Composable private fun DisplayOptions(authorized: ()->Boolean) {
     val context=LocalContext.current
     val prefs=remember(context) {context.getSharedPreferences("library_display",Context.MODE_PRIVATE)}
-    var columns by remember {mutableIntStateOf(prefs.getInt("grid",3).coerceIn(2,4))}
+    var columns by remember {mutableIntStateOf(prefs.getInt("grid",2).coerceIn(2,4))}
     var feed by remember {mutableStateOf(prefs.getBoolean("feed",false))}
-    var labels by remember {mutableStateOf(prefs.getBoolean("labels",false))}
+    var labels by remember {mutableStateOf(prefs.getBoolean("labels",true))}
     Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
         Text("Размер сетки")
         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -196,34 +197,59 @@ internal fun CatalogStorage(catalog: CatalogDatabase,authorized: ()->Boolean,mod
             fun size(bytes: Long)=Formatter.formatFileSize(context,bytes)
             val active=groups.filterNot {it.inTrash}
             val trash=groups.filter {it.inTrash}
-            Text("Материалы в каталоге",style=MaterialTheme.typography.titleMedium)
-            Text(size(groups.sumOf {it.bytes}),style=MaterialTheme.typography.headlineSmall)
-            listOf("VIDEO" to "Видео","IMAGE" to "Фото","PDF" to "PDF").forEach {(kind,label)->
-                Row(Modifier.fillMaxWidth()) {Text(label,Modifier.weight(1f));Text(size(active.filter {it.kind==kind}.sumOf {it.bytes}))}
-            }
-            HorizontalDivider()
-            Row(Modifier.fillMaxWidth()) {Text("Корзина",Modifier.weight(1f));Text(size(trash.sumOf {it.bytes}))}
-            HorizontalDivider()
-            Text("Фактические размеры файлов",style=MaterialTheme.typography.titleMedium)
-            usage?.let { disk ->
-                listOf("Оригиналы и прочие файлы медиахранилища" to disk.mediaBytes,
-                    "Незавершённый импорт" to disk.stagingBytes,
-                    "База данных и служебные файлы" to disk.serviceBytes,
-                    "Кэш приложения" to disk.cacheBytes,
-                    "Свободно на устройстве" to disk.freeBytes).forEach { (label,bytes) ->
-                    Row(Modifier.fillMaxWidth()) {Text(label,Modifier.weight(1f));Text(size(bytes))}
+            val types=listOf(Triple("IMAGE","Фото",Color(0xFFBDBDBD)),Triple("VIDEO","Видео",Color(0xFF838383)),Triple("PDF","PDF",Color(0xFF505050)))
+            val total=active.sumOf {it.bytes}
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                    Text("Материалы",style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(size(total),style=MaterialTheme.typography.headlineMedium)
+                    if(total>0)Row(Modifier.fillMaxWidth().height(9.dp),horizontalArrangement=Arrangement.spacedBy(2.dp)) {
+                        types.forEach {(kind,_,color)->
+                            val bytes=active.filter{it.kind==kind}.sumOf{it.bytes}
+                            if(bytes>0)Surface(Modifier.weight((bytes.toDouble()/total).toFloat().coerceAtLeast(.001f)).fillMaxHeight(),
+                                shape=RoundedCornerShape(3.dp),color=color){}
+                        }
+                    }
+                    types.forEach {(kind,label,color)->
+                        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            Surface(Modifier.size(9.dp),shape=RoundedCornerShape(3.dp),color=color){}
+                            Text(label,Modifier.weight(1f));Text(size(active.filter{it.kind==kind}.sumOf{it.bytes}))
+                        }
+                    }
                 }
             }
-            cache?.let {Row(Modifier.fillMaxWidth()) {Text("Восстанавливаемые миниатюры",Modifier.weight(1f));Text(size(it))}}
-            OutlinedButton(onClick={refresh()},enabled=!refreshing && authorized(),modifier=Modifier.fillMaxWidth()) {Text("Обновить статистику")}
-            Button(onClick={confirmClear=true},enabled=!refreshing && authorized() && (cache ?: 0L)>0L,modifier=Modifier.fillMaxWidth()) {Text("Очистить кэш миниатюр")}
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                    val metrics=buildList {
+                        add("Корзина" to trash.sumOf{it.bytes})
+                        usage?.let {disk->
+                            add("Свободно" to disk.freeBytes)
+                            add("Медиахранилище" to disk.mediaBytes)
+                            add("Незавершённый импорт" to disk.stagingBytes)
+                            add("Служебные данные" to disk.serviceBytes)
+                            add("Кэш приложения" to disk.cacheBytes)
+                        }
+                        cache?.let{add("Миниатюры" to it)}
+                    }
+                    metrics.forEach{(label,bytes)->Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                        Text(label,Modifier.weight(1f));Spacer(Modifier.width(8.dp));Text(size(bytes),color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    }}
+                    HorizontalDivider()
+                    ListItem(headlineContent={Text("Очистить миниатюры")},leadingContent={Icon(Icons.Outlined.DeleteSweep,null)},
+                        trailingContent={Icon(Icons.Default.ChevronRight,null)},modifier=Modifier.clickable(enabled=!refreshing && authorized() && (cache ?: 0L)>0L){confirmClear=true},
+                        colors=ListItemDefaults.colors(containerColor=MaterialTheme.colorScheme.surface))
+                }
+            }
+            OutlinedButton(onClick={refresh()},enabled=!refreshing && authorized(),modifier=Modifier.fillMaxWidth()) {
+                Icon(Icons.Outlined.Refresh,null,Modifier.size(18.dp));Spacer(Modifier.width(8.dp));Text("Обновить")
+            }
             if(refreshing) LinearProgressIndicator(Modifier.fillMaxWidth())
             message?.let {Text(it,style=MaterialTheme.typography.bodySmall)}
         }
     }
     if(confirmClear) AlertDialog(onDismissRequest={confirmClear=false},
         title={Text("Очистить миниатюры?")},
-        text={Text("Превью будут созданы заново при просмотре. Оригиналы, каталог и очередь импорта останутся без изменений.")},
+        text={Text("Удалить только кэш миниатюр?")},
         confirmButton={TextButton(onClick={confirmClear=false;refresh(clear=true)}) {Text("Очистить")}},
         dismissButton={TextButton(onClick={confirmClear=false}) {Text("Отмена")}})
 }

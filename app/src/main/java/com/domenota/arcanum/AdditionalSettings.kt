@@ -112,6 +112,25 @@ internal fun SettingsChoiceRow(title: String,value: String,values: List<Pair<Str
             }
         }
         BooleanSetting("Ночной режим",prefs,"night",false,authorized)
+        // The sample is redrawn immediately from the same persisted preference.
+        var night by remember {mutableStateOf(prefs.getBoolean("night",false))}
+        DisposableEffect(prefs) {
+            val listener=android.content.SharedPreferences.OnSharedPreferenceChangeListener {p,key->if(key=="night")night=p.getBoolean("night",false)}
+            prefs.registerOnSharedPreferenceChangeListener(listener)
+            onDispose{prefs.unregisterOnSharedPreferenceChangeListener(listener)}
+        }
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+                val page=if(night)androidx.compose.ui.graphics.Color(0xFF171717) else androidx.compose.ui.graphics.Color(0xFFE5E5E5)
+                val ink=if(night)androidx.compose.ui.graphics.Color(0xFFAAAAAA) else androidx.compose.ui.graphics.Color(0xFF555555)
+                Surface(Modifier.fillMaxWidth().height(112.dp),shape=MaterialTheme.shapes.small,color=page) {
+                    Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
+                        Text("Документ",color=ink,style=MaterialTheme.typography.titleMedium)
+                        listOf(.9f,1f,.85f,.6f).forEach{width->Surface(Modifier.fillMaxWidth(width).height(3.dp),shape=MaterialTheme.shapes.extraSmall,color=ink){}}
+                    }
+                }
+            }
+        }
     }
 }
 @Composable internal fun PermissionOptions(authorized: ()->Boolean) {
