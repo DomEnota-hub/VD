@@ -12,6 +12,8 @@ CI150 recovery: Core/App failed on external SDK resolution (App HTTP 429); UI ex
 
 CI151: Build/Lint/Core/App and shared SDK preparation passed; UI 32/42, all ten WakeGate invocations timed out on the newly introduced raw VM predicate before lifecycle assertions. Restore established editable PIN route and synchronized semantics polling in WakeGate, retain lifecycle checks, add main-thread state assertions and non-secret diagnostic state on timeout. Add separate keypad component regression (not part of wake-only scope). No production security change. Targeted UI wake run first; new keypad regression and full UI acceptance remain required before release.
 
+CI152 targeted wake verification: success on abf02c2e21569263954ab6b427687cc3cd3da66a (run 47547069467), shared SDK preparation and UI Wake passed; UI policy 57 also passed. No production authorization change in the recovery. New keypad component regression still requires complete UI suite. Final candidate gate: Build/Lint/Core/App/UI on one SHA, then private signing with the existing key and manual device acceptance. This checkpoint changes documentation only; run full acceptance rather than repeat wake-only diagnosis.
+
 ---
 
 # UI-001 mandatory preflight
