@@ -48,6 +48,37 @@ internal fun ImportCompactPanel(dao: ImportDao, runtime: ImportRuntime, onOpen: 
 }
 
 @Composable
+private fun ImportHistoryCard(batch:ImportBatchEntity,progress:ImportBatchProgress?,running:Boolean,onOpen:()->Unit) {
+    val context=LocalContext.current
+    Card(onClick=onOpen,modifier=Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically,
+            horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+            Icon(Icons.Outlined.FileDownload,null,tint=MaterialTheme.colorScheme.primary)
+            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+                Text(if(batch.mode=="MOVE")"Перемещение" else "Копирование",style=MaterialTheme.typography.titleSmall)
+                Text(android.text.format.DateFormat.getDateFormat(context).format(java.util.Date(batch.createdAt))+
+                    " · "+android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(batch.createdAt)),style=MaterialTheme.typography.bodySmall)
+                progress?.let { p ->
+                    val work=p.queuedCount+p.copyingCount+p.verifiedCount+p.committedCount
+                    val status=when {
+                        running -> "В процессе"
+                        work>0 -> "Ожидает продолжения"
+                        p.duplicateCount>0 -> "Ожидает решения"
+                        p.moveWaitingCount>0 -> "Перенос не завершён"
+                        p.failedCount>0 -> "Завершено с ошибками"
+                        else -> "Завершено"
+                    }
+                    Text("${p.totalCount} файлов · "+Formatter.formatFileSize(context,p.knownSourceBytes),style=MaterialTheme.typography.bodySmall)
+                    Text(status,color=if(running || p.moveWaitingCount>0 || p.duplicateCount>0)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        style=MaterialTheme.typography.labelMedium)
+                }
+            }
+            Icon(Icons.Outlined.ChevronRight,null)
+        }
+    }
+}
+
+@Composable
 private fun CurrentImportProgress(progress: ImportProgress?) {
     val context = LocalContext.current
     if (progress != null) {
@@ -56,10 +87,11 @@ private fun CurrentImportProgress(progress: ImportProgress?) {
         Text(if (total == null) stringResource(R.string.import_current_unknown, done)
             else stringResource(R.string.import_current_known, done, Formatter.formatFileSize(context, total)),
             style = MaterialTheme.typography.bodySmall)
+        progress.bytesPerSecond?.let{Text(Formatter.formatFileSize(context,it)+"/с",style=MaterialTheme.typography.labelSmall)}
         if (total != null && total > 0) {
             val fraction = (progress.copiedBytes.toDouble() / total).toFloat().coerceIn(0f, 1f)
-            LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
-        } else LinearProgressIndicator(Modifier.fillMaxWidth())
+            TransferProgressBar(fraction)
+        }
     }
 }
 
@@ -76,13 +108,18 @@ internal fun ImportQueueScreen(
     onSkipDuplicate: (suspend (ImportItemEntity)->Unit)?=null,
     onCancelQueued: (suspend (String)->Unit)?=null,
     automaticBatch:String?=null,
-    onAutoFinish: ((ImportItemEntity)->Unit)?=null
+    onAutoFinish: ((ImportItemEntity)->Unit)?=null,
+    moveBusy: Boolean=false,
+    moveProgress: MoveProgress?=null,
+    moveNotice:String?=null,moveNoticeBatch:String?=null,onDismissMoveNotice:()->Unit={},
+    onRemainingDuplicates:(suspend (ImportItemEntity,ImportDuplicatePolicy)->Unit)?=null
 ) {
     var selected by remember(initialBatch) { mutableStateOf(initialBatch) }
     var batches by remember(dao) { mutableStateOf(emptyList<ImportBatchEntity>()) }
-    var batchBefore by remember(dao) { mutableStateOf<ImportBatchEntity?>(null) }
-    var batchHistory by remember(dao) { mutableStateOf(emptyList<ImportBatchEntity?>()) }
+    var batchLimit by remember(dao) { mutableIntStateOf(30) }
+    var batchSummaries by remember(dao) { mutableStateOf(emptyMap<String,ImportBatchProgress>()) }
     var duplicateDecision by remember(selected) { mutableStateOf<ImportItemEntity?>(null) }
+    var applyAll by remember(selected,duplicateDecision) {mutableStateOf(false)}
     var duplicateSkip by remember(selected){mutableStateOf<ImportItemEntity?>(null)}
     var cancelRemainder by remember(selected){mutableStateOf(false)}
     var summary by remember(selected) { mutableStateOf<ImportBatchProgress?>(null) }
@@ -90,8 +127,9 @@ internal fun ImportQueueScreen(
     var retainable by remember(selected) { mutableStateOf<ImportItemEntity?>(null) }
     var skipDecision by remember(selected) { mutableStateOf<ImportItemEntity?>(null) }
     var page by remember(selected) { mutableStateOf(emptyList<ImportItemEntity>()) }
-    var after by remember(selected) { mutableIntStateOf(-1) }
-    var history by remember(selected) { mutableStateOf(emptyList<Int>()) }
+    var itemLimit by remember(selected) { mutableIntStateOf(50) }
+    var showWaiting by remember(selected) { mutableStateOf(true) }
+    var showFinished by remember(selected) { mutableStateOf(false) }
     var revision by remember { mutableIntStateOf(0) }
     var error by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -112,29 +150,43 @@ internal fun ImportQueueScreen(
         }
     }
     BackHandler { if (selected != null) selected = null else onClose() }
-    LaunchedEffect(dao, batchBefore, revision) {
+    LaunchedEffect(dao, batchLimit, revision, selected) {
+        if(selected!=null)return@LaunchedEffect
         try {
             requireAccess()
-            dao.observeBatchPage(batchBefore).collect { requireAccess(); batches = it }
+            dao.observeHistoryBatches(batchLimit).collect { requireAccess(); batches = it }
         } catch (c: CancellationException) { throw c }
         catch (_: Exception) { error = true }
     }
-    LaunchedEffect(dao, selected, after, revision) {
+    LaunchedEffect(dao, batchLimit, revision, selected) {
+        if(selected!=null)return@LaunchedEffect
+        try {
+            dao.observeRecentProgress(batchLimit).collect { values ->
+                requireAccess();batchSummaries=values.associateBy { it.batchId }
+            }
+        }catch(c:CancellationException){throw c}
+        catch(_:Exception){error=true}
+    }
+    LaunchedEffect(dao, selected, itemLimit, revision) {
+        val batch=selected ?: return@LaunchedEffect
+        try {
+            dao.observeQueueItems(batch,itemLimit).collect { rows -> requireAccess();page=rows }
+        }catch(c:CancellationException){throw c}
+        catch(_:Exception){error=true}
+    }
+    LaunchedEffect(dao, selected, revision) {
         val id = selected ?: return@LaunchedEffect
         summary = null
-        page = emptyList()
         try {
             // Coalesce Room invalidations by polling bounded projections; progress
             // bytes are already throttled in the process-local service registry.
             while (true) {
                 requireAccess()
                 val value = dao.observeProgress(id).first()
-                val rows = dao.pageItems(id, after, 50)
                 val pending = if (value?.mode == "MOVE" && onFinishMove != null) dao.nextMoveConfirmation(id) else null
                 val keep = if (value?.mode == "MOVE" && onSkipMove != null) dao.nextMoveRetainable(id) else null
                 requireAccess()
                 summary = value
-                page = rows
                 nextMove = pending
                 retainable = keep
                 delay(1000)
@@ -154,33 +206,41 @@ internal fun ImportQueueScreen(
     }
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.import_queue_title), style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.weight(1f))
             CatalogAction(Icons.Outlined.ArrowBack,stringResource(R.string.import_previous),modifier=Modifier.testTag("import_queue_back")){if(selected!=null)selected=null else onClose()}
+            Text(if(selected==null)"Операции импорта" else "Импорт", style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.weight(1f))
         }
         if (error) {
             Text(stringResource(R.string.import_read_error), color = MaterialTheme.colorScheme.error)
             CatalogAction(Icons.Outlined.Refresh,stringResource(R.string.import_retry)){error=false;revision++}
         }
         val id = selected
-        if (id == null) {
-            Text(stringResource(R.string.import_batch_page, batchHistory.size + 1), style = MaterialTheme.typography.bodySmall)
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(batches, key = { it.id }) { batch ->
-                    OutlinedCard(onClick = { selected = batch.id }) {
-                        Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                            Text(android.text.format.DateFormat.getDateFormat(context).format(java.util.Date(batch.createdAt)) +
-                                " " + android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(batch.createdAt)))
-                            Text(stringResource(if (batch.mode == "COPY") R.string.import_copy else R.string.import_move))
-                            if (runs.any { it.batchId == batch.id }) Text(stringResource(R.string.import_running))
-                            else if (batch.runState == "PAUSED") Text(stringResource(R.string.import_paused))
-                        }
-                    }
-                }
+        if(moveNotice!=null && moveNoticeBatch!=null && (id==null || id==moveNoticeBatch))Card(Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(10.dp),verticalAlignment=Alignment.CenterVertically) {
+                Text(moveNotice,modifier=Modifier.weight(1f),style=MaterialTheme.typography.bodySmall)
+                CatalogAction(Icons.Outlined.Close,"Закрыть итог",onClick=onDismissMoveNotice)
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                CatalogAction(Icons.Outlined.ChevronLeft,stringResource(R.string.import_previous),enabled=batchHistory.isNotEmpty() && !busy){batchBefore=batchHistory.last();batchHistory=batchHistory.dropLast(1)}
-                CatalogAction(Icons.Outlined.ChevronRight,stringResource(R.string.import_next),enabled=batches.size==30 && !busy){batchHistory=batchHistory+batchBefore;batchBefore=batches.last()}
+        }
+        if (id == null) {
+            fun unfinished(batch: ImportBatchEntity):Boolean {
+                val p=batchSummaries[batch.id] ?: return true
+                return runs.any{it.batchId==batch.id} || p.queuedCount+p.copyingCount+p.verifiedCount+
+                    p.committedCount+p.duplicateCount+p.moveWaitingCount>0
+            }
+            val pending=batches.filter(::unfinished)
+            val finished=batches.filterNot(::unfinished)
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if(pending.isNotEmpty())item { Text("Активные · ${pending.size}",style=MaterialTheme.typography.titleSmall) }
+                items(pending,key={it.id}) { batch ->
+                    ImportHistoryCard(batch,batchSummaries[batch.id],runs.any{it.batchId==batch.id},onOpen={if(isAuthorized())selected=batch.id})
+                }
+                if(finished.isNotEmpty())item { Text("История",style=MaterialTheme.typography.titleSmall) }
+                items(finished,key={it.id}) { batch ->
+                    ImportHistoryCard(batch,batchSummaries[batch.id],false,onOpen={if(isAuthorized())selected=batch.id})
+                }
+                if(batches.size==batchLimit && batchLimit<Int.MAX_VALUE)item {
+                    TextButton(onClick={batchLimit=(batchLimit.toLong()+30).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()}){Text("Показать ещё")}
+                }
             }
         } else {
             val active = runs.firstOrNull { it.batchId == id }
@@ -188,29 +248,58 @@ internal fun ImportQueueScreen(
             if (serviceError?.batchId == id) Text(stringResource(R.string.import_service_error),
                 color = MaterialTheme.colorScheme.error)
             if (value != null) {
-                val handled = value.completedCount + value.retainedCount + value.failedCount + value.duplicateCount + value.skippedCount
+                val handled = value.completedCount + value.retainedCount + value.failedCount + value.skippedCount
                 Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(14.dp)) {
                     Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                         Text("$handled / ${value.totalCount}",style=MaterialTheme.typography.headlineSmall)
-                        Text(Formatter.formatFileSize(context,value.publishedBytes) + if(value.unknownSizeCount==0) " / "+Formatter.formatFileSize(context,value.knownSourceBytes) else "",
+                        Text("Обработано при импорте",style=MaterialTheme.typography.labelSmall)
+                        // Room's durable published count supersedes transient worker bytes.
+                        val partial=active?.progress?.takeIf{value.copyingCount+value.verifiedCount>0}?.let { p -> when(p.phase) {
+                            "COPYING","VERIFIED"->p.copiedBytes
+                            "VERIFYING"->p.expectedBytes ?: 0L
+                            else->0L
+                        } } ?: 0L
+                        val copied=if(value.publishedBytes>Long.MAX_VALUE-partial)Long.MAX_VALUE else value.publishedBytes+partial
+                        Text(Formatter.formatFileSize(context,copied) + if(value.unknownSizeCount==0) " / "+Formatter.formatFileSize(context,value.knownSourceBytes) else "",
                             style=MaterialTheme.typography.bodySmall)
                         val total=value.knownSourceBytes
                         if(value.unknownSizeCount==0 && total>0) {
-                            val partial=active?.progress?.takeIf{it.phase=="COPYING"}?.copiedBytes ?: 0L
-                            val fraction=((value.publishedBytes.toDouble()+partial.toDouble())/total.toDouble()).toFloat().coerceIn(0f,1f)
-                            LinearProgressIndicator(progress={fraction},modifier=Modifier.fillMaxWidth())
-                        } else if(active!=null)LinearProgressIndicator(Modifier.fillMaxWidth())
+                            val fraction=(copied.toDouble()/total.toDouble()).toFloat().coerceIn(0f,1f)
+                            TransferProgressBar(fraction)
+                        }
                     }
                 }
-                Text(stringResource(if (value.mode == "MOVE") R.string.import_move_counts else R.string.import_counts,
-                    value.completedCount, value.retainedCount, value.failedCount, value.duplicateCount),
-                    style = MaterialTheme.typography.bodySmall)
+                val statuses=buildList {
+                    if(value.mode=="MOVE")add("Перемещено: ${value.completedCount}")
+                    else add("Сохранено: ${value.completedCount}")
+                    if(value.retainedCount>0)add("Исходники сохранены: ${value.retainedCount}")
+                    if(value.failedCount>0)add("Ошибки: ${value.failedCount}")
+                    if(value.duplicateCount>0)add("Ожидают решения: ${value.duplicateCount}")
+                }
+                Text(statuses.joinToString(" · "),style=MaterialTheme.typography.bodySmall)
+                active?.progress?.let { progress ->
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                            Text(when(progress.phase) {"VERIFYING"->"Проверка SHA-256";"VERIFIED"->"Сохранение";else->"Копирование"},style=MaterialTheme.typography.labelLarge)
+                            page.firstOrNull{it.id==progress.itemId}?.let { Text(it.originalName,maxLines=1,overflow=TextOverflow.Ellipsis) }
+                            CurrentImportProgress(progress)
+                        }
+                    }
+                }
                 if(value.skippedCount>0)Text("Пропущено: ${value.skippedCount}",style=MaterialTheme.typography.bodySmall)
                 if (value.unknownSizeCount > 0) Text(stringResource(R.string.import_unknown_count, value.unknownSizeCount))
                 if (value.runState == "PAUSED") Text(stringResource(R.string.import_paused))
                 val work = value.queuedCount + value.copyingCount + value.verifiedCount + value.committedCount
                 
-                if (active == null && work == 0 && value.runState == "READY") {
+                if(moveBusy) {
+                    val progress=moveProgress?.takeIf{it.batchId==id}
+                    Text(progress?.label ?: "Проверка и завершение перемещения",style=MaterialTheme.typography.bodyMedium)
+                    if(progress!=null && progress.total>0) {
+                        Text("${progress.done} / ${progress.total}")
+                        TransferProgressBar((progress.done.toFloat()/progress.total).coerceIn(0f,1f))
+                    }
+                }
+                if (active == null && work == 0 && value.runState == "READY" && !moveBusy) {
                     nextMove?.let { row ->
                         if (onFinishMove != null && TransferAcceptance.EXTERNAL_SOURCE_REMOVAL) {
                             if (!row.sourceUri.startsWith("content://media/")) Text(row.originalName, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -241,7 +330,16 @@ internal fun ImportQueueScreen(
                 }
             } else if (!error) CircularProgressIndicator()
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(page, key = { it.id }) { item ->
+                val currentId=active?.progress?.itemId
+                val unresolved=page.filter { it.id!=currentId && (it.state !in setOf("COMPLETED","SOURCE_RETAINED","SKIPPED") || (it.state=="SOURCE_RETAINED" && it.errorCode=="SOURCE_DELETE_NOT_ENABLED")) }
+                val doneRows=page.filter { it.id!=currentId && it.state in setOf("COMPLETED","SOURCE_RETAINED","SKIPPED") && !(it.state=="SOURCE_RETAINED" && it.errorCode=="SOURCE_DELETE_NOT_ENABLED") }
+                item {
+                    TextButton(onClick={showWaiting=!showWaiting}) {
+                        Text(if(showWaiting)"Скрыть очередь" else "В очереди")
+                        Spacer(Modifier.width(6.dp));Icon(if(showWaiting)Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,null)
+                    }
+                }
+                if(showWaiting)items(unresolved, key = { it.id }) { item ->
                     Column(Modifier.fillMaxWidth()) {
                         Text(item.originalName, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(stringResource(importStatus(item, value?.mode)), style = MaterialTheme.typography.bodySmall)
@@ -267,13 +365,31 @@ internal fun ImportQueueScreen(
                                 Text(if(item.state=="DUPLICATE_SKIPPING")"Завершить пропуск" else "Пропустить дубликат")
                             }
                         }
-                        HorizontalDivider()
                     }
                 }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                CatalogAction(Icons.Outlined.ChevronLeft,stringResource(R.string.import_previous),enabled=history.isNotEmpty() && !busy){after=history.last();history=history.dropLast(1)}
-                CatalogAction(Icons.Outlined.ChevronRight,stringResource(R.string.import_next),enabled=page.size==50 && !busy){history=history+after;after=page.last().ordinal}
+                item {
+                    TextButton(onClick={showFinished=!showFinished}) {
+                        Text("Обработано · ${value?.let{it.completedCount+it.retainedCount+it.skippedCount} ?: 0}")
+                        Spacer(Modifier.width(6.dp));Icon(if(showFinished)Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,null)
+                    }
+                }
+                if(showFinished)items(doneRows,key={it.id}) { item ->
+                    Card(Modifier.fillMaxWidth()) {
+                        Row(Modifier.padding(10.dp),verticalAlignment=Alignment.CenterVertically) {
+                            Icon(if(item.state=="COMPLETED")Icons.Outlined.CheckCircle else Icons.Outlined.Info,null,
+                                tint=MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(item.originalName,maxLines=1,overflow=TextOverflow.Ellipsis)
+                                Text(stringResource(importStatus(item,value?.mode)),style=MaterialTheme.typography.bodySmall)
+                                if(item.seriesIssue!=null)Text("Номер не назначен",color=MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                }
+                if(page.size<(value?.totalCount ?: 0))item {
+                    TextButton(onClick={itemLimit=(itemLimit.toLong()+50).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()}) {Text("Показать ещё")}
+                }
             }
         }
     }
@@ -295,17 +411,22 @@ internal fun ImportQueueScreen(
             if(id!=null && onCancelQueued!=null)action {onCancelQueued(id)}
         }){Text("Отменить остаток")}},dismissButton={TextButton(onClick={cancelRemainder=false}){Text("Назад")}})
     duplicateSkip?.let {expected->
+        var allSkip by remember(expected){mutableStateOf(false)}
         AlertDialog(onDismissRequest={duplicateSkip=null},title={Text("Пропустить дубликат?")},
-            text={Text("Проверенная существующая копия и внешний исходник останутся. Будет удалена только лишняя внутренняя копия из этой очереди.")},
-            confirmButton={TextButton(onClick={duplicateSkip=null;if(onSkipDuplicate!=null)action {onSkipDuplicate(expected)}}){Text("Пропустить")}},
+            text={Column {Text("Проверенная существующая копия и внешний исходник останутся. Будет удалена только лишняя внутренняя копия из этой очереди.")
+                if(onRemainingDuplicates!=null && ImportPolicyStore(context).read(expected.batchId)==ImportDuplicatePolicy.ASK)Row(verticalAlignment=Alignment.CenterVertically){Checkbox(allSkip,{allSkip=it});Text("Для остальных дубликатов этой операции")}
+            }},
+            confirmButton={TextButton(onClick={duplicateSkip=null;if(allSkip && onRemainingDuplicates!=null)action {onRemainingDuplicates(expected,ImportDuplicatePolicy.SKIP)} else if(onSkipDuplicate!=null)action {onSkipDuplicate(expected)}}){Text("Пропустить")}},
             dismissButton={TextButton(onClick={duplicateSkip=null}){Text("Назад")}})
     }
     duplicateDecision?.let { expected ->
         AlertDialog(onDismissRequest = { duplicateDecision = null },
             title = { Text(stringResource(R.string.import_keep_both)) },
-            text = { Text(stringResource(R.string.import_keep_both_notice)) },
+            text = { Column {Text(stringResource(R.string.import_keep_both_notice))
+                if(onRemainingDuplicates!=null && ImportPolicyStore(context).read(expected.batchId)==ImportDuplicatePolicy.ASK)Row(verticalAlignment=Alignment.CenterVertically){Checkbox(applyAll,{applyAll=it});Text("Для остальных дубликатов этой операции")}
+            } },
             confirmButton = {
-                Button(onClick = { duplicateDecision = null; action { onKeepBoth(expected) } }, enabled = !busy) {
+                Button(onClick = { duplicateDecision = null; action { if(applyAll && onRemainingDuplicates!=null)onRemainingDuplicates(expected,ImportDuplicatePolicy.KEEP_BOTH) else onKeepBoth(expected) } }, enabled = !busy) {
                     Text(stringResource(R.string.import_keep_both))
                 }
             },

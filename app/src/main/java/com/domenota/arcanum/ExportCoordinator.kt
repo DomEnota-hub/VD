@@ -64,7 +64,8 @@ internal class ExportCoordinator(context: Context,private val db: CatalogDatabas
                                 if(series==null)folder.subfolder("Без сериала") else {
                                     val member=db.relationsDao().memberships(media.id).firstOrNull {it.collectionId==series.id}
                                     val seriesFolder=folder.subfolder(series.name)
-                                    folder.subfolder(member?.season?.let {"Сезон $it"} ?: "Без сезона",seriesFolder)
+                                    if(series.cycleLayout=="SEQUENCE")seriesFolder else
+                                        folder.subfolder(member?.season?.let {"Сезон $it"} ?: "Без сезона",seriesFolder)
                                 }
                             }
                             else -> error("EXPORT_LAYOUT_UNSUPPORTED")

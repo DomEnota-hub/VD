@@ -21,6 +21,26 @@ abstract class CatalogRelationsDao {
     @Insert protected abstract suspend fun insertCollection(row: CollectionEntity)
     @Update protected abstract suspend fun updateCollection(row: CollectionEntity): Int
     @Query("SELECT * FROM collections WHERE id=:id") abstract suspend fun collection(id: String): CollectionEntity?
+    @Query("SELECT * FROM collections WHERE id=:id") abstract fun observeCollection(id:String): Flow<CollectionEntity?>
+    @Query("SELECT * FROM collections WHERE kind='SERIES' AND normalizedName=:key ORDER BY id LIMIT 2")
+    protected abstract suspend fun exactCycles(key:String):List<CollectionEntity>
+    @Query("SELECT COUNT(*) FROM media_collections WHERE collectionId=:id")
+    protected abstract suspend fun memberCount(id:String):Int
+
+    /** Exact-name resolution is transactional; never overwrite a matching collection. */
+    @Transaction
+    open suspend fun createOrSelectCycle(id:String,name:String,layout:String,authorized:()->Boolean):String {
+        requireCatalogAccess(authorized)
+        require(catalogName(name).length in 1..120 && layout in setOf("SEASONS","SEQUENCE"))
+        val existing=exactCycles(catalogKey(name))
+        check(existing.size<=1) {"AMBIGUOUS_CYCLE_NAME"}
+        existing.firstOrNull()?.let { requireCatalogAccess(authorized);return it.id }
+        check(collection(id)==null)
+        insertCollection(CollectionEntity(id,catalogName(name),kind="SERIES",
+            normalizedName=catalogKey(name),cycleLayout=layout))
+        requireCatalogAccess(authorized)
+        return id
+    }
     @Query("SELECT * FROM people WHERE id=:id") abstract suspend fun person(id: String): PersonEntity?
     @Query("SELECT COUNT(*) FROM people WHERE normalizedName=:key AND id!=:except")
     abstract fun matchingPersonNames(key: String,except: String): Flow<Int>
@@ -113,6 +133,12 @@ abstract class CatalogRelationsDao {
         requireCatalogAccess(authorized)
         require(catalogName(row.name).length in 1..120 && row.description.length <= 8000 && row.kind in setOf("PLAIN","SERIES"))
         require(row.parentId != row.id)
+        require(row.cycleLayout in setOf("SEASONS","SEQUENCE"))
+        require(row.kind=="SERIES" || row.cycleLayout=="SEASONS")
+        val previous=collection(row.id)
+        if(previous!=null && (previous.cycleLayout!=row.cycleLayout || previous.kind!=row.kind)) {
+            require(memberCount(row.id)==0) {"NONEMPTY_COLLECTION_STRUCTURE_CHANGE"}
+        }
         if(row.kind=="SERIES") require(childCount(row.id)==0) { "SERIES_CANNOT_CONTAIN_COLLECTIONS" }
         var parent = row.parentId
         val seen = mutableSetOf(row.id)
@@ -256,7 +282,8 @@ abstract class CatalogRelationsDao {
         require(ids.size in 1..500 && ids.distinct().size==ids.size && season>=0 && start>=0 &&
             start.toLong()+ids.size-1<=Int.MAX_VALUE && digits in 1..6)
         require(prefix.length<=110 && (!rename || prefix.isNotBlank()))
-        require(collection(collection)?.kind=="SERIES")
+        val cycle=requireNotNull(collection(collection))
+        require(cycle.kind=="SERIES" && (cycle.cycleLayout!="SEQUENCE" || season==0))
         check(occupiedEpisodes(collection,season,start,start+ids.size-1).all {it in ids}) {"EPISODE_NUMBER_OCCUPIED"}
         ids.forEachIndexed {index,id->
             requireCatalogAccess(authorized);check(activeVideo(id)==1)
@@ -272,7 +299,8 @@ abstract class CatalogRelationsDao {
     @Transaction
     open suspend fun numberEpisodes(collection: String, ids: List<String>, season: Int, start: Int, authorized: () -> Boolean) {
         require(ids.size in 1..500 && season>=0 && start>=0 && start.toLong()+ids.size<=Int.MAX_VALUE)
-        require(collection(collection)?.kind=="SERIES")
+        val cycle=requireNotNull(collection(collection))
+        require(cycle.kind=="SERIES" && (cycle.cycleLayout!="SEQUENCE" || season==0))
         ids.distinct().forEachIndexed { index,id ->
             requireCatalogAccess(authorized); check(active(id)==1)
             addCollection(MediaCollectionEntity(id,collection))

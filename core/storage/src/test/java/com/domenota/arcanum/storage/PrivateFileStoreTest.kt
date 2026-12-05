@@ -41,6 +41,18 @@ class PrivateFileStoreTest {
         assertEquals("b29153d22f8399f5cb0a462c0571ea860b344e08d8a517cbc9a98531b1e711b8", saved.sha256)
         assertEquals(listOf("record-1.mp4"), store.file(saved.uri).parentFile!!.list()!!.toList())
     }
+    @Test fun readBackReportsVerifiedBytesWithoutWeakeningIntegrity() = runBlocking<Unit> {
+        val original=source(bytes=ByteArray(2_100_000){(it%251).toByte()})
+        val verification=mutableListOf<Pair<Long,Long>>()
+        val saved=store.importUriObserved("observed",Uri.fromFile(original).toString(),original.length(),{},
+            {done,total->verification.add(done to total)})
+        assertEquals(0L to original.length(),verification.first())
+        assertEquals(original.length() to original.length(),verification.last())
+        assertTrue(verification.zipWithNext().all{(a,b)->a.first<=b.first && a.second==b.second})
+        assertArrayEquals(original.readBytes(),store.file(saved.uri).readBytes())
+        assertTrue(original.exists())
+    }
+
     @Test fun retryReusesIdenticalDestinationWithoutAnotherCopy() = runBlocking<Unit> {
         val original = source(bytes = "keep these bytes".toByteArray())
         val first = store.importFile("record", original)

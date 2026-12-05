@@ -126,7 +126,7 @@ internal fun IncomingImportScreen(
         ImportConfirmationDialog(summarizeSources(result.accepted), busy, onDismiss = {
             if (!busy) confirming = false
         }, onConfirm = {mode->submit(mode,null)},catalog=catalog,sources=result.accepted,
-            authorized=isAuthorized,onPlanConfirm=if(onConfirmSeries!=null){{mode,plan->submit(mode,plan)}} else null,
+            authorized=isAuthorized,offeredMoveWrites=request.offeredMoveWrites(isAuthorized),onPlanConfirm=if(onConfirmSeries!=null){{mode,plan->submit(mode,plan)}} else null,
             onBatchConfirm=if(onBatchConfirm!=null){{mode,plan,policy->submit(mode,plan,policy)}} else null)
     }
 }

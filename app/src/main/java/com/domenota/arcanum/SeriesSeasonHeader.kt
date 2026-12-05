@@ -17,6 +17,8 @@ internal fun SeriesSeasonHeader(catalog:CatalogDatabase,group:DirectoryRow,autho
     if(!authorized())return
     val dao=catalog.relationsDao()
     val seasons by remember(group.id){dao.seriesSeasonNumbers(group.id)}.collectAsState(emptyList())
+    val cycle by remember(group.id){dao.observeCollection(group.id)}.collectAsState(null)
+    val sequence=cycle?.cycleLayout=="SEQUENCE"
     val progress by remember(group.id){dao.seriesProgress(group.id)}.collectAsState(SeriesProgress(0,0))
     val first by remember(group.id){dao.collectionCover(group.id)}.collectAsState(null)
     val context=LocalContext.current
@@ -30,12 +32,12 @@ internal fun SeriesSeasonHeader(catalog:CatalogDatabase,group:DirectoryRow,autho
                     Box(contentAlignment=Alignment.Center){first?.let{PrivateMediaThumbnail(it,photos,ContentScale.Crop){}} ?: Icon(Icons.Outlined.VideoLibrary,null)}
                 }
                 Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
-                    Text("${seasons.size} сезонов · ${progress.episodes} серий")
+                    Text(if(sequence)"${progress.episodes} частей" else "${seasons.size} сезонов · ${progress.episodes} серий")
                     Text("${progress.watched} из ${progress.episodes} просмотрено",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                    if(progress.episodes>0)LinearProgressIndicator(progress={ (progress.watched.toFloat()/progress.episodes).coerceIn(0f,1f) },modifier=Modifier.fillMaxWidth())
+                    if(progress.episodes>0)TransferProgressBar(progress.watched.toFloat()/progress.episodes)
                 }
             }
-            Box{
+            if(cycle!=null && !sequence)Box{
                 TextButton(onClick={menu=true}){Text(season?.let{"Сезон $it"} ?: "Все сезоны");Icon(Icons.Outlined.ArrowDropDown,null)}
                 DropdownMenu(menu,{menu=false}){
                     DropdownMenuItem(text={Text("Все сезоны")},onClick={onSeason(null);menu=false})

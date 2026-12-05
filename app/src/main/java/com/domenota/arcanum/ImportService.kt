@@ -114,13 +114,28 @@ class ImportService : Service() {
         val observer = launch { coordinator.progress.collect { app.importRuntime.progress(command.runId, it) } }
         try {
             val policy=ImportPolicyStore(app).read(command.batchId)
+            app.diagnostics.record(DiagnosticArea.IMPORT, when(policy) {
+                ImportDuplicatePolicy.SKIP -> DiagnosticEvent.POLICY_SKIP
+                ImportDuplicatePolicy.KEEP_BOTH -> DiagnosticEvent.POLICY_KEEP_BOTH
+                ImportDuplicatePolicy.ASK -> DiagnosticEvent.POLICY_ASK
+            }, command.batchId)
             val dao=app.catalog.importDao()
             val active={app.importRuntime.isActive(command.runId)}
             while(active()) {
-                if(coordinator.drain(command.batchId,batchCopy=true)>0){yield();continue}
-                if(policy==ImportDuplicatePolicy.ASK || dao.batch(command.batchId)?.runState!="READY")break
+                var duplicateId: String? = null
+                if(policy==ImportDuplicatePolicy.ASK && dao.duplicateWork(command.batchId,1).isNotEmpty())break
+                val callback: (String)->Unit = { id -> duplicateId=id }
+                val drained=coordinator.drain(command.batchId,batchCopy=true,onDuplicate=callback)
+                if(dao.batch(command.batchId)?.runState!="READY")break
+                if(policy==ImportDuplicatePolicy.ASK) {
+                    if(drained==0 || duplicateId!=null)break
+                    yield();continue
+                }
                 var resolved=0
-                for(row in dao.duplicateWork(command.batchId,100)) {
+                val duplicate=duplicateId
+                val conflicts=if(duplicate!=null)listOfNotNull(dao.item(duplicate))
+                    else if(drained==0)dao.duplicateWork(command.batchId,100) else emptyList()
+                for(row in conflicts) {
                     if(!active() || dao.batch(command.batchId)?.runState!="READY")break
                     try {
                         when(policy) {
@@ -135,10 +150,14 @@ class ImportService : Service() {
                             ImportDuplicatePolicy.ASK -> break
                         }
                         resolved++
+                        app.diagnostics.record(DiagnosticArea.IMPORT, DiagnosticEvent.DUPLICATE_RESOLVED, command.batchId)
                     }catch(c:CancellationException){throw c}
-                    catch(_:Exception){ /* Preserve the unresolved item and all originals. */ }
+                    catch(_:Exception){
+                        app.diagnostics.record(DiagnosticArea.IMPORT, DiagnosticEvent.DUPLICATE_UNRESOLVED, command.batchId)
+                        /* Preserve the unresolved item and all originals. */
+                    }
                 }
-                if(resolved==0)break
+                if(drained==0 && resolved==0)break
                 yield()
             }
         } finally { observer.cancel() }

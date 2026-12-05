@@ -326,23 +326,48 @@ internal fun ImportConfirmationDialog(summary: SourceSummary, busy: Boolean,
                                       catalog: CatalogDatabase?=null,sources: List<ImportSource> = emptyList(),
                                       authorized: ()->Boolean={true},
                                       onPlanConfirm: ((ImportMode,ImportSeriesPlan)->Unit)?=null,
-                                      onBatchConfirm: ((ImportMode,ImportSeriesPlan?,ImportDuplicatePolicy)->Unit)?=null) {
+                                      onBatchConfirm: ((ImportMode,ImportSeriesPlan?,ImportDuplicatePolicy)->Unit)?=null,
+                                      offeredMoveWrites:Set<String> = emptySet()) {
     val context=androidx.compose.ui.platform.LocalContext.current
     var mode by remember { mutableStateOf(if(transferPrefs(context).getString("import_mode","MOVE")=="COPY")ImportMode.COPY else ImportMode.MOVE) }
     var policy by remember { mutableStateOf(if(TransferAcceptance.PRIVATE_SOURCE_REMOVAL)ImportDuplicatePolicy.SKIP else ImportDuplicatePolicy.ASK) }
+    var preflight by remember(sources,offeredMoveWrites) {mutableStateOf<MovePreflight?>(null)}
+    LaunchedEffect(mode,sources,offeredMoveWrites) {
+        preflight=null
+        if(mode==ImportMode.MOVE && sources.isNotEmpty() && authorized() && TransferAcceptance.EXTERNAL_SOURCE_REMOVAL) {
+            try {preflight=inspectMoveSources(context,sources,offeredMoveWrites,authorized)}
+            catch(c:kotlinx.coroutines.CancellationException){throw c}
+            catch(_:Exception){preflight=MovePreflight(unsupported=sources.size)}
+        }
+    }
     var chooseSeries by remember {mutableStateOf(false)}
     var seriesId by remember {mutableStateOf<String?>(null)}
     var seriesName by remember {mutableStateOf("")}
+    var sequence by remember {mutableStateOf(false)}
+    var cycleReady by remember {mutableStateOf(false)}
     var season by remember {mutableStateOf("1")}
     var episode by remember {mutableStateOf("1")}
     val available=catalog!=null && (onPlanConfirm!=null || onBatchConfirm!=null) && sources.size in 1..500 && sources.all {it.kind==SourceKind.VIDEO}
     LaunchedEffect(seriesId) {
         val id=seriesId
-        if(id!=null && catalog!=null && authorized())seriesName=catalog.relationsDao().collection(id)?.name.orEmpty()
+        cycleReady=false
+        if(id!=null && catalog!=null && authorized()) {
+            val cycle=catalog.relationsDao().collection(id)
+            if(authorized() && cycle?.kind=="SERIES") {
+                seriesName=cycle.name;sequence=cycle.cycleLayout=="SEQUENCE";season=if(sequence)"0" else "1";cycleReady=true
+            }
+        }
     }
-    val s=season.toIntOrNull();val n=episode.toIntOrNull()
-    val plan=if(available && seriesId!=null && s!=null && s>=0 && n!=null && n>=0 && n.toLong()+sources.size-1<=Int.MAX_VALUE)
+    val s=if(sequence)0 else season.toIntOrNull();val n=episode.toIntOrNull()
+    val plan=if(available && cycleReady && seriesId!=null && s!=null && s>=0 && n!=null && n>=0 && n.toLong()+sources.size-1<=Int.MAX_VALUE)
         ImportSeriesPlan(requireNotNull(seriesId),s,n) else null
+    // Never stack the cycle picker over the import confirmation.
+    if(chooseSeries && catalog!=null) {
+        SeriesPickerDialog(catalog,authorized,onClose={chooseSeries=false},onSelect={
+            if(seriesId!=it)cycleReady=false;seriesId=it;chooseSeries=false
+        })
+        return
+    }
     AlertDialog(onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(stringResource(R.string.import_confirmation)) },
         text = {
@@ -359,26 +384,33 @@ internal fun ImportConfirmationDialog(summary: SourceSummary, busy: Boolean,
                     }
                 }
                 if(mode==ImportMode.MOVE)Text(if(TransferAcceptance.EXTERNAL_SOURCE_REMOVAL)
-                    "Проверенные исходники будут удалены." else "Исходники сохранятся.",
+                    "Удаляются только подтверждённые исходники после проверки копии." else "Исходники сохранятся.",
                     style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                if(mode==ImportMode.MOVE && sources.isNotEmpty() && TransferAcceptance.EXTERNAL_SOURCE_REMOVAL) {
+                    val check=preflight
+                    Text(if(check==null)"Проверяем доступ к источникам…" else
+                        "Кандидаты на перенос: ${check.candidates} · Нужен доступ: ${check.needsAccess} · Неподдерживаемые: ${check.unsupported}",
+                        style=MaterialTheme.typography.bodySmall)
+                    if(check!=null && check.needsAccess+check.unsupported>0)Text("Без подтверждённого доступа исходники останутся.",style=MaterialTheme.typography.bodySmall)
+                }
                 if(onBatchConfirm!=null)SettingsChoiceRow("Дубликаты",policy.name,
                     buildList {
                         if(TransferAcceptance.PRIVATE_SOURCE_REMOVAL)add("SKIP" to "Пропустить")
                         add("KEEP_BOTH" to "Сохранить оба");add("ASK" to "Спрашивать")
                     },!busy){policy=ImportDuplicatePolicy.valueOf(it)}
                 if(available) {
-                    TextButton(enabled=!busy,onClick={chooseSeries=true}) {Text(if(seriesId==null)"Назначить сериал" else seriesName.ifBlank {"Выбрать другой сериал"})}
+                    TextButton(enabled=!busy,onClick={chooseSeries=true}) {Text(if(seriesId==null)"Назначить цикл" else seriesName.ifBlank {"Выбрать другой цикл"})}
                     if(seriesId!=null) {
                         Row {
-                            OutlinedTextField(season,{season=it.filter(Char::isDigit).take(10)},label={Text("Сезон")},modifier=Modifier.weight(1f),singleLine=true,enabled=!busy)
-                            OutlinedTextField(episode,{episode=it.filter(Char::isDigit).take(10)},label={Text("Первая серия")},modifier=Modifier.weight(1f),singleLine=true,enabled=!busy)
+                            if(!sequence)OutlinedTextField(season,{season=it.filter(Char::isDigit).take(10)},label={Text("Сезон")},modifier=Modifier.weight(1f),singleLine=true,enabled=!busy)
+                            OutlinedTextField(episode,{episode=it.filter(Char::isDigit).take(10)},label={Text(if(sequence)"Первая часть" else "Первая серия")},modifier=Modifier.weight(1f),singleLine=true,enabled=!busy)
                         }
                         val sorted=remember(sources){orderedSeriesSources(sources)}
                         sorted.take(5).forEachIndexed {index,row->
                             Text("${if(plan!=null)plan.firstEpisode.toLong()+index else "—"} · ${row.name}",maxLines=1)
                         }
                         if(sorted.size>5)Text("Ещё ${sorted.size-5}",style=MaterialTheme.typography.bodySmall)
-                        TextButton(enabled=!busy,onClick={seriesId=null;seriesName=""}) {Text("Не назначать сериал")}
+                        TextButton(enabled=!busy,onClick={seriesId=null;seriesName=""}) {Text("Не назначать цикл")}
                     }
                 }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -393,7 +425,7 @@ internal fun ImportConfirmationDialog(summary: SourceSummary, busy: Boolean,
         dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) {
             Text(stringResource(R.string.import_cancel))
         } })
-    if(chooseSeries && catalog!=null)SeriesPickerDialog(catalog,authorized,onClose={chooseSeries=false},onSelect={seriesId=it;chooseSeries=false})
+
 }
 
 @Composable

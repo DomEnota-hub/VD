@@ -26,6 +26,12 @@ abstract class ImportDao {
         return queryRecentBatches(limit)
     }
 
+    // Manual expanding history; the bounded legacy API remains unchanged for existing callers.
+    fun observeHistoryBatches(limit:Int):Flow<List<ImportBatchEntity>> {
+        require(limit>0)
+        return queryRecentBatches(limit)
+    }
+
     @Query("""SELECT * FROM import_batches
         WHERE (:beforeTime IS NULL OR createdAt < :beforeTime
             OR (createdAt = :beforeTime AND id < :beforeId))
@@ -115,6 +121,31 @@ abstract class ImportDao {
         WHERE b.id = :batchId GROUP BY b.id""")
     abstract fun observeProgress(batchId: String): Flow<ImportBatchProgress?>
 
+    @Query("""SELECT b.id AS batchId, b.mode, b.runState, COUNT(i.id) AS totalCount,
+        COALESCE(SUM(CASE WHEN i.state = 'QUEUED' THEN 1 ELSE 0 END), 0) AS queuedCount,
+        COALESCE(SUM(CASE WHEN i.state = 'COPYING' THEN 1 ELSE 0 END), 0) AS copyingCount,
+        COALESCE(SUM(CASE WHEN i.state = 'VERIFIED' THEN 1 ELSE 0 END), 0) AS verifiedCount,
+        COALESCE(SUM(CASE WHEN i.state = 'CATALOG_COMMITTED' THEN 1 ELSE 0 END), 0) AS committedCount,
+        COALESCE(SUM(CASE WHEN i.state = 'COMPLETED' THEN 1 ELSE 0 END), 0) AS completedCount,
+        COALESCE(SUM(CASE WHEN i.state = 'SOURCE_RETAINED' THEN 1 ELSE 0 END), 0) AS retainedCount,
+        COALESCE(SUM(CASE WHEN i.state = 'FAILED' THEN 1 ELSE 0 END), 0) AS failedCount,
+        COALESCE(SUM(CASE WHEN i.state IN ('DUPLICATE_PENDING','DUPLICATE_SKIPPING') THEN 1 ELSE 0 END), 0) AS duplicateCount,
+        COALESCE(SUM(CASE WHEN i.state='SKIPPED' THEN 1 ELSE 0 END),0) AS skippedCount,
+        COALESCE(SUM(CASE WHEN b.mode = 'MOVE' AND
+            (i.state IN ('DUPLICATE_PENDING','DUPLICATE_SKIPPING') OR (i.state = 'SOURCE_RETAINED'
+                AND COALESCE(i.errorCode, '') NOT IN ('DUPLICATE_KEEP_BOTH_SOURCE_RETAINED','MOVE_SOURCE_SKIPPED')))
+            THEN 1 ELSE 0 END), 0) AS moveWaitingCount,
+        COALESCE(SUM(i.expectedSize), 0) AS knownSourceBytes,
+        COALESCE(SUM(CASE WHEN i.id IS NOT NULL AND i.expectedSize IS NULL THEN 1 ELSE 0 END), 0) AS unknownSizeCount,
+        COALESCE(SUM(CASE WHEN i.state IN ('CATALOG_COMMITTED', 'COMPLETED', 'SOURCE_RETAINED')
+            THEN i.verifiedSize ELSE 0 END), 0) AS publishedBytes
+        FROM import_batches b LEFT JOIN import_items i ON i.batchId = b.id
+        WHERE b.id IN (SELECT id FROM import_batches ORDER BY createdAt DESC,id DESC LIMIT :limit) GROUP BY b.id ORDER BY b.createdAt DESC,b.id DESC""")
+    abstract fun observeRecentProgress(limit: Int): Flow<List<ImportBatchProgress>>
+
+    @Query("SELECT * FROM import_items WHERE batchId=:batchId ORDER BY ordinal LIMIT :limit")
+    abstract fun observeQueueItems(batchId: String, limit: Int): Flow<List<ImportItemEntity>>
+
     @Query("""SELECT * FROM import_items WHERE batchId = :batchId AND ordinal > :afterOrdinal
         ORDER BY ordinal LIMIT :limit""")
     protected abstract suspend fun queryPage(batchId: String, afterOrdinal: Int, limit: Int): List<ImportItemEntity>
@@ -127,6 +158,8 @@ abstract class ImportDao {
 
     @Query("SELECT kind FROM collections WHERE id=:id")
     protected abstract suspend fun seriesKind(id: String): String?
+    @Query("SELECT cycleLayout FROM collections WHERE id=:id AND kind='SERIES'")
+    protected abstract suspend fun seriesLayout(id:String):String?
     @Query("""SELECT COUNT(*) FROM media_collections WHERE collectionId=:id AND season=:season
         AND episode BETWEEN :first AND :last AND (:except IS NULL OR mediaId!=:except)""")
     protected abstract suspend fun occupied(id: String,season: Int,first: Int,last: Int,except: String?): Int
@@ -140,7 +173,7 @@ abstract class ImportDao {
         val season=requireNotNull(parent.season)
         val episode=Math.addExact(requireNotNull(parent.firstEpisode),row.ordinal)
         val reason=when {
-            seriesKind(series)!="SERIES" -> "SERIES_UNAVAILABLE"
+            seriesKind(series)!="SERIES" || (seriesLayout(series)=="SEQUENCE" && season!=0) -> "SERIES_UNAVAILABLE"
             occupied(series,season,episode,episode,row.id)>0 -> "EPISODE_CONFLICT"
             linkEpisode(MediaCollectionEntity(row.id,series,row.ordinal.toLong(),season,episode)) == -1L -> "EPISODE_LINK_EXISTS"
             else -> null
@@ -166,7 +199,8 @@ abstract class ImportDao {
             val season=requireNotNull(batch.season);val start=requireNotNull(batch.firstEpisode)
             require(season>=0 && start>=0 && items.size<=500 && items.all {it.kind=="VIDEO"})
             val last=Math.addExact(start,items.maxOf {it.ordinal})
-            check(seriesKind(series)=="SERIES" && occupied(series,season,start,last,null)==0) {"EPISODE_CONFLICT"}
+            check(seriesKind(series)=="SERIES" && (seriesLayout(series)!="SEQUENCE" || season==0) &&
+                occupied(series,season,start,last,null)==0) {"EPISODE_CONFLICT"}
         } else require(batch.season==null && batch.firstEpisode==null)
         insertBatch(batch)
         insertItems(items)

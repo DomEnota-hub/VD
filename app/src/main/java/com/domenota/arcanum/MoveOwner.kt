@@ -17,21 +17,23 @@ internal class MoveOwner: ViewModel() {
     var writeResult: Intent? by mutableStateOf(null)
     var job: kotlinx.coroutines.Job? = null
     var busy by mutableStateOf(false)
+    var progress by mutableStateOf<MoveProgress?>(null)
     var reconciled by mutableStateOf(false)
     var message: String? by mutableStateOf(null)
+    var messageBatch:String? by mutableStateOf(null)
     fun deliver(code: Int) { if(prepared!=null && resultCode==null) resultCode=code }
     fun cancelTarget() { if(!busy && prepared==null) {target=null;writeResult=null} }
 }
 
 @Composable
-internal fun MoveConfirmation(owner: MoveOwner,onConfirm: () -> Unit,onGrantWrite: () -> Unit) {
+internal fun MoveConfirmation(owner: MoveOwner,onConfirm: () -> Unit,onGrantWrite: () -> Unit,showMessage:Boolean=true) {
     val row=owner.target
     if(row!=null && !owner.busy && owner.prepared==null && owner.message==null) AlertDialog(onDismissRequest=owner::cancelTarget,
         title={Text("Завершить перенос?")},
         text={Text(row.originalName)},
         confirmButton={TextButton(enabled=!owner.busy,onClick=onConfirm) {Text("Проверить и переместить")}},
         dismissButton={TextButton(enabled=!owner.busy,onClick=owner::cancelTarget) {Text("Оставить оригинал")}})
-    owner.message?.let { message -> AlertDialog(onDismissRequest={owner.message=null},
+    if(showMessage)owner.message?.let { message -> AlertDialog(onDismissRequest={owner.message=null},
         title={Text("Перенос")},text={Text(message)},
         confirmButton={TextButton(onClick={owner.message=null}) {Text("Понятно")}},
         dismissButton={if(row!=null && !owner.busy && owner.prepared==null &&

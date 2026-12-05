@@ -34,8 +34,11 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
     var added by rememberSaveable(draft.id) { mutableStateOf(false) }
     var selected by rememberSaveable(draft.id) { mutableStateOf(draft.initialBatch) }
     var batchRows by remember { mutableStateOf(emptyList<ExportBatchEntity>()) }
+    var batchLimit by remember {mutableIntStateOf(50)}
+    var currentBatch by remember(selected) {mutableStateOf<ExportBatchEntity?>(null)}
     var rows by remember(selected) { mutableStateOf(emptyList<ExportItemEntity>()) }
-    var page by remember(selected) { mutableIntStateOf(0) }
+    var itemLimit by remember(selected) { mutableIntStateOf(50) }
+    var progress by remember(selected) { mutableStateOf<com.domenota.arcanum.database.ExportProgress?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
     val app=context.applicationContext as ArcanumApplication
     val runs by app.exportRuntime.runs.collectAsState()
@@ -53,11 +56,15 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
             }
         }catch(c: CancellationException){throw c}catch(_: Exception){failure="Не удалось проверить выбранные материалы"}
     }
-    LaunchedEffect(dao) { dao.batches().collect { if(authorized()) batchRows=it } }
-    LaunchedEffect(dao,selected,page) {
-        selected?.let { id -> dao.items(id,50,page*50).collect { if(authorized()) rows=it } }
+    LaunchedEffect(dao,batchLimit) { dao.historyBatches(batchLimit).collect { if(authorized()) batchRows=it } }
+    LaunchedEffect(dao,selected) {selected?.let{id->dao.observeBatch(id).collect{requireCatalogAccess(authorized);currentBatch=it}}}
+    LaunchedEffect(dao,selected,itemLimit) {
+        selected?.let { id -> dao.items(id,itemLimit,0).collect { requireCatalogAccess(authorized);rows=it } }
     }
-    BackHandler(onBack=onClose)
+    LaunchedEffect(dao,selected) {
+        selected?.let { id -> dao.observeProgress(id).collect { requireCatalogAccess(authorized);progress=it } }
+    }
+    BackHandler { if(selected!=null)selected=null else onClose() }
     fun action(block: suspend () -> Unit) {
         if(!authorized()) return
         scope.launch { try { if(!authorized()) throw ImportAccessDenied();block() }
@@ -70,7 +77,7 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
     }
     Column(Modifier.fillMaxSize().padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
-            CatalogAction(Icons.Outlined.ArrowBack,"Назад",onClick=onClose)
+            CatalogAction(Icons.Outlined.ArrowBack,"Назад",onClick={if(selected!=null)selected=null else onClose()})
             Text("Экспорт",style=MaterialTheme.typography.titleLarge)
         }
         failure?.let { Text(it,color=MaterialTheme.colorScheme.error);CatalogAction(Icons.Outlined.Close,"Закрыть сообщение"){failure=null} }
@@ -86,7 +93,7 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
             if(mode=="MOVE") Text("Внутренние оригиналы и связи будут удалены после проверки.",color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
             SettingsChoiceRow("Имя файла",naming,listOf("ORIGINAL" to "Исходное","CATALOG" to "Название каталога"),authorized()){naming=it}
             SettingsChoiceRow("Структура",layout,listOf("FLAT" to "В одну папку","KIND" to "По типу","CATEGORY" to "По категории",
-                "COLLECTION" to "По коллекции","SERIES" to "По сериалу / сезону"),authorized()){layout=it}
+                "COLLECTION" to "По коллекции","SERIES" to "По циклу / сезону"),authorized()){layout=it}
             SettingsChoiceRow("При совпадении имени",conflictPolicy,buildList {
                 add("KEEP_BOTH" to "Переименовать");add("SKIP" to "Пропустить")
                 if(TransferAcceptance.PRIVATE_SOURCE_REMOVAL)add("REPLACE_BACKUP" to "Заменить с резервной копией")
@@ -119,17 +126,35 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
         if(!editing && selected==null) {
             Text("Журнал экспорта",style=MaterialTheme.typography.titleMedium)
             if(batchRows.isEmpty()) Text("Экспорт ещё не выполнялся")
-            LazyColumn(Modifier.weight(1f)) { items(batchRows,key={it.id}) { batch ->
-                OutlinedCard(onClick={if(authorized()) selected=batch.id},modifier=Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(10.dp)) { Text(if(batch.mode=="COPY") "Копирование" else "Перенос");Text(exportBatchLabel(batch.state)) }
+            LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                val pending=batchRows.filter{it.state in setOf("RUNNING","PAUSED","REVIEW_REQUIRED")}
+                val finished=batchRows.filterNot{it in pending}
+                if(pending.isNotEmpty())item {Text("Активные",style=MaterialTheme.typography.titleSmall)}
+                items(pending,key={it.id}) {batch->ExportHistoryCard(dao,batch,authorized,runs.any{it.batchId==batch.id}){selected=batch.id}}
+                if(finished.isNotEmpty())item {Text("История",style=MaterialTheme.typography.titleSmall)}
+                items(finished,key={it.id}) {batch->ExportHistoryCard(dao,batch,authorized,false){selected=batch.id}}
+                if(batchRows.size==batchLimit && batchLimit<Int.MAX_VALUE)item {
+                    TextButton(onClick={batchLimit=(batchLimit.toLong()+50).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()}){Text("Показать ещё")}
                 }
-            } }
+            }
         } else if(!editing) {
             val id=requireNotNull(selected)
-            val state=batchRows.firstOrNull { it.id==id }?.state
-            Text(exportBatchLabel(if(state=="RUNNING" && runs.none {it.batchId==id}) "PAUSED" else state ?: "PAUSED"))
+            val state=currentBatch?.state
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                    Text(exportBatchLabel(if(state=="RUNNING" && runs.none {it.batchId==id}) "PAUSED" else state ?: "PAUSED"))
+                    progress?.let { p ->
+                        Text("${p.processed} / ${p.total}",style=MaterialTheme.typography.headlineSmall)
+                        if(p.total>0)TransferProgressBar(p.processed.toFloat()/p.total)
+                        Text("Сохранено: "+Formatter.formatFileSize(context,p.publishedBytes),style=MaterialTheme.typography.bodySmall)
+                        if(p.retained>0)Text("Исходники сохранены: ${p.retained}")
+                        if(p.skipped>0)Text("Пропущено: ${p.skipped}")
+                        if(p.review>0)Text("Требуется проверка: ${p.review}",color=MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
             Row {
-                val move=batchRows.firstOrNull {it.id==id}?.mode=="MOVE"
+                val move=currentBatch?.mode=="MOVE"
                 Button(enabled=runs.isEmpty() && state in setOf("PAUSED","RUNNING") &&
                     (!move || TransferAcceptance.PRIVATE_SOURCE_REMOVAL),onClick={
                     if(!authorized()) return@Button
@@ -162,11 +187,10 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
                         if(row.state=="REVIEW_REQUIRED") Text("Результат провайдера не определён. Не повторяйте удаление или запись; сверяйте папку и журнал.",color=MaterialTheme.colorScheme.error)
                     }
                 }
-            } }
-            Row {
-                CatalogAction(Icons.Outlined.ChevronLeft,"Предыдущие",enabled=page>0){page--}
-                CatalogAction(Icons.Outlined.ChevronRight,"Следующие",enabled=rows.size==50){page++}
-                CatalogAction(Icons.Outlined.List,"Все операции"){selected=null}
+            }
+                if(rows.size<(progress?.total ?: 0))item {
+                    TextButton(onClick={itemLimit=(itemLimit.toLong()+50).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()}){Text("Показать ещё")}
+                }
             }
         }
     }
@@ -177,6 +201,25 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
             dismissButton={TextButton(onClick={confirmMoveBatch=null}) {Text("Отмена")}})
     }
 }
+@Composable
+private fun ExportHistoryCard(dao:ExportDao,batch:ExportBatchEntity,authorized:()->Boolean,running:Boolean,onOpen:()->Unit) {
+    val context=LocalContext.current
+    val summary by remember(dao,batch.id){dao.observeProgress(batch.id)}.collectAsState(null)
+    Card(onClick={if(authorized())onOpen()},modifier=Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(12.dp),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+            Icon(Icons.Outlined.FileUpload,null,tint=MaterialTheme.colorScheme.primary)
+            Column(Modifier.weight(1f)) {
+                Text(if(batch.mode=="COPY")"Копирование" else "Перемещение",style=MaterialTheme.typography.titleSmall)
+                Text(android.text.format.DateFormat.getDateFormat(context).format(java.util.Date(batch.createdAt))+
+                    " · "+android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(batch.createdAt)),style=MaterialTheme.typography.bodySmall)
+                summary?.let{Text("${it.processed} / ${it.total} · "+Formatter.formatFileSize(context,it.publishedBytes),style=MaterialTheme.typography.bodySmall)}
+                Text(exportBatchLabel(if(batch.state=="RUNNING" && !running)"PAUSED" else batch.state),style=MaterialTheme.typography.labelMedium)
+            }
+            Icon(Icons.Outlined.ChevronRight,null)
+        }
+    }
+}
+
 private fun exportBatchLabel(state: String)=when(state) {"RUNNING"->"Выполняется";"FINISHED"->"Завершено";"CANCELLED"->"Остаток отменён";"REVIEW_REQUIRED"->"Требуется проверка";else->"Приостановлено"}
 private fun exportItemLabel(state: String)=when(state) {
     "COPIED"->"Скопировано и проверено";"MOVED"->"Перемещено и проверено";"SOURCE_RETAINED"->"Скопировано, внутренний оригинал остался"

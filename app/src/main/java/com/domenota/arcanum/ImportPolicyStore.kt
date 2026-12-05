@@ -21,8 +21,16 @@ internal class ImportPolicyStore(context: Context) {
             if(existing==null)check(prefs.edit().putString(batch,policy.name).commit())
         }
     }
+    // A separate immutable override for a previously ASK batch; never affects another batch.
+    suspend fun applyRemaining(batch:String,policy:ImportDuplicatePolicy)=withContext(Dispatchers.IO) {
+        require(batch.matches(Regex("[A-Za-z0-9_-]{1,100}")) && policy!=ImportDuplicatePolicy.ASK)
+        synchronized(lock) {
+            check(read(batch)==ImportDuplicatePolicy.ASK || read(batch)==policy)
+            check(prefs.edit().putString("remaining:"+batch,policy.name).commit())
+        }
+    }
     fun read(batch:String):ImportDuplicatePolicy =
-        runCatching {ImportDuplicatePolicy.valueOf(prefs.getString(batch,"ASK") ?: "ASK")}
+        runCatching {ImportDuplicatePolicy.valueOf(prefs.getString("remaining:"+batch,null) ?: prefs.getString(batch,"ASK") ?: "ASK")}
             .getOrDefault(ImportDuplicatePolicy.ASK)
     private companion object {val lock=Any()}
 }

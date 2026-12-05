@@ -79,7 +79,7 @@ internal fun SettingsChoiceRow(title: String,value: String,values: List<Pair<Str
         ChoiceSetting("Экспорт по умолчанию",prefs,"export_mode","COPY",listOf("MOVE" to "Переместить","COPY" to "Копировать"),authorized)
         ChoiceSetting("Имена файлов",prefs,"export_naming","ORIGINAL",listOf("ORIGINAL" to "Исходное","CATALOG" to "Каталожное"),authorized)
         ChoiceSetting("Структура экспорта",prefs,"export_layout","FLAT",listOf("FLAT" to "Одна папка","KIND" to "По типу",
-            "CATEGORY" to "По категории","COLLECTION" to "По коллекции","SERIES" to "По сериалу и сезону"),authorized)
+            "CATEGORY" to "По категории","COLLECTION" to "По коллекции","SERIES" to "По циклу и сезону"),authorized)
         ChoiceSetting("При конфликте",prefs,"export_conflict","KEEP_BOTH",listOf("KEEP_BOTH" to "Переименовать","SKIP" to "Пропустить"),authorized)
     }
 }
@@ -135,7 +135,7 @@ internal fun SettingsChoiceRow(title: String,value: String,values: List<Pair<Str
         }
     }
 }
-@Composable internal fun PermissionOptions(authorized: ()->Boolean) {
+@Composable internal fun PermissionOptions(authorized: ()->Boolean,onRequest: (() -> Unit)?=null) {
     val context=LocalContext.current;val owner=LocalLifecycleOwner.current
     var revision by remember {mutableIntStateOf(0)}
     DisposableEffect(owner) {
@@ -154,6 +154,23 @@ internal fun SettingsChoiceRow(title: String,value: String,values: List<Pair<Str
         }
     }
     val rows=remember(revision){permissions.map {(permission,label)->label to (ContextCompat.checkSelfPermission(context,permission)==PackageManager.PERMISSION_GRANTED)}}
+    val manageMedia=remember(revision) {
+        Build.VERSION.SDK_INT>=31 && android.provider.MediaStore.canManageMedia(context)
+    }
+    val batteryUnrestricted=remember(revision) {
+        context.getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
+    }
+    fun openSystem(action: String, packageSpecific: Boolean) {
+        if(!authorized())return
+        try {
+            context.startActivity(Intent(action).apply {
+                if(packageSpecific)data=Uri.parse("package:"+context.packageName)
+            })
+        }catch(_:Exception) {
+            runCatching {context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:"+context.packageName)))}
+        }
+    }
     var help by remember { mutableStateOf(false) }
     val palette = MaterialTheme.colorScheme
     Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
@@ -183,6 +200,7 @@ internal fun SettingsChoiceRow(title: String,value: String,values: List<Pair<Str
                 }
             }
         }
+        if(onRequest!=null) Button(onClick={if(authorized())onRequest()},enabled=authorized(),modifier=Modifier.fillMaxWidth()) { Text("Запросить разрешения") }
         Surface(shape=MaterialTheme.shapes.medium,color=palette.surface) {
             Row(Modifier.fillMaxWidth().clickable {
                 if(authorized())context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+context.packageName)))
@@ -192,12 +210,38 @@ internal fun SettingsChoiceRow(title: String,value: String,values: List<Pair<Str
                 Icon(Icons.Outlined.OpenInNew,null,tint=palette.onSurfaceVariant)
             }
         }
+        if(Build.VERSION.SDK_INT>=31) Surface(shape=MaterialTheme.shapes.medium,color=palette.surface) {
+            Row(Modifier.fillMaxWidth().clickable(enabled=authorized()) {
+                openSystem(Settings.ACTION_REQUEST_MANAGE_MEDIA,true)
+            }.padding(14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                Icon(Icons.Outlined.PhotoLibrary,null,tint=palette.onSurfaceVariant)
+                Column(Modifier.weight(1f)) {
+                    Text("Управление медиаданными")
+                    Text(if(manageMedia)"Разрешено" else "Настроить",style=MaterialTheme.typography.bodySmall,
+                        color=if(manageMedia)androidx.compose.ui.graphics.Color(0xFF83BA9A) else palette.primary)
+                }
+                Icon(Icons.Outlined.OpenInNew,null,tint=palette.onSurfaceVariant)
+            }
+        }
+        Surface(shape=MaterialTheme.shapes.medium,color=palette.surface) {
+            Row(Modifier.fillMaxWidth().clickable(enabled=authorized()) {
+                openSystem(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS,false)
+            }.padding(14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                Icon(Icons.Outlined.Settings,null,tint=palette.onSurfaceVariant)
+                Column(Modifier.weight(1f)) {
+                    Text("Фоновая работа")
+                    Text(if(batteryUnrestricted)"Без оптимизации" else "Ограничения Android",
+                        style=MaterialTheme.typography.bodySmall,color=if(batteryUnrestricted)androidx.compose.ui.graphics.Color(0xFF83BA9A) else palette.primary)
+                }
+                Icon(Icons.Outlined.OpenInNew,null,tint=palette.onSurfaceVariant)
+            }
+        }
         TextButton(onClick={help=true},modifier=Modifier.align(Alignment.CenterHorizontally)) {
             Icon(Icons.Outlined.Info,null,Modifier.size(18.dp));Spacer(Modifier.width(8.dp));Text("Подробнее")
         }
     }
     if(help)AlertDialog(onDismissRequest={help=false},title={Text("Разрешения")},text={
-        Text("Доступ к отдельным документам и папкам выдаётся при их выборе. Галерея может быть ограничена выбранными фото и видео. Доступ к исходным EXIF зависит от разрешений Android. При отказе используйте системный выбор файлов.")
+        Text("Доступ к отдельным документам и папкам выдаётся при их выборе. Галерея может быть ограничена выбранными фото и видео. Доступ к исходным байтам зависит от разрешения на метаданные. Управление медиаданными сокращает системные подтверждения, но не отменяет проверку каждого исходника. При отказе используйте системный выбор файлов.")
     },confirmButton={TextButton(onClick={help=false}){Text("Закрыть")}})
 }
 @Composable internal fun ComponentVersions() {

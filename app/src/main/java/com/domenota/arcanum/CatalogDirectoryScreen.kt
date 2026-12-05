@@ -225,7 +225,7 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
     choosingCover?.let {row->CollectionCoverPicker(catalog,row,photos,authorized,onClose={choosingCover=null})}
     adding?.let {row->DirectoryMaterialPicker(catalog,kind,row,authorized,onClose={adding=null;revision++})}
     if(createType)AlertDialog(onDismissRequest={createType=false},title={Text("Новая коллекция")},text={Column {
-        listOf(false to "Обычная коллекция",true to "Сериал").forEach {(serial,label)->
+        listOf(false to "Обычная коллекция",true to "Цикл").forEach {(serial,label)->
             TextButton(onClick={initialSeries=serial;createType=false;editor=""},modifier=Modifier.fillMaxWidth()) {
                 Icon(if(serial)Icons.Outlined.VideoLibrary else Icons.Outlined.Collections,null);Spacer(Modifier.width(10.dp));Text(label)
             }
@@ -247,6 +247,7 @@ private fun DirectoryEditor(catalog: CatalogDatabase,kind: String,id: String,aut
     var name by remember {mutableStateOf("")};var description by remember {mutableStateOf("")}
     var aliases by remember {mutableStateOf("")};var originalAliases by remember {mutableStateOf(emptySet<String>())}
     var series by remember {mutableStateOf(initialSeries)};var parent by remember {mutableStateOf<String?>(null)}
+    var cycleLayout by remember {mutableStateOf("SEASONS")}
     var cast by remember {mutableStateOf(emptySet<String>())};var oldCast by remember {mutableStateOf(emptySet<String>())}
     var parents by remember {mutableStateOf(emptyList<DirectoryRow>())}
     var parentTerm by remember {mutableStateOf("")};var parentLabel by remember {mutableStateOf("")}
@@ -267,7 +268,7 @@ private fun DirectoryEditor(catalog: CatalogDatabase,kind: String,id: String,aut
                 "CATEGORY"->requireNotNull(dao.category(id)).let {name=it.name;icon=it.icon}
                 "TAG"->{name=requireNotNull(dao.tag(id)).name;originalAliases=dao.tagAliases(id).map {it.name}.toSet();aliases=originalAliases.joinToString("\n")}
                 "PERSON"->requireNotNull(dao.person(id)).let {name=it.name;description=it.description;portrait=it.portraitStorageName;originalAliases=dao.personAliases(id).map {a->a.name}.toSet();aliases=originalAliases.joinToString("\n")}
-                else->requireNotNull(dao.collection(id)).let {name=it.name;description=it.description;series=it.kind=="SERIES";parent=it.parentId;parentLabel=it.parentId?.let {key->dao.collection(key)?.name}.orEmpty();oldCast=dao.collectionPeople(id).toSet();cast=oldCast}
+                else->requireNotNull(dao.collection(id)).let {name=it.name;description=it.description;series=it.kind=="SERIES";cycleLayout=it.cycleLayout;parent=it.parentId;parentLabel=it.parentId?.let {key->dao.collection(key)?.name}.orEmpty();oldCast=dao.collectionPeople(id).toSet();cast=oldCast}
             }
             ready=true
         } catch(c: CancellationException) {throw c} catch(_: Exception) {error="Не удалось прочитать запись"}
@@ -291,10 +292,14 @@ private fun DirectoryEditor(catalog: CatalogDatabase,kind: String,id: String,aut
                 FilterChip(icon==value,{icon=value;dirty=true},{Icon(when(value) {"Movie"->Icons.Default.Movie;"Image"->Icons.Default.Image;"Book"->Icons.Default.MenuBook;else->Icons.Default.Folder},null)})
             }}
             if(kind=="COLLECTION") {
-                Row(verticalAlignment=Alignment.CenterVertically) {Switch(series,{series=it;if(it)parent=null;dirty=true},enabled=!saving && (oldCast.isEmpty() || !series));Text("Сериал")}
+                Row(verticalAlignment=Alignment.CenterVertically) {Switch(series,{series=it;if(it)parent=null;dirty=true},enabled=!saving && (oldCast.isEmpty() || !series));Text("Цикл")}
                 if(series) {
+                    if(id.isEmpty())SettingsChoiceRow("Структура",cycleLayout,listOf("SEASONS" to "По сезонам",
+                        "SEQUENCE" to "Последовательный список"),!saving){cycleLayout=it;dirty=true}
+                    else Text(if(cycleLayout=="SEQUENCE")"Последовательный список" else "По сезонам",
+                        style=MaterialTheme.typography.bodySmall)
                     MaterialLinkChoices(catalog,"PERSON",cast,authorized,ready && !saving) {cast=it;dirty=true}
-                    if(oldCast.isNotEmpty())Text("У сериала есть связанные люди",style=MaterialTheme.typography.bodySmall)
+                    if(oldCast.isNotEmpty())Text("У цикла есть связанные люди",style=MaterialTheme.typography.bodySmall)
                 }
                 if(!series) {
                     var menu by remember {mutableStateOf(false)}
@@ -322,7 +327,8 @@ private fun DirectoryEditor(catalog: CatalogDatabase,kind: String,id: String,aut
                     else->catalog.withTransaction {
                         requireCatalogAccess(authorized)
                         check(dao.collectionPeople(actualId).toSet()==oldCast) {"COLLECTION_PEOPLE_CHANGED"}
-                        dao.saveCollection((dao.collection(actualId) ?: CollectionEntity(actualId,name)).copy(name=name,description=description,kind=if(series) "SERIES" else "PLAIN",parentId=parent),authorized)
+                        dao.saveCollection((dao.collection(actualId) ?: CollectionEntity(actualId,name)).copy(name=name,description=description,kind=if(series) "SERIES" else "PLAIN",parentId=parent,
+                            cycleLayout=if(series)cycleLayout else "SEASONS"),authorized)
                         if(series)dao.changeCollectionPeople(actualId,cast-oldCast,oldCast-cast,authorized)
                         else check(oldCast.isEmpty()) {"SERIES_PEOPLE_MUST_BE_REMOVED_FIRST"}
                         requireCatalogAccess(authorized)

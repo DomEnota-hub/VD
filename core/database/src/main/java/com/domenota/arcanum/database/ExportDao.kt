@@ -4,6 +4,8 @@ import androidx.room.*
 import kotlinx.coroutines.flow.Flow
 import java.util.UUID
 
+data class ExportProgress(val total:Int,val processed:Int,val retained:Int,val review:Int,val skipped:Int,val publishedBytes:Long)
+
 @Dao
 abstract class ExportDao {
     @Insert protected abstract suspend fun insertBatch(row: ExportBatchEntity)
@@ -12,8 +14,20 @@ abstract class ExportDao {
     @Query("SELECT * FROM export_items WHERE id=:id") abstract suspend fun item(id: String): ExportItemEntity?
     @Query("SELECT * FROM media WHERE id=:id AND trashedAt IS NULL") protected abstract suspend fun active(id: String): MediaEntity?
     @Query("SELECT * FROM export_batches ORDER BY createdAt DESC,id DESC LIMIT 50") abstract fun batches(): Flow<List<ExportBatchEntity>>
+    @Query("SELECT * FROM export_batches ORDER BY createdAt DESC,id DESC LIMIT :limit")
+    abstract fun historyBatches(limit:Int):Flow<List<ExportBatchEntity>>
+    @Query("SELECT * FROM export_batches WHERE id=:id")
+    abstract fun observeBatch(id:String):Flow<ExportBatchEntity?>
     @Query("SELECT * FROM export_items WHERE batchId=:id ORDER BY ordinal LIMIT :limit OFFSET :offset")
     abstract fun items(id: String,limit: Int = 50,offset: Int = 0): Flow<List<ExportItemEntity>>
+    @Query("""SELECT COUNT(*) AS total,
+        COALESCE(SUM(CASE WHEN state IN ('COPIED','MOVED','SKIPPED') THEN 1 ELSE 0 END),0) AS processed,
+        COALESCE(SUM(CASE WHEN state='SOURCE_RETAINED' THEN 1 ELSE 0 END),0) AS retained,
+        COALESCE(SUM(CASE WHEN state='REVIEW_REQUIRED' THEN 1 ELSE 0 END),0) AS review,
+        COALESCE(SUM(CASE WHEN state='SKIPPED' THEN 1 ELSE 0 END),0) AS skipped,
+        COALESCE(SUM(CASE WHEN state IN ('COPIED','MOVED','SOURCE_RETAINED') THEN verifiedSize ELSE 0 END),0) AS publishedBytes
+        FROM export_items WHERE batchId=:id""")
+    abstract fun observeProgress(id:String):Flow<ExportProgress>
     @Query("SELECT * FROM export_items WHERE batchId=:id AND state IN ('QUEUED','RESERVED','COPYING','VERIFIED') ORDER BY ordinal LIMIT 1")
     abstract suspend fun next(id: String): ExportItemEntity?
     @Query("""SELECT i.* FROM export_items i JOIN media m ON m.id=i.mediaId

@@ -18,6 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.domenota.arcanum.database.CatalogDatabase
@@ -47,9 +48,18 @@ fun ArcanumRoot(
     libraryAuthorized: (() -> Boolean)? = null,
     onOpenImportBatch: ((String)->Unit)?=null,
     onOpenExportBatch: ((String)->Unit)?=null,
-    onOpenImportQueue: (() -> Unit)? = null
+    onOpenImportQueue: (() -> Unit)? = null,
+    onDiagnosticExport: ((DiagnosticFormat)->Unit)? = null,
+    onImportGallery: (() -> Unit)? = null,
+    onImportDocuments: (() -> Unit)? = null,
+    onCatalogPermissions: (() -> Unit)? = null
 ) {
     var destination by rememberSaveable { mutableStateOf(Destination.LIBRARY) }
+    var showDiagnostics by rememberSaveable { mutableStateOf(false) }
+    var importExpanded by remember { mutableStateOf(false) }
+    LaunchedEffect(destination) { importExpanded=false }
+    androidx.activity.compose.BackHandler(importExpanded) { importExpanded=false }
+    androidx.activity.compose.BackHandler(destination==Destination.ABOUT && showDiagnostics) { showDiagnostics=false }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val mainLibrary = destination == Destination.LIBRARY || destination == Destination.COLLECTIONS
     var searchRequest by remember { mutableIntStateOf(0) }
@@ -156,10 +166,29 @@ fun ArcanumRoot(
                 )
             },
             floatingActionButton = {
-                if (!chrome.hidden && mainLibrary && !catalogError && (destination == Destination.COLLECTIONS || onImportFiles != null)) {
-                    FloatingActionButton(onClick = { if(destination == Destination.COLLECTIONS) createRequest++ else onImportFiles?.invoke() }, shape=RoundedCornerShape(15.dp), containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary) {
-                        Icon(Icons.Default.Add, contentDescription = if(destination == Destination.COLLECTIONS) "Создать коллекцию" else stringResource(R.string.import_files))
+                if (!chrome.hidden && !chrome.selecting && mainLibrary && !catalogError &&
+                    (destination == Destination.COLLECTIONS || onImportFiles != null || (onImportGallery!=null && onImportDocuments!=null))) {
+                    val direct=destination==Destination.LIBRARY && onImportGallery!=null && onImportDocuments!=null
+                    Column(horizontalAlignment=Alignment.End,verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                        androidx.compose.animation.AnimatedVisibility(importExpanded && direct) {
+                            Column(horizontalAlignment=Alignment.End,verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                                ExtendedFloatingActionButton(onClick={importExpanded=false;onImportGallery?.invoke()},
+                                    icon={Icon(Icons.Outlined.PhotoLibrary,null)},text={Text("Галерея")},
+                                    containerColor=MaterialTheme.colorScheme.surface,contentColor=MaterialTheme.colorScheme.primary)
+                                ExtendedFloatingActionButton(onClick={importExpanded=false;onImportDocuments?.invoke()},
+                                    icon={Icon(Icons.Outlined.FolderOpen,null)},text={Text("Файлы")},
+                                    modifier=Modifier.then(Modifier.testTag("import_source_files")),
+                                    containerColor=MaterialTheme.colorScheme.surface,contentColor=MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                        FloatingActionButton(onClick = {
+                            if(destination == Destination.COLLECTIONS) createRequest++
+                            else if(direct)importExpanded=!importExpanded else onImportFiles?.invoke()
+                        }, shape=RoundedCornerShape(15.dp), containerColor=MaterialTheme.colorScheme.primary,
+                            contentColor=MaterialTheme.colorScheme.onPrimary) {
+                            Icon(if(importExpanded && direct)Icons.Default.Close else Icons.Default.Add,
+                                contentDescription = if(destination == Destination.COLLECTIONS) "Создать коллекцию" else stringResource(R.string.import_files))
+                        }
                     }
                 }
             },
@@ -222,13 +251,22 @@ fun ArcanumRoot(
                     }
                     Destination.SETTINGS -> {
                         val gate=libraryAuthorized
-                        if(gate!=null && gate())CatalogSettings(catalog,gate,securitySettings)
+                        if(gate!=null && gate())CatalogSettings(catalog,gate,securitySettings,onCatalogPermissions)
                         else if(securitySettings!=null)securitySettings()
                         else EmptyState(stringResource(R.string.empty_section))
                     }
                     Destination.ABOUT -> {
-                        Text(stringResource(R.string.version, BuildConfig.VERSION_NAME))
-                        ComponentVersions()
+                        val gate=libraryAuthorized
+                        val journal=(context.applicationContext as? ArcanumApplication)?.diagnostics
+                        if(showDiagnostics && gate!=null && gate() && journal!=null) {
+                            TextButton(onClick={showDiagnostics=false}) { Text("Назад") }
+                            DiagnosticScreen(journal,gate,onDiagnosticExport)
+                        } else {
+                            Text(stringResource(R.string.version, BuildConfig.VERSION_NAME))
+                            if(gate!=null && gate() && journal!=null)
+                                TextButton(onClick={if(gate())showDiagnostics=true}) { Text("Диагностика") }
+                            ComponentVersions()
+                        }
                     }
                 }
             }

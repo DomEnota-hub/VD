@@ -39,6 +39,13 @@ internal enum class IncomingImportKind { DOCUMENTS, SHARE }
 internal class IncomingImport internal constructor(val kind: IncomingImportKind, intent: Intent) {
     val id: String = UUID.randomUUID().toString()
     private val payload = Intent(intent)
+    /** Candidate grants only: the exact persisted write grant is still checked after confirmation. */
+    fun offeredMoveWrites(authorized:()->Boolean):Set<String> {
+        if(!authorized() || kind!=IncomingImportKind.DOCUMENTS)return emptySet()
+        val required=Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+        if(payload.flags and required!=required)return emptySet()
+        return documentResultUris(payload).map{it.toString()}.toSet()
+    }
     /** Scoped permission only: no write grant from incoming shares or unselected documents. */
     fun persistConfirmedMoveWrites(context: android.content.Context,selected: Set<String>,authorized:()->Boolean) {
         if(kind!=IncomingImportKind.DOCUMENTS || !authorized())return

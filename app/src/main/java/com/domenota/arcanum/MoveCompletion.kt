@@ -132,7 +132,7 @@ internal class AndroidMoveSources(context: Context, override val route: SourceRe
                 MediaStore.setRequireOriginal(Uri.parse(uri)) else Uri.parse(uri)
             val stream = resolver.openInputStream(raw) ?: throw IOException("SOURCE_UNAVAILABLE")
             stream.use {
-                val buffer = ByteArray(64 * 1024)
+                val buffer = ByteArray(256 * 1024)
                 while (true) {
                     coroutine.ensureActive()
                     checkAccess()
@@ -213,8 +213,19 @@ internal data class PreparedMediaStoreBatch(val prepared: List<PreparedMove>, va
  */
 internal class MoveCompletion(private val db: CatalogDatabase, private val files: PrivateFileStore,
                               private val authorized: () -> Boolean,
-                              private val removalEnabled: () -> Boolean = { false }) {
+                              private val removalEnabled: () -> Boolean = { false },
+                              private val diagnostics: DiagnosticJournal? = null) {
     private fun access() { if (!authorized()) throw ImportAccessDenied() }
+    private fun proofFailure(batch: String, failure: Exception) {
+        // Map known codes only; never persist provider messages, names or URIs.
+        val event = when {
+            failure is SecurityException -> DiagnosticEvent.MOVE_PERMISSION_DENIED
+            failure.message == "PRIVATE_FILE_UNVERIFIED" -> DiagnosticEvent.MOVE_PRIVATE_UNVERIFIED
+            failure.message == "SOURCE_CHANGED" -> DiagnosticEvent.MOVE_SOURCE_CHANGED
+            else -> DiagnosticEvent.MOVE_PROOF_FAILED
+        }
+        diagnostics?.record(DiagnosticArea.MOVE,event,batch)
+    }
 
     private suspend fun prepareLocked(itemId: String, source: MoveSourceReader): PreparedMove {
         access()
@@ -290,19 +301,23 @@ internal class MoveCompletion(private val db: CatalogDatabase, private val files
 
     /** Same per-item durable proof; one Android write grant for a bounded exact batch. */
     @RequiresApi(30)
-    suspend fun prepareMediaStoreBatch(batchId: String, source: AndroidMoveSources): PreparedMediaStoreBatch =
+    suspend fun prepareMediaStoreBatch(batchId: String, source: AndroidMoveSources, onProgress: (Int,Int)->Unit={_,_->}): PreparedMediaStoreBatch =
         TransferCoordinator.consumer.withLock {
             access(); check(removalEnabled()) { "MOVE_NOT_ENABLED" }
             require(source.route == SourceRemovalRoute.MEDIASTORE)
             val rows = db.importDao().mediaMoveCandidates(batchId,500)
+            diagnostics?.record(DiagnosticArea.MOVE,DiagnosticEvent.MOVE_CANDIDATES,batchId,rows.size.toLong())
             val prepared = mutableListOf<PreparedMove>()
             try {
-                for (row in rows) {
+                onProgress(0,rows.size)
+                for ((index,row) in rows.withIndex()) {
                     access()
                     try { prepared += prepareLocked(row.id,source) }
                     catch (c: CancellationException) { throw c }
-                    catch (_: Exception) { /* Unverified source stays untouched. */ }
+                    catch (e: Exception) { proofFailure(batchId,e) /* Unverified source stays untouched. */ }
+                    onProgress(index+1,rows.size)
                 }
+                diagnostics?.record(DiagnosticArea.MOVE,DiagnosticEvent.MOVE_PREPARED,batchId,prepared.size.toLong(),rows.size.toLong())
                 check(prepared.isNotEmpty()) { "NO_VERIFIED_SOURCE" }
                 access()
                 PreparedMediaStoreBatch(prepared.toList(),source.systemWriteRequest(prepared.map { it.item.sourceUri }))
@@ -335,7 +350,7 @@ internal class MoveCompletion(private val db: CatalogDatabase, private val files
                 kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
                     db.sourceRemovalDao().recordOutcome(attempt.id,SourceRemovalOutcome.INDETERMINATE,System.currentTimeMillis())
                 };throw c
-            } catch(_: Exception) { finishLocked(prepared,SourceRemovalOutcome.INDETERMINATE) }
+            } catch(e: Exception) { proofFailure(prepared.item.batchId,e);finishLocked(prepared,SourceRemovalOutcome.INDETERMINATE) }
         }
 
     /**
@@ -347,18 +362,23 @@ internal class MoveCompletion(private val db: CatalogDatabase, private val files
         TransferCoordinator.consumer.withLock { completeDocumentLocked(itemId,source) }
 
     /** Only exact persisted read/write grants; do not prompt or delete unsupported sources. */
-    suspend fun completeDocumentBatch(batchId:String,source:AndroidMoveSources):Pair<Int,Int> =
+    suspend fun completeDocumentBatch(batchId:String,source:AndroidMoveSources,onProgress:(Int,Int)->Unit={_,_->}):Pair<Int,Int> =
         TransferCoordinator.consumer.withLock {
             access();check(removalEnabled());require(source.route==SourceRemovalRoute.DOCUMENT)
             val rows=db.importDao().documentMoveCandidates(batchId,500)
             val eligible=rows.filter{source.hasDocumentWrite(it.sourceUri)}
+            diagnostics?.record(DiagnosticArea.MOVE,DiagnosticEvent.MOVE_CANDIDATES,batchId,rows.size.toLong())
+            diagnostics?.record(DiagnosticArea.MOVE,DiagnosticEvent.MOVE_PREPARED,batchId,eligible.size.toLong(),rows.size.toLong())
+            if(eligible.size<rows.size)diagnostics?.record(DiagnosticArea.MOVE,DiagnosticEvent.MOVE_PERMISSION_DENIED,batchId,(rows.size-eligible.size).toLong())
             check(eligible.isNotEmpty()) {"DOCUMENT_WRITE_REQUIRED"}
             var removed=0
-            for(row in eligible) {
+            onProgress(0,eligible.size)
+            for((index,row) in eligible.withIndex()) {
                 access()
                 try {if(completeDocumentLocked(row.id,source))removed++}
                 catch(c:CancellationException){throw c}
-                catch(_:Exception){ /* Keep both copies on an unverified source. */ }
+                catch(e:Exception){ proofFailure(batchId,e) /* Keep both copies on an unverified source. */ }
+                onProgress(index+1,eligible.size)
             }
             removed to rows.size
         }

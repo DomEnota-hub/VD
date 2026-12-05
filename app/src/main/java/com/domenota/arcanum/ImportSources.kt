@@ -352,4 +352,4 @@ private fun Cursor.sizeOrNull(index: Int): Long? =
     if (isNull(index)) null else getLong(index).takeIf { it >= 0L }
 
 internal fun orderedSeriesSources(sources: Collection<ImportSource>): List<ImportSource> =
-    sources.sortedWith(compareBy<ImportSource> {com.domenota.arcanum.database.catalogKey(it.name)}.thenBy {it.uri})
+    sources.sortedWith(compareBy<ImportSource> {naturalEpisodeKey(com.domenota.arcanum.database.catalogKey(it.name))}.thenBy {it.uri})

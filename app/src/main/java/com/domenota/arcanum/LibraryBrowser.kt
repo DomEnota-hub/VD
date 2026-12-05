@@ -74,6 +74,12 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                             compactAnnotationToggle: Boolean = false, mainLibrary: Boolean = false, searchRequest: Int = 0,
                             seriesSeason: Int? = null) {
     val context = LocalContext.current
+    val cycleFlow=remember(catalog,collectionId,seriesContext){
+        if(seriesContext && collectionId!=null)catalog.relationsDao().observeCollection(collectionId)
+        else kotlinx.coroutines.flow.flowOf(null)
+    }
+    val cycle by cycleFlow.collectAsState(null)
+    val sequentialCycle=cycle?.cycleLayout=="SEQUENCE"
     val preferences = remember(context) { context.getSharedPreferences("library_display", android.content.Context.MODE_PRIVATE) }
     val retention=remember(context,section) {readTrashRetention(context)}
     val sessionStore: LibrarySessionStore = viewModel()
@@ -348,7 +354,8 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                                 val info by episodeFlow.collectAsState(null)
                                 val episode=info
                                 if(episode!=null) {
-                                    Text("Сезон ${episode.season?.toString() ?: "—"} · Серия ${episode.episode?.toString() ?: "—"}",style=MaterialTheme.typography.bodySmall)
+                                    Text(if(sequentialCycle)"Часть ${episode.episode?.toString() ?: "—"}" else
+                                        "Сезон ${episode.season?.toString() ?: "—"} · Серия ${episode.episode?.toString() ?: "—"}",style=MaterialTheme.typography.bodySmall)
                                     val duration=item.durationMs ?: 0L
                                     val fraction=if(duration>0)(episode.viewedMillis.toDouble()/duration).toFloat().coerceIn(0f,1f) else 0f
                                     if(episode.watched) Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {

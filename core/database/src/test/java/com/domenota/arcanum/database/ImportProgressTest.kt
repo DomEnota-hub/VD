@@ -80,6 +80,16 @@ class ImportProgressTest {
         assertTrue(runCatching { dao.observeRecentBatches(201) }.isFailure)
     }
 
+    @Test fun expandingHistoryAndSummaryIncludeOlderBatches() = runBlocking {
+        repeat(205){dao.insertBatch(ImportBatchEntity("history-$it","COPY",it.toLong()))}
+        val rows=dao.observeHistoryBatches(205).first()
+        val summaries=dao.observeRecentProgress(205).first()
+        assertEquals(205,rows.size)
+        assertEquals(rows.map{it.id},summaries.map{it.batchId})
+        assertEquals("history-0",rows.last().id)
+        assertTrue(summaries.all{it.totalCount==0 && it.unknownSizeCount==0})
+    }
+
     @Test fun batchHistoryCanReachOlderOperationsWithEqualTimestamps() = runBlocking {
         dao.insertBatch(ImportBatchEntity("a", "COPY", 1))
         dao.insertBatch(ImportBatchEntity("b", "COPY", 2))

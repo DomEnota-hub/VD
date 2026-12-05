@@ -24,7 +24,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun CatalogSettings(catalog: CatalogDatabase,authorized: ()->Boolean,security: (@Composable ()->Unit)?) {
+internal fun CatalogSettings(catalog: CatalogDatabase,authorized: ()->Boolean,security: (@Composable ()->Unit)?,onRequestPermissions: (() -> Unit)?=null) {
     var page by remember {mutableStateOf("MAIN")}
     HideRootChrome(page!="MAIN")
     if(page!="MAIN") androidx.activity.compose.BackHandler {page="MAIN"}
@@ -46,7 +46,7 @@ internal fun CatalogSettings(catalog: CatalogDatabase,authorized: ()->Boolean,se
             "TRANSFER" -> TransferOptions(authorized)
             "PHOTO" -> PhotoOptions(authorized)
             "PDF" -> PdfOptions(authorized)
-            "PERMISSIONS" -> PermissionOptions(authorized)
+            "PERMISSIONS" -> PermissionOptions(authorized,onRequestPermissions)
             "METADATA" -> MetadataOptions(catalog,authorized)
             else -> Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 val application = buildList {

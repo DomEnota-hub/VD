@@ -259,6 +259,19 @@ class TransferCoordinatorTest {
         assertEquals(1, db.mediaDao().activeCount())
     }
 
+    @Test fun automaticPolicyCanResolveFirstConflictBeforeClaimingNextItem() = runBlocking<Unit> {
+        enqueue(count = 3)
+        val c = coordinator()
+        var conflict: String? = null
+        assertEquals(2,c.drain("b",batchCopy=true,onDuplicate={conflict=it}))
+        assertEquals("i1",conflict)
+        assertEquals("DUPLICATE_PENDING",dao.item("i1")!!.state)
+        assertEquals("QUEUED",dao.item("i2")!!.state)
+        c.keepBothDuplicate(dao.item("i1")!!)
+        assertEquals(1,c.drain("b",batchCopy=true,onDuplicate={conflict=it}))
+        assertEquals("i2",conflict)
+    }
+
     @Test fun moveStopsAfterOneRetainedFileEvenWhenExplicitlyDrainedAgain() = runBlocking<Unit> {
         enqueue(ImportMode.MOVE, 3)
         val c = coordinator()

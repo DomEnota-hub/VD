@@ -7,7 +7,8 @@ internal data class RunningImport(val runId: String, val batchId: String, val pr
 internal data class ImportServiceError(val batchId: String?, val code: String)
 
 /** Small process-local execution registry. It contains no source names, bytes or URI grants. */
-internal class ImportRuntime {
+internal class ImportRuntime(private val diagnosticArea: DiagnosticArea = DiagnosticArea.IMPORT,
+    private val diagnostic: () -> DiagnosticJournal? = { null }) {
     private val active = linkedMapOf<String, RunningImport>()
     private val stopping = mutableSetOf<String>()
     private val mutableRuns = MutableStateFlow<List<RunningImport>>(emptyList())
@@ -18,6 +19,7 @@ internal class ImportRuntime {
     @Synchronized fun register(runId: String, batchId: String): Boolean {
         if (active.size >= 32 || active.containsKey(runId) || active.values.any { it.batchId == batchId }) return false
         active[runId] = RunningImport(runId, batchId)
+        diagnostic()?.record(diagnosticArea, DiagnosticEvent.RUN_STARTED, batchId)
         mutableError.value = null
         mutableRuns.value = active.values.toList()
         return true
@@ -26,15 +28,26 @@ internal class ImportRuntime {
     // Keep ownership registered until the worker actually exits its critical section.
     @Synchronized fun requestStop(batchId: String) {
         active.values.filter {it.batchId==batchId}.forEach {stopping.add(it.runId)}
+        diagnostic()?.record(diagnosticArea, DiagnosticEvent.STOP_REQUESTED, batchId)
     }
     @Synchronized fun progress(runId: String, value: ImportProgress?) {
         val previous = active[runId] ?: return // Late events cannot revive an old service run.
         active[runId] = previous.copy(progress = value)
+        if (value != null) diagnostic()?.record(diagnosticArea,
+            when(value.phase) {"VERIFIED"->DiagnosticEvent.COPY_VERIFIED;"VERIFYING"->DiagnosticEvent.COPY_VERIFYING;else->DiagnosticEvent.COPY_PROGRESS},
+            previous.batchId, value.copiedBytes, value.expectedBytes, durationMs=value.durationMs,verbose = value.phase != "VERIFIED")
         mutableRuns.value = active.values.toList()
     }
     @Synchronized fun finish(runId: String) {
         stopping.remove(runId)
-        if (active.remove(runId) != null) mutableRuns.value = active.values.toList()
+        val ended = active.remove(runId)
+        if (ended != null) {
+            diagnostic()?.record(diagnosticArea, DiagnosticEvent.RUN_FINISHED, ended.batchId)
+            mutableRuns.value = active.values.toList()
+        }
     }
-    fun report(batchId: String?, code: String) { mutableError.value = ImportServiceError(batchId, code) }
+    fun report(batchId: String?, code: String) {
+        mutableError.value = ImportServiceError(batchId, code)
+        diagnostic()?.record(diagnosticArea, DiagnosticEvent.RUN_FAILED, batchId)
+    }
 }

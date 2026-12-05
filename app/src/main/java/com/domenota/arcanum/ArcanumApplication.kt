@@ -10,12 +10,22 @@ class ArcanumApplication : Application() {
     // not initialize Room or read media before the access gate.
     internal val accessManager: AccessManager by lazy { AccessManager(this) }
     internal val setupStore: SetupStore by lazy { SetupStore(this) }
-    internal val importRuntime = ImportRuntime()
+    internal val diagnostics by lazy { DiagnosticJournal(DiagnosticDisk(java.io.File(noBackupFilesDir, "diagnostics"))) }
+    internal val importRuntime = ImportRuntime(DiagnosticArea.IMPORT) { diagnostics }
+    override fun onCreate() {
+        super.onCreate()
+        diagnostics.record(DiagnosticArea.APP, DiagnosticEvent.PROCESS_STARTED)
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        if (previous != null) Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            diagnostics.markCrash()
+            previous.uncaughtException(thread, error)
+        }
+    }
     internal val importPermits by lazy {
         ImportRunPermits({ com.domenota.arcanum.security.entryScreen(accessManager.state.value, setupStore.step.value) ==
             com.domenota.arcanum.security.EntryScreen.CATALOG })
     }
-    internal val exportRuntime = ImportRuntime()
+    internal val exportRuntime = ImportRuntime(DiagnosticArea.EXPORT) { diagnostics }
     // Separate nonce namespace: an import permit never authorizes an export.
     internal val exportPermits by lazy {
         ImportRunPermits({ com.domenota.arcanum.security.entryScreen(accessManager.state.value, setupStore.step.value) ==

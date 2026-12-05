@@ -22,6 +22,7 @@ internal fun SeriesNumberingDialog(catalog: CatalogDatabase,series: String,sessi
     var start by remember {mutableStateOf("1")}
     var digits by remember {mutableStateOf("2")}
     var prefix by remember {mutableStateOf("Серия ")}
+    var sequence by remember(series) {mutableStateOf(false)}
     var rename by remember {mutableStateOf(false)}
     var busy by remember {mutableStateOf(false)}
     var error by remember {mutableStateOf<String?>(null)}
@@ -29,6 +30,8 @@ internal fun SeriesNumberingDialog(catalog: CatalogDatabase,series: String,sessi
     LaunchedEffect(series,session) {
         try {
             requireCatalogAccess(authorized)
+            sequence=catalog.relationsDao().collection(series)?.cycleLayout=="SEQUENCE"
+            if(sequence) {season="0";prefix="Часть "}
             val selected=catalog.relationsDao().selectedEpisodes(session)
             requireCatalogAccess(authorized)
             if(selected.size>500)error="За один раз можно пронумеровать до 500 видео."
@@ -37,7 +40,7 @@ internal fun SeriesNumberingDialog(catalog: CatalogDatabase,series: String,sessi
         catch(_: Exception){error="Не удалось загрузить выбранные видео."}
     }
     val videos=rows
-    val s=season.toIntOrNull();val n=start.toIntOrNull();val d=digits.toIntOrNull()
+    val s=if(sequence)0 else season.toIntOrNull();val n=start.toIntOrNull();val d=digits.toIntOrNull()
     val valid=videos!=null && videos.isNotEmpty() && s!=null && s>=0 && n!=null && n>=0 &&
         n.toLong()+videos.size-1<=Int.MAX_VALUE && d!=null && d in 1..6 && (!rename || prefix.isNotBlank())
     fun move(index: Int,delta: Int) {
@@ -46,10 +49,10 @@ internal fun SeriesNumberingDialog(catalog: CatalogDatabase,series: String,sessi
         if(target !in list.indices)return
         val value=list.removeAt(index);list.add(target,value);rows=list
     }
-    AlertDialog(onDismissRequest={if(!busy)onClose()},title={Text("Нумерация серий")},
+    AlertDialog(onDismissRequest={if(!busy)onClose()},title={Text(if(sequence)"Порядок частей" else "Нумерация серий")},
         text={Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
             Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                OutlinedTextField(season,{season=it.filter(Char::isDigit).take(10)},label={Text("Сезон")},singleLine=true,modifier=Modifier.weight(1f),enabled=!busy)
+                if(!sequence)OutlinedTextField(season,{season=it.filter(Char::isDigit).take(10)},label={Text("Сезон")},singleLine=true,modifier=Modifier.weight(1f),enabled=!busy)
                 OutlinedTextField(start,{start=it.filter(Char::isDigit).take(10)},label={Text("Начать с")},singleLine=true,modifier=Modifier.weight(1f),enabled=!busy)
             }
             Row {Checkbox(rename,{rename=it},enabled=!busy);Text("Переименовать",modifier=Modifier.padding(top=12.dp))}
@@ -68,7 +71,7 @@ internal fun SeriesNumberingDialog(catalog: CatalogDatabase,series: String,sessi
                     Row {
                         Column(Modifier.weight(1f)) {
                             val number=if(valid)(requireNotNull(n)+index).toString().padStart(requireNotNull(d),'0') else "—"
-                            Text(if(rename && valid)prefix+number else "Серия $number · ${row.title}",maxLines=2)
+                            Text(if(rename && valid)prefix+number else (if(sequence)"Часть " else "Серия ")+number+" · "+row.title,maxLines=2)
                             Text(row.originalName,style=MaterialTheme.typography.bodySmall,maxLines=1)
                         }
                         CatalogAction(Icons.Outlined.KeyboardArrowUp,"Выше",enabled=!busy && index>0){move(index,-1)}
@@ -94,41 +97,67 @@ internal fun SeriesNumberingDialog(catalog: CatalogDatabase,series: String,sessi
         dismissButton={TextButton(enabled=!busy,onClick=onClose) {Text("Отмена")}})
 }
 
-/** Searchable existing series; no implicit selection of a series when several exist. */
+/** Existing cycles plus exact-name creation, with a stable results viewport. */
 @Composable
 internal fun SeriesPickerDialog(catalog: CatalogDatabase,authorized: ()->Boolean,
     onClose: ()->Unit,onSelect: (String)->Unit) {
+    val dao=catalog.relationsDao()
+    val scope=rememberCoroutineScope()
     var term by remember {mutableStateOf("")}
     var offset by remember {mutableIntStateOf(0)}
     var rows by remember {mutableStateOf(emptyList<DirectoryRow>())}
     var ready by remember {mutableStateOf(false)}
     var failed by remember {mutableStateOf(false)}
+    var creating by remember {mutableStateOf(false)}
+    var layout by remember {mutableStateOf("SEASONS")}
+    val normalized=catalogKey(term)
     LaunchedEffect(catalog,term,offset) {
         try {
             ready=false;failed=false
-            catalog.relationsDao().seriesDirectory(catalogKey(term),50,offset).collect {
+            dao.seriesDirectory(normalized,50,offset).collect {
                 requireCatalogAccess(authorized);rows=it;ready=true
             }
         }catch(c: CancellationException){throw c}
         catch(_: Exception){failed=true}
     }
-    AlertDialog(onDismissRequest=onClose,title={Text("Выбрать сериал")},
-        text={Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
-            OutlinedTextField(term,{term=it.take(120);offset=0},label={Text("Поиск сериала")},singleLine=true)
-            if(!ready && !failed)LinearProgressIndicator(Modifier.fillMaxWidth())
-            if(failed)Text("Не удалось загрузить список.",color=MaterialTheme.colorScheme.error)
-            else if(ready && rows.isEmpty())Text("Нет сериалов")
-            if(ready)LazyColumn(Modifier.fillMaxWidth().heightIn(max=260.dp)) {
-                itemsIndexed(rows,key={_,row->row.id}) {_,row->
-                    TextButton(onClick={if(authorized())onSelect(row.id)},modifier=Modifier.fillMaxWidth()) {Text(row.name)}
+    val canCreate=ready && !failed && catalogName(term).isNotBlank() &&
+        rows.none {catalogKey(it.name)==normalized}
+    AlertDialog(onDismissRequest={if(!creating)onClose()},title={Text("Выбрать цикл")},
+        text={Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
+            OutlinedTextField(term,{term=it.take(120);offset=0;ready=false},
+                label={Text("Поиск цикла")},singleLine=true,enabled=!creating,modifier=Modifier.fillMaxWidth())
+            Box(Modifier.fillMaxWidth().height(180.dp)) {
+                if(!ready && !failed)CircularProgressIndicator(Modifier.align(androidx.compose.ui.Alignment.Center))
+                if(failed)Text("Не удалось загрузить или сохранить цикл",color=MaterialTheme.colorScheme.error)
+                if(ready)LazyColumn(Modifier.fillMaxSize()) {
+                    itemsIndexed(rows,key={_,row->row.id}) {_,row->
+                        TextButton(onClick={if(authorized() && !creating)onSelect(row.id)},
+                            modifier=Modifier.fillMaxWidth(),enabled=!creating) {Text(row.name,maxLines=2)}
+                    }
                 }
             }
             if(offset>0 || rows.size==50)Row {
-                CatalogAction(Icons.Outlined.ChevronLeft,"Назад",enabled=ready && offset>0){offset=(offset-50).coerceAtLeast(0)}
-                CatalogAction(Icons.Outlined.ChevronRight,"Далее",enabled=ready && rows.size==50){offset+=50}
+                CatalogAction(Icons.Outlined.ChevronLeft,"Назад",enabled=ready && offset>0 && !creating){offset=(offset-50).coerceAtLeast(0)}
+                CatalogAction(Icons.Outlined.ChevronRight,"Далее",enabled=ready && rows.size==50 && !creating){offset+=50}
             }
-        }},
-        confirmButton={TextButton(onClick=onClose) {Text("Отмена")}})
+            if(canCreate) {
+                SettingsChoiceRow("Структура",layout,listOf("SEASONS" to "По сезонам",
+                    "SEQUENCE" to "Последовательный список"),!creating){layout=it}
+                Button(enabled=!creating && authorized(),modifier=Modifier.fillMaxWidth(),onClick={
+                    creating=true
+                    val name=catalogName(term)
+                    scope.launch {
+                        try {
+                            requireCatalogAccess(authorized)
+                            val id=dao.createOrSelectCycle(java.util.UUID.randomUUID().toString(),name,layout,authorized)
+                            requireCatalogAccess(authorized);onSelect(id)
+                        }catch(c:CancellationException){throw c}
+                        catch(_:Exception){failed=true}
+                        finally{creating=false}
+                    }
+                }) {Text("Создать «"+catalogName(term)+"»",maxLines=2)}
+            }
+        }},confirmButton={TextButton(enabled=!creating,onClick=onClose){Text("Отмена")}})
 }
 
 internal fun naturalEpisodeKey(name:String):String=Regex("[0-9]+").replace(name.lowercase(java.util.Locale.ROOT)){match->

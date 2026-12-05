@@ -22,6 +22,8 @@ import java.io.IOException
 /** This interface deliberately has no delete operation. */
 internal interface ImportFileAccess {
     suspend fun copy(row: ImportItemEntity, progress: suspend (Long) -> Unit): VerifiedFile
+    suspend fun copyObserved(row:ImportItemEntity,progress:suspend (Long)->Unit,
+        verification:suspend (Long,Long)->Unit):VerifiedFile = copy(row,progress)
     suspend fun verify(row: ImportItemEntity): Boolean
     suspend fun verifyCandidate(media: MediaEntity): Boolean
 }
@@ -31,6 +33,10 @@ internal class PrivateImportFiles(private val store: PrivateFileStore,
     override suspend fun copy(row: ImportItemEntity, progress: suspend (Long) -> Unit): VerifiedFile =
         store.importUri(row.id, sourceUri(row), row.expectedSize, progress)
 
+    override suspend fun copyObserved(row:ImportItemEntity,progress:suspend (Long)->Unit,
+        verification:suspend (Long,Long)->Unit):VerifiedFile =
+        store.importUriObserved(row.id,sourceUri(row),row.expectedSize,progress,verification)
+
     override suspend fun verify(row: ImportItemEntity): Boolean =
         store.verifyPublished(row.id, requireNotNull(row.verifiedSize), requireNotNull(row.verifiedSha256))
 
@@ -39,7 +45,8 @@ internal class PrivateImportFiles(private val store: PrivateFileStore,
 }
 
 internal data class ImportProgress(val batchId: String, val itemId: String, val copiedBytes: Long,
-                                  val expectedBytes: Long?, val phase: String)
+                                  val expectedBytes: Long?, val phase: String,
+                                  val bytesPerSecond: Long?=null, val durationMs:Long?=null)
 internal class ImportAccessDenied : CancellationException("Import access is no longer authorized")
 private class BatchPaused : Exception()
 
@@ -75,7 +82,8 @@ internal class TransferCoordinator(
      * leaves its durable checkpoint for the next authorized drain. No busy loop:
      * callers choose a bounded amount of work and schedule the next drain.
      */
-    suspend fun drain(batchId: String, maxItems: Int = 32, batchCopy: Boolean = false): Int = consumer.withLock {
+    suspend fun drain(batchId: String, maxItems: Int = 32, batchCopy: Boolean = false,
+        onDuplicate: ((String)->Unit)? = null): Int = consumer.withLock {
         require(batchId.isNotBlank() && maxItems in 1..256)
         requireAccess()
         dao.recoverInterruptedCopies(batchId)
@@ -92,6 +100,12 @@ internal class TransferCoordinator(
                 val next = dao.claimNext(batchId,batchCopy) ?: break
                 process(next)
                 handled++
+                // The callback only reports an opaque item ID. Resolution happens
+                // after releasing the consumer mutex; no recursive lock or deletion here.
+                if (onDuplicate != null && dao.item(next.id)?.state == "DUPLICATE_PENDING") {
+                    onDuplicate(next.id)
+                    break
+                }
             }
             handled
         } finally {
@@ -122,19 +136,35 @@ internal class TransferCoordinator(
             // A new import ID must never republish bytes over an existing catalog item.
             check(dao.findMedia(row.id) == null) { "Catalog ID conflict before copy" }
             mutableProgress.value = ImportProgress(row.batchId, row.id, 0, row.expectedSize, "COPYING")
-            var lastCheck = elapsedNow()
-            val verified = files.copy(row) { bytes ->
+            val startedAt=elapsedNow()
+            var lastCheck = startedAt
+            var anchorBytes:Long?=null
+            var anchorTime=lastCheck
+            var verificationTime:Long?=null
+            val verified = files.copyObserved(row,progress={ bytes ->
                 requireAccess()
                 val now = elapsedNow()
+                if(anchorBytes==null){anchorBytes=bytes;anchorTime=now}
                 if (now < lastCheck || now - lastCheck >= 250L) {
                     requireReady(row)
-                    mutableProgress.value = ImportProgress(row.batchId, row.id, bytes, row.expectedSize, "COPYING")
+                    val rate=transferRate(bytes-requireNotNull(anchorBytes),now-anchorTime)
+                    mutableProgress.value = ImportProgress(row.batchId, row.id, bytes, row.expectedSize, "COPYING",rate)
                     lastCheck = now
                 }
-            }
+            },verification={ bytes,total ->
+                requireAccess()
+                val now=elapsedNow()
+                if(verificationTime==null){verificationTime=now;lastCheck=now;requireReady(row)
+                    mutableProgress.value=ImportProgress(row.batchId,row.id,0,total,"VERIFYING")}
+                if(now<lastCheck || now-lastCheck>=250L || bytes==total) {
+                    requireReady(row)
+                    mutableProgress.value=ImportProgress(row.batchId,row.id,bytes,total,"VERIFYING",transferRate(bytes,now-requireNotNull(verificationTime)))
+                    lastCheck=now
+                }
+            })
             requireReady(row)
             mutableProgress.value = ImportProgress(row.batchId, row.id, verified.sizeBytes,
-                row.expectedSize, "VERIFIED")
+                row.expectedSize, "VERIFIED",durationMs=(elapsedNow()-startedAt).coerceAtLeast(0L))
             dao.markVerified(row.id, verified.sizeBytes, verified.sha256)
             requireReady(row)
             // Content match, not title/URI. A catalog hash is only a candidate;
@@ -246,3 +276,7 @@ internal class TransferCoordinator(
         internal val consumer = Mutex()
     }
 }
+
+/** Measured byte delta only; do not count a resumed prefix as freshly copied. */
+internal fun transferRate(bytes:Long,millis:Long):Long? =
+    if(bytes<0 || millis<250L)null else (bytes.toDouble()*1000.0/millis).coerceAtMost(Long.MAX_VALUE.toDouble()).toLong()

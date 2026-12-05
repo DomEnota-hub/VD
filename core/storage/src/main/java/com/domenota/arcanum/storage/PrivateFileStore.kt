@@ -62,9 +62,12 @@ class PrivateFileStore(
         sourceUri: String,
         expectedSize: Long? = null,
         onProgress: suspend (Long) -> Unit = {}
-    ): VerifiedFile = withContext(Dispatchers.IO) {
+    ): VerifiedFile = importUriObserved(id,sourceUri,expectedSize,onProgress,{_,_->})
+
+    suspend fun importUriObserved(id:String,sourceUri:String,expectedSize:Long?,
+        onProgress:suspend (Long)->Unit,onVerification:suspend (Long,Long)->Unit):VerifiedFile = withContext(Dispatchers.IO) {
         val uri = Uri.parse(sourceUri)
-        importStream(id, expectedSize, onProgress) {
+        importStream(id, expectedSize, onProgress,onVerification) {
             when (uri.scheme) {
                 "file" -> localFile(uri).inputStream()
                 "content" -> context.contentResolver.openInputStream(uri) ?: throw IOException("Cannot open source")
@@ -75,20 +78,22 @@ class PrivateFileStore(
 
     suspend fun importFile(id: String, source: File): VerifiedFile = withContext(Dispatchers.IO) {
         require(source.isFile) { "Source must be a regular file" }
-        importStream(id, source.length(), {}) { source.inputStream() }
+        importStream(id, source.length(), {}, {_,_->}) { source.inputStream() }
     }
 
     private suspend fun importStream(
         id: String,
         expectedSize: Long?,
         onProgress: suspend (Long) -> Unit,
+        onVerification:suspend (Long,Long)->Unit,
         open: () -> InputStream
-    ): VerifiedFile = importMutex.withLock { importLocked(id, expectedSize, onProgress, open) }
+    ): VerifiedFile = importMutex.withLock { importLocked(id, expectedSize, onProgress, onVerification,open) }
 
     private suspend fun importLocked(
         id: String,
         expectedSize: Long?,
         onProgress: suspend (Long) -> Unit,
+        onVerification:suspend (Long,Long)->Unit,
         open: () -> InputStream
     ): VerifiedFile {
         require(BASENAME.matches(id)) { "Invalid private media ID" }
@@ -140,10 +145,10 @@ class PrivateFileStore(
             var reported = 0L
             var checkedAt = prefixLength
             open().use { input ->
-                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                val buffer = ByteArray(IO_BUFFER_BYTES)
                 if (prefixLength > 0L) {
                     temporary.inputStream().use { saved ->
-                        val previous = ByteArray(DEFAULT_BUFFER_SIZE)
+                        val previous = ByteArray(IO_BUFFER_BYTES)
                         var remaining = prefixLength
                         while (remaining > 0L) {
                             coroutineContext.ensureActive()
@@ -192,7 +197,23 @@ class PrivateFileStore(
             }
             val expectedHash = digest.digest()
             if (expectedSize != null && expectedSize != length) throw IOException("Source size changed")
-            val actual = temporary.inputStream().use { fingerprint(it, coroutineContext) }
+            onVerification(0L,length)
+            val actual = temporary.inputStream().use { input ->
+                // Read back every byte, including the resumed prefix. No weaker proof.
+                val digest=MessageDigest.getInstance("SHA-256")
+                val buffer=ByteArray(IO_BUFFER_BYTES)
+                var read=0L;var reported=0L
+                while(true) {
+                    coroutineContext.ensureActive()
+                    val n=input.read(buffer)
+                    if(n<0)break
+                    if(n==0)continue
+                    digest.update(buffer,0,n);read=Math.addExact(read,n.toLong())
+                    if(read-reported>=PROGRESS_STEP){onVerification(read,length);reported=read}
+                }
+                onVerification(read,length)
+                Fingerprint(read,digest.digest())
+            }
             if (temporary.length() != length || actual.size != length ||
                 !MessageDigest.isEqual(actual.hash, expectedHash)) {
                 throw IOException("Private media verification failed")
@@ -301,7 +322,7 @@ class PrivateFileStore(
                     checkAccess()
                     require(file(Uri.fromFile(target).toString()) == target)
                     target.inputStream().use { input ->
-                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                        val buffer = ByteArray(IO_BUFFER_BYTES)
                         while (true) {
                             checkAccess()
                             val count = input.read(buffer)
@@ -389,7 +410,7 @@ class PrivateFileStore(
                             checkAccess: () -> Unit = {}): Fingerprint {
         val digest = MessageDigest.getInstance("SHA-256")
         var size = 0L
-        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        val buffer = ByteArray(IO_BUFFER_BYTES)
         while (true) {
             coroutineContext.ensureActive()
             checkAccess()
@@ -413,6 +434,7 @@ class PrivateFileStore(
         val BASENAME = Regex("[A-Za-z0-9_-]{1,100}(\\.[A-Za-z0-9]{1,10})?")
         const val RESERVE_BYTES = 32L * 1024 * 1024
         const val PROGRESS_STEP = 1024L * 1024
+        const val IO_BUFFER_BYTES = 256 * 1024
         val publicationLock = Any()
         val importMutex = Mutex()
     }

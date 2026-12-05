@@ -55,7 +55,7 @@ class CatalogFeatureMigrationTest {
                 old.version = 3
             }
             val migrated = Room.databaseBuilder(context, CatalogDatabase::class.java, name)
-                .addMigrations(MIGRATION_3_4, MIGRATION_4_5).allowMainThreadQueries().build()
+                .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).allowMainThreadQueries().build()
             try {
                 // Opening via Room invokes the real migration and validates against its current generated schema.
                 val row = requireNotNull(migrated.mediaDao().find("m"))
