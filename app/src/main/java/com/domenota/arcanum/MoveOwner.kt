@@ -10,6 +10,7 @@ import com.domenota.arcanum.database.ImportItemEntity
  * A dead process leaves a durable UNKNOWN attempt; it never replays deletion. */
 internal class MoveOwner: ViewModel() {
     var target by mutableStateOf<ImportItemEntity?>(null)
+    var autoBatch: String? by mutableStateOf(null)
     var prepared: PreparedMove? by mutableStateOf(null)
     var preparedBatch: List<PreparedMove> by mutableStateOf(emptyList())
     var resultCode: Int? by mutableStateOf(null)
@@ -25,10 +26,9 @@ internal class MoveOwner: ViewModel() {
 @Composable
 internal fun MoveConfirmation(owner: MoveOwner,onConfirm: () -> Unit,onGrantWrite: () -> Unit) {
     val row=owner.target
-    if(row!=null && owner.prepared==null && owner.message==null) AlertDialog(onDismissRequest=owner::cancelTarget,
+    if(row!=null && !owner.busy && owner.prepared==null && owner.message==null) AlertDialog(onDismissRequest=owner::cancelTarget,
         title={Text("Завершить перенос?")},
-        text={Text(if(owner.busy) "Проверяем сохранённый файл и исходник…" else
-            "${row.originalName}\n\nПриложение заново проверит размер и SHA-256 обеих копий. После подтверждения исходник будет удалён, если провайдер и права позволяют это безопасно. При отказе или неопределённости он останется. Может потребоваться системное подтверждение.")},
+        text={Text(row.originalName)},
         confirmButton={TextButton(enabled=!owner.busy,onClick=onConfirm) {Text("Проверить и переместить")}},
         dismissButton={TextButton(enabled=!owner.busy,onClick=owner::cancelTarget) {Text("Оставить оригинал")}})
     owner.message?.let { message -> AlertDialog(onDismissRequest={owner.message=null},

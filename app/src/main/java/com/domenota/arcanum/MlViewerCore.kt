@@ -165,8 +165,8 @@ internal fun LocalVideoPlayer(
     modifier: Modifier = Modifier,
     galleryPagingEnabled: Boolean = false,
     onControlsVisibilityChanged: (Boolean) -> Unit = {},
-    onPreviousVideo: (() -> Unit)? = null,
-    onNextVideo: (() -> Unit)? = null,
+    onPreviousVideo: ((Boolean) -> Unit)? = null,
+    onNextVideo: ((Boolean) -> Unit)? = null,
     repeatOne: Boolean = false,
     requestedSpeed: Float = 1f,
     onAudioTrackCountChanged: (Int) -> Unit = {},
@@ -221,13 +221,14 @@ internal fun LocalVideoPlayer(
     var chromeVisible by remember(uri) { mutableStateOf(true) }
     var unlockVisible by remember(uri) { mutableStateOf(false) }
     var controlRevision by remember(uri) { mutableStateOf(0) }
+    var timelineDragging by remember(uri) {mutableStateOf(false)}
     var trackCount by remember(uri) { mutableStateOf(0) }
     var showTracks by remember(uri) { mutableStateOf(false) }
     val liveVisibility by rememberUpdatedState(onControlsVisibilityChanged)
     val liveTrackCount by rememberUpdatedState(onAudioTrackCountChanged)
     LaunchedEffect(chromeVisible,controlsLocked) { liveVisibility(chromeVisible && !controlsLocked) }
-    LaunchedEffect(isPlaying,chromeVisible,controlsLocked,controlRevision,menuOpen,aspectPanelOpen,showTracks,showTimePicker) {
-        if(isPlaying && chromeVisible && !controlsLocked && !menuOpen && !aspectPanelOpen && !showTracks && !showTimePicker) {
+    LaunchedEffect(isPlaying,chromeVisible,controlsLocked,controlRevision,menuOpen,aspectPanelOpen,showTracks,showTimePicker,timelineDragging) {
+        if(isPlaying && chromeVisible && !controlsLocked && !menuOpen && !aspectPanelOpen && !showTracks && !showTimePicker && !timelineDragging) {
             delay(controllerTimeout.toLong())
             chromeVisible=false
         }
@@ -273,6 +274,7 @@ internal fun LocalVideoPlayer(
             "aspect" -> aspectPanelOpen=true
             "time" -> if(playableDurationMs>0)showTimePicker=true
             "tracks" -> if(trackCount>=2)showTracks=true
+            else -> Unit
         }
     }
     var discontinuity by remember(player) { mutableStateOf(0) }
@@ -667,11 +669,12 @@ internal fun LocalVideoPlayer(
             },onPrevious={
                 if(authorized()) {
                     if(player.currentPosition>3000L || onPreviousVideo==null)player.seekTo(0)
-                    else onPreviousVideo()
+                    else onPreviousVideo(player.isPlaying)
                     controlRevision++
                 }
-            },onNext={if(authorized())onNextVideo?.invoke()},
+            },onNext={if(authorized())onNextVideo?.invoke(player.isPlaying)},
             onSeekTo={if(authorized()){player.seekTo(it);controlRevision++}},
+            onScrubState={timelineDragging=it;controlRevision++},
             onLockChange={if(authorized())onControlsLockedChange(it)},
             centerControlsVisible=scrubPositionMs==null)
         if (!controlsLocked) scrubPositionMs?.let { position ->

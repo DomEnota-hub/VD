@@ -78,6 +78,7 @@ internal fun GalleryVideoChrome(
     onLockChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     centerControlsVisible: Boolean = true,
+    onScrubState: (Boolean)->Unit = {},
 ) {
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     var scrubbing by remember { mutableStateOf<Float?>(null) }
@@ -125,8 +126,8 @@ internal fun GalleryVideoChrome(
                     color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 AppSlider(
                     value = if(durationKnown) ((scrubbing ?: positionMs.toFloat()) / length).coerceIn(0f,1f) else 0f,
-                    onValueChange = { scrubbing = it * length },
-                    onValueChangeFinished = { scrubbing?.let {onSeekTo(it.toLong())}; scrubbing=null },
+                    onValueChange = { scrubbing = it * length;onScrubState(true) },
+                    onValueChangeFinished = { scrubbing?.let {onSeekTo(it.toLong())}; scrubbing=null;onScrubState(false) },
                     enabled=durationKnown,modifier=Modifier.weight(1f),
                     activeColor=Color.White,inactiveColor=Color.White.copy(alpha=.35f)
                 )

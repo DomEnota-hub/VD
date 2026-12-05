@@ -74,7 +74,9 @@ internal fun ImportQueueScreen(
     onFinishMove: ((ImportItemEntity) -> Unit)? = null,
     onSkipMove: (suspend (ImportItemEntity) -> Unit)? = null,
     onSkipDuplicate: (suspend (ImportItemEntity)->Unit)?=null,
-    onCancelQueued: (suspend (String)->Unit)?=null
+    onCancelQueued: (suspend (String)->Unit)?=null,
+    automaticBatch:String?=null,
+    onAutoFinish: ((ImportItemEntity)->Unit)?=null
 ) {
     var selected by remember(initialBatch) { mutableStateOf(initialBatch) }
     var batches by remember(dao) { mutableStateOf(emptyList<ImportBatchEntity>()) }
@@ -139,6 +141,15 @@ internal fun ImportQueueScreen(
             }
         } catch (c: CancellationException) { throw c }
         catch (_: Exception) { error = true }
+    }
+    LaunchedEffect(automaticBatch,selected,summary,nextMove,runs) {
+        val value=summary
+        val candidate=nextMove
+        if(automaticBatch!=null && automaticBatch==selected && candidate?.batchId==selected &&
+            candidate.sourceUri.startsWith("content://media/") && android.os.Build.VERSION.SDK_INT>=30 &&
+            TransferAcceptance.EXTERNAL_SOURCE_REMOVAL && value?.runState=="READY" &&
+            value.queuedCount+value.copyingCount+value.verifiedCount+value.committedCount==0 &&
+            value.duplicateCount==0 && runs.none{it.batchId==selected} && isAuthorized())onAutoFinish?.invoke(candidate)
     }
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

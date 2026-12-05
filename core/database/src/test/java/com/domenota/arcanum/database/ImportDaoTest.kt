@@ -103,6 +103,22 @@ class ImportDaoTest {
         assertNotNull(db.mediaDao().find("one"))
     }
 
+    @Test fun batchCopyContinuesWithoutClaimingSourceRemovalSuccess() = runBlocking<Unit> {
+        dao.enqueue(batch(),listOf(
+            row("one",size=9).copy(sourceUri="content://media/external/video/media/1"),
+            row("two",ordinal=1,size=9).copy(sourceUri="content://media/external/video/media/2"),
+            row("three",ordinal=2,size=9)))
+        assertEquals("one",dao.claimNext("b",batchCopy=true)?.id)
+        dao.markVerified("one",9,hash);dao.commitVerified("one",2);dao.retainMoveSource("one","SOURCE_DELETE_NOT_ENABLED")
+        assertNull(dao.claimNext("b"))
+        assertEquals("two",dao.claimNext("b",batchCopy=true)?.id)
+        dao.markVerified("two",9,hash);dao.markDuplicatePending("two","DUPLICATE_ACTIVE")
+        assertEquals("three",dao.claimNext("b",batchCopy=true)?.id)
+        assertEquals(listOf("one"),dao.mediaMoveCandidates("b",500).map{it.id})
+        assertEquals("SOURCE_RETAINED",dao.item("one")?.state)
+        assertEquals("DUPLICATE_PENDING",dao.item("two")?.state)
+    }
+
     @Test fun conflictingCatalogIdRollsBackQueueCheckpoint() = runBlocking<Unit> {
         dao.enqueue(batch(), listOf(row(size = 9)))
         dao.claimNext()

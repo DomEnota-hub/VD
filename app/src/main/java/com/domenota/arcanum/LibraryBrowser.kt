@@ -457,7 +457,9 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                         }
                     },
                     playOnOpen = autoPlay,
-                    onAutoNext = if(series && next!=null) ({navigate(1,true)}) else null)
+                    onAutoNext = if(series && next!=null) ({navigate(1,true)}) else null,
+                    onVideoNeighbor={delta,playing->navigate(delta,playing)},
+                    hasPreviousVideo=previous?.kind=="VIDEO",hasNextVideo=next?.kind=="VIDEO")
             }
             "PDF" -> PrivatePdfViewer(item, isAuthorized, onClose = { viewing = null },
                 onInfo = { selected = item }, catalog=catalog)

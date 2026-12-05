@@ -191,7 +191,7 @@ class MainActivity : FragmentActivity() {
                 }
                 SideEffect { applyPrivacy(options, foreground, route == EntryScreen.CATALOG) }
                 LaunchedEffect(route, foreground, security.busy, security.changeStage, moveOwner.resultCode) {
-                    if (!canUseImportUi()) moveOwner.job?.cancel()
+                    if (!canUseImportUi()) {moveOwner.autoBatch=null;moveOwner.job?.cancel()}
                     if (canUseImportUi()) {
                         if (!moveOwner.reconciled && !moveOwner.busy && moveOwner.prepared == null) {
                             TransferCoordinator.consumer.withLock {
@@ -302,7 +302,13 @@ class MainActivity : FragmentActivity() {
                                             if (Uri.parse(row.sourceUri).authority == "media" && Build.VERSION.SDK_INT >= 30) confirmMove()
                                         }
                                     },
-                                    onSkipMove = ::skipMove,onSkipDuplicate=::skipDuplicate,onCancelQueued=::cancelQueued)
+                                    onSkipMove = ::skipMove,onSkipDuplicate=::skipDuplicate,onCancelQueued=::cancelQueued,
+                                    automaticBatch=moveOwner.autoBatch.takeIf{moveOwner.reconciled && !moveOwner.busy && moveOwner.prepared==null},
+                                    onAutoFinish={row->
+                                        if(canUseImportUi() && moveOwner.autoBatch==row.batchId && !moveOwner.busy && moveOwner.prepared==null){
+                                            moveOwner.autoBatch=null;moveOwner.target=row;confirmMove()
+                                        }
+                                    })
                             }
                         } else {
                             ArcanumRoot(arcanum.catalog,
@@ -394,6 +400,7 @@ class MainActivity : FragmentActivity() {
     private fun confirmMove() {
         if (!canUseImportUi() || moveOwner.busy || moveOwner.prepared != null) return
         val row = moveOwner.target ?: return
+        moveOwner.autoBatch=null
         if (!TransferAcceptance.EXTERNAL_SOURCE_REMOVAL) {
             moveOwner.message = "Удаление исходников недоступно. Файлы сохранены."
             return
@@ -506,6 +513,7 @@ class MainActivity : FragmentActivity() {
         if (!importInbox.consume(request.id)) return
         queueBatch = batch
         queueOpen = true
+        moveOwner.autoBatch=if(mode==com.domenota.arcanum.database.ImportMode.MOVE)batch else null
         startImport(batch, temporaryUris)
     }
 
@@ -520,6 +528,7 @@ class MainActivity : FragmentActivity() {
         gallerySession = null
         queueBatch = batch
         queueOpen = true
+        moveOwner.autoBatch=if(mode==com.domenota.arcanum.database.ImportMode.MOVE)batch else null
         startImport(batch)
     }
 

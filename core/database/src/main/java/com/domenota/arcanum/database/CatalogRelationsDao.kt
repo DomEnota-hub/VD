@@ -13,6 +13,7 @@ fun requireCatalogAccess(authorized: () -> Boolean) { if (!authorized()) throw C
 
 data class DirectoryRow(val id: String, val name: String, val count: Int, val kind: String = "", val description: String = "")
 data class MaterialRelations(val collections: List<CollectionEntity>, val people: List<PersonEntity>)
+data class SeriesProgress(val episodes:Int,val watched:Int)
 data class SeriesEpisodeInfo(val season: Int?,val episode: Int?,val watched: Boolean,val viewedMillis: Long)
 
 @Dao
@@ -203,7 +204,17 @@ abstract class CatalogRelationsDao {
         WHERE l.collectionId=:collection AND l.mediaId=:media""")
     abstract fun observeEpisode(collection: String,media: String): Flow<SeriesEpisodeInfo?>
     @Query("SELECT DISTINCT l.season FROM media_collections l JOIN media m ON m.id=l.mediaId WHERE l.collectionId=:collection AND l.season IS NOT NULL AND m.kind='VIDEO' AND m.trashedAt IS NULL ORDER BY l.season")
-    abstract suspend fun seriesSeasonNumbers(collection: String): List<Int>
+    abstract fun seriesSeasonNumbers(collection: String): Flow<List<Int>>
+
+    @Query("""SELECT COUNT(*) AS episodes, COALESCE(SUM(CASE WHEN COALESCE(v.watched,0)=1 THEN 1 ELSE 0 END),0) AS watched
+        FROM media_collections l JOIN media m ON m.id=l.mediaId LEFT JOIN view_states v ON v.mediaId=m.id
+        WHERE l.collectionId=:collection AND m.kind='VIDEO' AND m.trashedAt IS NULL""")
+    abstract fun seriesProgress(collection:String):Flow<SeriesProgress>
+
+    @Query("""SELECT m.* FROM media_collections l JOIN media m ON m.id=l.mediaId
+        WHERE l.collectionId=:collection AND m.kind='VIDEO' AND m.trashedAt IS NULL
+        ORDER BY CASE WHEN l.season IS NULL THEN 1 ELSE 0 END,l.season,l.episode,l.ordinal,m.id LIMIT 1""")
+    abstract fun seriesFirstEpisode(collection:String):Flow<MediaEntity?>
     @Query("""SELECT m.* FROM selection_entries s JOIN media m ON m.id=s.mediaId
         WHERE s.sessionId=:session AND m.trashedAt IS NULL AND m.kind='VIDEO'
         ORDER BY m.originalName COLLATE NOCASE,m.id LIMIT 501""")

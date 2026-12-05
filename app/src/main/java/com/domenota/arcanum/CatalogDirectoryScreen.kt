@@ -84,7 +84,7 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
             if(kind=="TAG")dao.tagUsage(row.id)==0 else if(kind=="PERSON")dao.personUsage(row.id)==0 else false
         }.map {it.id}.toSet()
     }
-    val group=selected
+    val group=selected?.let {current->rows.firstOrNull{it.id==current.id} ?: current}
     LaunchedEffect(group?.id){seasonNumber=null}
     HideRootChrome(group!=null)
     val selecting=LocalRootChrome.current?.selecting==true
@@ -130,7 +130,7 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
             actionLabel=if(term.isBlank() && !unused) when(kind) {
                 "TAG" -> "Новый тег"; "PERSON" -> "Добавить человека"; "COLLECTION" -> "Новая коллекция"; else -> "Новая категория"
             } else null,
-            onAction={if(authorized())editor=""})
+            onAction={if(authorized()){if(kind=="COLLECTION")createType=true else editor=""}})
         if(kind=="PERSON" && peopleGrid) LazyVerticalGrid(GridCells.Fixed(3),Modifier.weight(1f),
             horizontalArrangement=Arrangement.spacedBy(6.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
             items(visible,key={it.id}) {row ->

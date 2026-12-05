@@ -7,28 +7,40 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.domenota.arcanum.database.*
-import kotlinx.coroutines.CancellationException
 
 @Composable
 internal fun SeriesSeasonHeader(catalog:CatalogDatabase,group:DirectoryRow,authorized:()->Boolean,season:Int?,onSeason:(Int?)->Unit){
-    var seasons by remember(group.id){mutableStateOf(emptyList<Int>())}
+    if(!authorized())return
+    val dao=catalog.relationsDao()
+    val seasons by remember(group.id){dao.seriesSeasonNumbers(group.id)}.collectAsState(emptyList())
+    val progress by remember(group.id){dao.seriesProgress(group.id)}.collectAsState(SeriesProgress(0,0))
+    val first by remember(group.id){dao.seriesFirstEpisode(group.id)}.collectAsState(null)
+    val context=LocalContext.current
+    val photos=remember(context,catalog){PrivatePhotos(context,authorized)}
+    DisposableEffect(photos){onDispose{photos.clearMemory()}}
     var menu by remember{mutableStateOf(false)}
-    LaunchedEffect(group.id,group.count){
-        try {
-            requireCatalogAccess(authorized)
-            seasons=catalog.relationsDao().seriesSeasonNumbers(group.id)
-            requireCatalogAccess(authorized)
-        }catch(c:CancellationException){throw c}catch(_:Exception){seasons=emptyList()}
-    }
-    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-        Text("${seasons.size} сезонов · ${group.count} материалов",style=MaterialTheme.typography.bodySmall,modifier=Modifier.weight(1f))
-        Box{
-            TextButton(onClick={menu=true}){Text(season?.let{"Сезон $it"} ?: "Все сезоны");Icon(Icons.Outlined.ArrowDropDown,null)}
-            DropdownMenu(menu,{menu=false}){
-                DropdownMenuItem(text={Text("Все сезоны")},onClick={onSeason(null);menu=false})
-                seasons.forEach{n->DropdownMenuItem(text={Text("Сезон $n")},onClick={onSeason(n);menu=false})}
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                Surface(Modifier.width(90.dp).aspectRatio(1.5f),shape=MaterialTheme.shapes.small,color=MaterialTheme.colorScheme.surfaceVariant){
+                    Box(contentAlignment=Alignment.Center){first?.let{PrivateMediaThumbnail(it,photos,ContentScale.Crop){}} ?: Icon(Icons.Outlined.VideoLibrary,null)}
+                }
+                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                    Text("${seasons.size} сезонов · ${progress.episodes} серий")
+                    Text("Просмотрено: ${progress.watched} / ${progress.episodes}",style=MaterialTheme.typography.bodySmall)
+                    if(progress.episodes>0)LinearProgressIndicator(progress={ (progress.watched.toFloat()/progress.episodes).coerceIn(0f,1f) },modifier=Modifier.fillMaxWidth())
+                }
+            }
+            Box{
+                TextButton(onClick={menu=true}){Text(season?.let{"Сезон $it"} ?: "Все сезоны");Icon(Icons.Outlined.ArrowDropDown,null)}
+                DropdownMenu(menu,{menu=false}){
+                    DropdownMenuItem(text={Text("Все сезоны")},onClick={onSeason(null);menu=false})
+                    seasons.forEach{n->DropdownMenuItem(text={Text("Сезон $n")},onClick={onSeason(n);menu=false})}
+                }
             }
         }
     }

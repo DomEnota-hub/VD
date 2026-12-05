@@ -41,10 +41,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * ML GalleryMediaViewer.kt @ 7f72377bd6c7be8d2264d8825a19350246047de5:
- * black scaffold, date header, four original action icons (editor removed), horizontal
- * pager, settled-page-only video, same LocalVideoPlayer and ZoomablePhoto.
- * Catalog window, ownership and export are the only private-app adapters.
+ * ML 1.7.250 gallery chrome @ 38ced7faf658e82b8f486090f504bbda9804d592.
+ * Arcanum retains its protected file transport, session gate, AppSlider and catalog actions.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
@@ -56,6 +54,8 @@ internal fun ArcanumMediaViewer(
     onTrash: (() -> Unit)?, onMetadata: ((ViewerMetadataField) -> Unit)?,
     onSelect: (MediaEntity) -> Unit, onPosition: (Long, Long) -> Unit,
     playOnOpen: Boolean = false, onAutoNext: (() -> Unit)? = null,
+    onVideoNeighbor: ((Int,Boolean)->Unit)? = null,
+    hasPreviousVideo: Boolean = false, hasNextVideo: Boolean = false,
 ) {
     if (!authorized()) return
     val queue = remember(media, item) {
@@ -154,8 +154,8 @@ internal fun ArcanumMediaViewer(
                             playOnOpen,onAutoNext,verified,fullscreen,locked,{locked=it},{fullscreen=it},{landscape=it},
                             modifier=Modifier.fillMaxSize(),galleryPagingEnabled=true,
                             onControlsVisibilityChanged={chrome=it},
-                            onPreviousVideo=queue.take(page).lastOrNull{it.kind=="VIDEO"}?.let{target->{if(authorized())onSelect(target)}},
-                            onNextVideo=queue.drop(page+1).firstOrNull{it.kind=="VIDEO"}?.let{target->{if(authorized())onSelect(target)}},
+                            onPreviousVideo=if(hasPreviousVideo && onVideoNeighbor!=null){{playing->if(authorized())onVideoNeighbor(-1,playing)}} else null,
+                            onNextVideo=if(hasNextVideo && onVideoNeighbor!=null){{playing->if(authorized())onVideoNeighbor(1,playing)}} else null,
                             repeatOne=repeatOne,requestedSpeed=speed,onAudioTrackCountChanged={audioTrackCount=it},
                             galleryCommand=command,menuOpen=menu)
                         else Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
@@ -190,6 +190,7 @@ internal fun ArcanumMediaViewer(
                             "info" -> {menu=false;info=true}
                             "album" -> {menu=false;onMetadata?.invoke(ViewerMetadataField.COLLECTIONS)}
                             "aspect","time","tracks" -> {menu=false;commandSeq++;command=commandSeq to action}
+                            else -> Unit
                         }
                     })
             }
