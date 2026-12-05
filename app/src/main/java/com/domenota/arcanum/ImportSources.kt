@@ -219,13 +219,14 @@ internal data class RejectedSource(val uri: String, val reason: SourceRejection)
 internal data class DocumentSelection(val accepted: List<ImportSource>, val rejected: List<RejectedSource>,
                                       val temporaryUris: Set<String> = emptySet())
 
-/** ACTION_OPEN_DOCUMENT rather than GET_CONTENT; only read access is requested. */
-internal fun documentPickerIntent(): Intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+/** Default picker remains read-only. Import may request optional exact document write grants; persist them only after explicit MOVE. */
+internal fun documentPickerIntent(allowMoveWrite: Boolean = false): Intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
     addCategory(Intent.CATEGORY_OPENABLE)
     type = "*/*"
     putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*", "application/pdf"))
     putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+    if(allowMoveWrite)addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
 }
 
 internal fun documentResultUris(data: Intent): List<Uri> = linkedSetOf<Uri>().apply {

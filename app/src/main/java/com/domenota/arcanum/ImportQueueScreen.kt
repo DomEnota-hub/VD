@@ -145,9 +145,10 @@ internal fun ImportQueueScreen(
     LaunchedEffect(automaticBatch,selected,summary,nextMove,runs) {
         val value=summary
         val candidate=nextMove
-        if(automaticBatch!=null && automaticBatch==selected && candidate?.batchId==selected &&
-            candidate.sourceUri.startsWith("content://media/") && android.os.Build.VERSION.SDK_INT>=30 &&
-            TransferAcceptance.EXTERNAL_SOURCE_REMOVAL && value?.runState=="READY" &&
+        if(automaticBatch!=null && automaticBatch==selected && candidate!=null && candidate.batchId==selected &&
+            ((candidate.sourceUri.startsWith("content://media/") && android.os.Build.VERSION.SDK_INT>=30) ||
+                AndroidMoveSources(context,com.domenota.arcanum.database.SourceRemovalRoute.DOCUMENT).hasDocumentWrite(candidate.sourceUri)) &&
+            TransferAcceptance.EXTERNAL_SOURCE_REMOVAL && value!=null && value.runState=="READY" &&
             value.queuedCount+value.copyingCount+value.verifiedCount+value.committedCount==0 &&
             value.duplicateCount==0 && runs.none{it.batchId==selected} && isAuthorized())onAutoFinish?.invoke(candidate)
     }
@@ -225,7 +226,7 @@ internal fun ImportQueueScreen(
                     }
                     if (value.mode == "MOVE" && value.moveWaitingCount > value.duplicateCount &&
                         nextMove == null && retainable == null && TransferAcceptance.EXTERNAL_SOURCE_REMOVAL)
-                        Text("Перенос ожидает проверки результата или восстановления доступа. Неизвестный результат не повторяется автоматически.",
+                        Text("Требуется проверка переноса",
                             style = MaterialTheme.typography.bodySmall)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -244,7 +245,7 @@ internal fun ImportQueueScreen(
                     Column(Modifier.fillMaxWidth()) {
                         Text(item.originalName, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(stringResource(importStatus(item, value?.mode)), style = MaterialTheme.typography.bodySmall)
-                        if(item.seriesIssue!=null)Text("Видео сохранено, но номер серии не назначен. Проверьте сериал в каталоге.",
+                        if(item.seriesIssue!=null)Text("Номер серии не назначен",
                             style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.error)
                         if (item.state == "FAILED" || (item.state == "CATALOG_COMMITTED" && item.errorCode != null)) {
                             CatalogAction(Icons.Outlined.Refresh,stringResource(R.string.import_retry),enabled=!busy && active==null){action {onRetry(id,item.id)}}

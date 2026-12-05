@@ -51,6 +51,15 @@ class ImportSourcesTest {
         assertEquals(0, intent.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
     }
 
+    @Test fun movePickerMayRequestScopedWriteButDefaultIsReadOnly() {
+        val intent=documentPickerIntent(allowMoveWrite=true)
+        assertTrue(intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION!=0)
+        assertTrue(intent.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION!=0)
+        assertTrue(intent.flags and Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION!=0)
+        assertTrue(intent.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE,false))
+        assertEquals(0,documentPickerIntent().flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+    }
+
     @Test fun resultDeduplicatesDataAndClipItemsInOrder() {
         val a = Uri.parse("content://test/a")
         val b = Uri.parse("content://test/b")

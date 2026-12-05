@@ -357,10 +357,9 @@ internal fun ImportConfirmationDialog(summary: SourceSummary, busy: Boolean,
                         Text(stringResource(if (option == ImportMode.MOVE) R.string.import_move else R.string.import_copy))
                     }
                 }
-                Text(stringResource(if (mode != ImportMode.MOVE) R.string.import_copy_notice
-                    else if (TransferAcceptance.EXTERNAL_SOURCE_REMOVAL) R.string.import_move_active_notice
-                    else R.string.import_move_notice),
-                    style = MaterialTheme.typography.bodySmall)
+                if(mode==ImportMode.MOVE)Text(if(TransferAcceptance.EXTERNAL_SOURCE_REMOVAL)
+                    "Проверенные исходники будут удалены." else "Исходники сохранятся.",
+                    style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 if(onBatchConfirm!=null)SettingsChoiceRow("Дубликаты",policy.name,
                     buildList {
                         if(TransferAcceptance.PRIVATE_SOURCE_REMOVAL)add("SKIP" to "Пропустить")
@@ -387,7 +386,7 @@ internal fun ImportConfirmationDialog(summary: SourceSummary, busy: Boolean,
         confirmButton = {
             Button(onClick = { if(onBatchConfirm!=null)onBatchConfirm(mode,plan,policy) else if(plan!=null)requireNotNull(onPlanConfirm).invoke(mode,plan) else onConfirm(mode) },
                 enabled = !busy && summary.count > 0 && (seriesId==null || plan!=null)) {
-                Text(stringResource(R.string.import_enqueue))
+                Text(if(mode==ImportMode.MOVE)"Переместить" else "Копировать")
             }
         },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) {

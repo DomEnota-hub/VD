@@ -57,6 +57,11 @@ internal class AndroidMoveSources(context: Context, override val route: SourceRe
         return DocumentsContract.getDocumentId(uri)
     }
 
+    fun hasDocumentWrite(uri:String):Boolean {
+        if(route!=SourceRemovalRoute.DOCUMENT)return false
+        return try {document(Uri.parse(uri));true}catch(_:Exception){false}
+    }
+
     @RequiresApi(30)
     private fun media(uri: Uri): Pair<String, Long> {
         require(uri.scheme == "content" && uri.authority == MediaStore.AUTHORITY &&
@@ -339,19 +344,41 @@ internal class MoveCompletion(private val db: CatalogDatabase, private val files
      * private data; never replay an uncertain provider side effect.
      */
     suspend fun completeDocument(itemId: String, source: AndroidMoveSources): Boolean =
+        TransferCoordinator.consumer.withLock { completeDocumentLocked(itemId,source) }
+
+    /** Only exact persisted read/write grants; do not prompt or delete unsupported sources. */
+    suspend fun completeDocumentBatch(batchId:String,source:AndroidMoveSources):Pair<Int,Int> =
         TransferCoordinator.consumer.withLock {
-            access(); check(removalEnabled()) { "MOVE_NOT_ENABLED" }
-            require(source.route == SourceRemovalRoute.DOCUMENT)
-            val prepared = prepareLocked(itemId, source)
-            recheckPrepared(prepared)
-            check(db.sourceRemovalDao().markExecuting(prepared.attemptId) == 1)
-            val observed = try {
-                if (source.deleteWritableDocument(prepared.item.sourceUri, prepared.revision, ::access))
-                    SourceRemovalOutcome.REMOVED_VERIFIED else SourceRemovalOutcome.INDETERMINATE
-            } catch (c: CancellationException) { throw c }
-            catch (_: Exception) { SourceRemovalOutcome.INDETERMINATE }
-            finishLocked(prepared, observed)
+            access();check(removalEnabled());require(source.route==SourceRemovalRoute.DOCUMENT)
+            val rows=db.importDao().documentMoveCandidates(batchId,500)
+            val eligible=rows.filter{source.hasDocumentWrite(it.sourceUri)}
+            check(eligible.isNotEmpty()) {"DOCUMENT_WRITE_REQUIRED"}
+            var removed=0
+            for(row in eligible) {
+                access()
+                try {if(completeDocumentLocked(row.id,source))removed++}
+                catch(c:CancellationException){throw c}
+                catch(_:Exception){ /* Keep both copies on an unverified source. */ }
+            }
+            removed to rows.size
         }
+
+    private suspend fun completeDocumentLocked(itemId:String,source:AndroidMoveSources):Boolean {
+        access();check(removalEnabled()) {"MOVE_NOT_ENABLED"}
+        require(source.route==SourceRemovalRoute.DOCUMENT)
+        val prepared=prepareLocked(itemId,source)
+        recheckPrepared(prepared)
+        check(db.sourceRemovalDao().markExecuting(prepared.attemptId)==1)
+        val observed=try {
+            if(source.deleteWritableDocument(prepared.item.sourceUri,prepared.revision,::access))
+                SourceRemovalOutcome.REMOVED_VERIFIED else SourceRemovalOutcome.INDETERMINATE
+        }catch(c:CancellationException){
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                db.sourceRemovalDao().recordOutcome(prepared.attemptId,SourceRemovalOutcome.INDETERMINATE,System.currentTimeMillis())
+            };throw c
+        }catch(_:Exception){SourceRemovalOutcome.INDETERMINATE}
+        return finishLocked(prepared,observed)
+    }
 
     /**
      * Called ONLY by the live, correlated OS ActivityResult owner, after

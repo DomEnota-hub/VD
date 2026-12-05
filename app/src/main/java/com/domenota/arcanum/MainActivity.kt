@@ -299,7 +299,8 @@ class MainActivity : FragmentActivity() {
                                     onFinishMove = { row ->
                                         if (canUseImportUi() && moveOwner.reconciled && !moveOwner.busy && moveOwner.prepared == null) {
                                             moveOwner.target = row
-                                            if (Uri.parse(row.sourceUri).authority == "media" && Build.VERSION.SDK_INT >= 30) confirmMove()
+                                            if ((Uri.parse(row.sourceUri).authority == "media" && Build.VERSION.SDK_INT >= 30) ||
+                                                AndroidMoveSources(this@MainActivity,SourceRemovalRoute.DOCUMENT).hasDocumentWrite(row.sourceUri)) confirmMove()
                                         }
                                     },
                                     onSkipMove = ::skipMove,onSkipDuplicate=::skipDuplicate,onCancelQueued=::cancelQueued,
@@ -428,11 +429,9 @@ class MainActivity : FragmentActivity() {
                             moveOwner.writeResult = null
                         }
                         val source = AndroidMoveSources(this@MainActivity, SourceRemovalRoute.DOCUMENT)
-                        val success = moveCompletion().completeDocument(row.id, source)
-                        moveOwner.target = null
-                        moveOwner.message = if (success) "Перенос завершён. Исходник удалён после проверки."
-                            else "Перенос не подтверждён. Материал сохранён; исходник не удаляйте вручную без проверки."
-                        if (success && canUseImportUi()) resumeImport(row.batchId)
+                        val (removed,total)=moveCompletion().completeDocumentBatch(row.batchId,source)
+                        moveOwner.target=null
+                        moveOwner.message="Перемещено: $removed из $total"
                     }
                     else -> moveOwner.message = "Провайдер или версия Android не поддерживают безопасный маршрут. Оригинал сохранён."
                 }
@@ -493,7 +492,7 @@ class MainActivity : FragmentActivity() {
         importNotice = null
         // SAF is an external Activity: the ordinary background/lock policy stays intact.
         // On return the opaque result is shown only after a fresh authorized foreground.
-        try { documentLauncher.launch(documentPickerIntent()) }
+        try { documentLauncher.launch(documentPickerIntent(allowMoveWrite=TransferAcceptance.EXTERNAL_SOURCE_REMOVAL)) }
         catch (_: Exception) { importNotice = R.string.import_picker_failed }
     }
 
@@ -505,6 +504,9 @@ class MainActivity : FragmentActivity() {
         require(selectedUris.containsAll(temporaryUris))
         if (importInbox.authorizedRequest(::canUseImportUi)?.id != request.id) throw ImportAccessDenied()
         val app = application as ArcanumApplication
+        if(mode==com.domenota.arcanum.database.ImportMode.MOVE && TransferAcceptance.EXTERNAL_SOURCE_REMOVAL)
+            request.persistConfirmedMoveWrites(this,selectedUris,::canUseImportUi)
+        if(!canUseImportUi())throw ImportAccessDenied()
         ImportPolicyStore(app).record(request.id,policy)
         val batch = ImportSelectionQueue(app.catalog.importDao(), ::canUseImportUi)
             .enqueue(sources, mode, requestId = request.id,series=series)

@@ -39,6 +39,20 @@ internal enum class IncomingImportKind { DOCUMENTS, SHARE }
 internal class IncomingImport internal constructor(val kind: IncomingImportKind, intent: Intent) {
     val id: String = UUID.randomUUID().toString()
     private val payload = Intent(intent)
+    /** Scoped permission only: no write grant from incoming shares or unselected documents. */
+    fun persistConfirmedMoveWrites(context: android.content.Context,selected: Set<String>,authorized:()->Boolean) {
+        if(kind!=IncomingImportKind.DOCUMENTS || !authorized())return
+        val required=Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        if(payload.flags and required!=required || payload.flags and Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION==0)return
+        for(uri in documentResultUris(payload)) {
+            if(!authorized())throw ImportAccessDenied()
+            if(uri.toString() !in selected || uri.authority!="com.android.externalstorage.documents" ||
+                !android.provider.DocumentsContract.isDocumentUri(context,uri))continue
+            try {context.contentResolver.takePersistableUriPermission(uri,required)}
+            catch(_:SecurityException){ /* No grant: the original must remain until separately authorized. */ }
+            catch(_:IllegalArgumentException){ /* Unsupported document provider. */ }
+        }
+    }
     suspend fun resolve(documents: DocumentSources): DocumentSelection =
         when (kind) {
             IncomingImportKind.DOCUMENTS -> documents.readResult(payload)

@@ -66,6 +66,15 @@ abstract class ImportDao {
         ORDER BY i.ordinal LIMIT :limit""")
     abstract suspend fun mediaMoveCandidates(batchId: String, limit: Int): List<ImportItemEntity>
 
+    @Query("""SELECT i.* FROM import_items i JOIN import_batches b ON b.id=i.batchId JOIN media m ON m.id=i.id
+        WHERE b.id=:batchId AND b.mode='MOVE' AND b.runState='READY'
+        AND i.state='SOURCE_RETAINED' AND i.errorCode='SOURCE_DELETE_NOT_ENABLED'
+        AND i.sourceUri LIKE 'content://com.android.externalstorage.documents/document/%' AND m.trashedAt IS NULL
+        AND m.sha256=i.verifiedSha256 AND m.sizeBytes=i.verifiedSize
+        AND NOT EXISTS (SELECT 1 FROM source_removal_attempts a WHERE a.itemId=i.id)
+        ORDER BY i.ordinal LIMIT :limit""")
+    abstract suspend fun documentMoveCandidates(batchId:String,limit:Int):List<ImportItemEntity>
+
     @Query("""SELECT i.* FROM import_items i JOIN import_batches b ON b.id=i.batchId
         WHERE b.id=:batchId AND b.mode='MOVE' AND b.runState='READY'
         AND i.state='SOURCE_RETAINED' AND i.errorCode='SOURCE_DELETE_NOT_ENABLED'
