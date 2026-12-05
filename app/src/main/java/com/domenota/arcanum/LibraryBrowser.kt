@@ -317,7 +317,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
             is LoadState.Error -> TextButton(onClick = { media.retry() }) {
                 Text(stringResource(R.string.import_retry))
             }
-            is LoadState.NotLoading -> if (media.itemCount == 0) ArcanumEmptyState(
+            is LoadState.NotLoading -> if (media.itemCount == 0) Box(Modifier.fillMaxWidth().weight(1f),contentAlignment=Alignment.Center) { ArcanumEmptyState(
                 title=if(!hasSearchConstraints && nestedContext) "Нет связанных материалов" else stringResource(if(hasSearchConstraints) R.string.library_no_matches else if(section==LibraryScope.ALL) R.string.empty_library else R.string.empty_section),
                 description="",
                 icon=when(section){
@@ -325,9 +325,9 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                     LibraryScope.CONTINUE->Icons.Outlined.PlayCircleOutline
                     LibraryScope.TRASH->Icons.Outlined.DeleteOutline
                     else->Icons.Outlined.GridView
-                })
+                }) }
         }
-        LazyVerticalGrid(columns = GridCells.Fixed(if (feed || seriesContext) 1 else columns), state=gridState, modifier = Modifier.fillMaxWidth().weight(1f),
+        if(media.itemCount>0 || media.loadState.refresh !is LoadState.NotLoading) LazyVerticalGrid(columns = GridCells.Fixed(if (feed || seriesContext) 1 else columns), state=gridState, modifier = Modifier.fillMaxWidth().weight(1f),
             verticalArrangement = Arrangement.spacedBy(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(media.itemCount, key = media.itemKey { it.id }) { index ->
                 val item = media[index]

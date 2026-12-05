@@ -2,6 +2,7 @@ package com.domenota.arcanum
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -34,6 +35,7 @@ internal fun DirectoryMaterialPicker(catalog:CatalogDatabase,kind:String,group:D
     val scope=rememberCoroutineScope()
     val serial=kind=="COLLECTION" && group.kind=="SERIES"
     var term by remember{mutableStateOf("")}
+    var searchOpen by remember{mutableStateOf(false)}
     var mediaKind by remember{mutableStateOf(if(serial)LibraryKind.VIDEO else LibraryKind.ALL)}
     var busy by remember{mutableStateOf(false)}
     var failed by remember{mutableStateOf(false)}
@@ -59,25 +61,33 @@ internal fun DirectoryMaterialPicker(catalog:CatalogDatabase,kind:String,group:D
         }
     }
     fun close(){action{catalog.selectionDao().clear(session);onClose()}}
-    Dialog(onDismissRequest=::close,properties=DialogProperties(usePlatformDefaultWidth=false,securePolicy=SecureFlagPolicy.Inherit)){
+    Dialog(onDismissRequest=::close,properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false,securePolicy=SecureFlagPolicy.Inherit)){
         Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background){
-            Column(Modifier.fillMaxSize().safeDrawingPadding().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 Row(verticalAlignment=Alignment.CenterVertically){
                     IconButton(onClick=::close,enabled=!busy){Icon(Icons.Outlined.Close,"Закрыть")}
                     Column(Modifier.weight(1f)){
                         Text("Добавить материалы",style=MaterialTheme.typography.titleMedium)
-                        Text(group.name,style=MaterialTheme.typography.bodySmall)
                     }
+                    IconButton(onClick={searchOpen=!searchOpen},enabled=!busy){Icon(Icons.Outlined.Search,"Поиск")}
                     IconButton(enabled=!busy,onClick={action{BulkCatalog(catalog,authorized).selectAll(session,query)}}){Icon(Icons.Outlined.SelectAll,"Выбрать все по фильтру")}
                 }
-                OutlinedTextField(term,{term=it.take(200)},singleLine=true,placeholder={Text("Поиск")},modifier=Modifier.fillMaxWidth(),enabled=!busy)
-                if(!serial)Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    Surface(shape=androidx.compose.foundation.shape.RoundedCornerShape(12.dp),color=MaterialTheme.colorScheme.surfaceVariant) {
+                        Row(Modifier.padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                            Icon(directoryIcon(kind),null,tint=MaterialTheme.colorScheme.primary,modifier=Modifier.size(18.dp))
+                            Text(group.name,color=MaterialTheme.colorScheme.primary,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+                if(searchOpen || term.isNotBlank()) OutlinedTextField(term,{term=it.take(200)},singleLine=true,placeholder={Text("Поиск")},modifier=Modifier.fillMaxWidth(),enabled=!busy)
+                if(!serial)Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
                     LibraryKind.entries.filter{kind=="TAG" || it!=LibraryKind.PDF}.forEach{option->
                         FilterChip(mediaKind==option,{mediaKind=option},{Text(when(option){LibraryKind.ALL->"Все";LibraryKind.IMAGE->"Фото";LibraryKind.VIDEO->"Видео";LibraryKind.PDF->"PDF"})},enabled=!busy)
                     }
                 }
                 if(failed)Text("Не удалось выполнить операцию",color=MaterialTheme.colorScheme.error)
-                LazyVerticalGrid(GridCells.Fixed(3),Modifier.weight(1f),horizontalArrangement=Arrangement.spacedBy(4.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                LazyVerticalGrid(GridCells.Adaptive(104.dp),Modifier.weight(1f),horizontalArrangement=Arrangement.spacedBy(4.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
                     items(paged.itemCount,key=paged.itemKey{it.id}){index->
                         paged[index]?.let{item->
                             Card(Modifier.clickable(enabled=!busy){action{catalog.selectionDao().toggle(session,item.id,authorized)}}){

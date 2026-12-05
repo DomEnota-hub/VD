@@ -83,8 +83,20 @@ internal class DiagnosticDisk(private val directory: File, private val maxBytes:
         }.sortedBy { it.time }
 
     @Synchronized fun clear() {
-        listOf(previous, current, crash).forEach { if (it.exists()) check(it.delete()) }
+        listOf(previous, current, crash, File(directory,"crash-detail.txt"), File(directory,"crash-detail.tmp")).forEach { if (it.exists()) check(it.delete()) }
     }
+
+    fun writeCrashDetails(text: String) {
+        if (!directory.isDirectory && !directory.mkdirs()) return
+        val target = File(directory, "crash-detail.txt")
+        val temp = File(directory, "crash-detail.tmp")
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        if (bytes.size > 65536) return
+        FileOutputStream(temp, false).use { it.write(bytes); it.fd.sync() }
+        java.nio.file.Files.move(temp.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+    }
+
+    fun crashDetails(): String? = File(directory, "crash-detail.txt").takeIf { it.isFile && it.length() <= 65536 }?.readText(Charsets.UTF_8)
 
     fun readExtended(): Boolean = File(directory, "extended").isFile
     fun writeExtended(value: Boolean) {
@@ -100,6 +112,7 @@ internal class DiagnosticDisk(private val directory: File, private val maxBytes:
  * changes authorization, transfer outcomes or the ability to keep an original.
  */
 internal class DiagnosticJournal(private val disk: DiagnosticDisk) {
+    private val breadcrumbs = java.util.concurrent.atomic.AtomicReference<List<DiagnosticEntry>>(emptyList())
     private val dropped = AtomicLong(0)
     private val epoch = AtomicLong(0)
     private val writeLock = Any()
@@ -114,6 +127,7 @@ internal class DiagnosticJournal(private val disk: DiagnosticDisk) {
         if (verbose && !extended) return
         val operation = batch?.let { runCatching { UUID.fromString(it) }.getOrNull() }
         val entry = DiagnosticEntry(System.currentTimeMillis(), area, event, operation, value, total, durationMs)
+        breadcrumbs.updateAndGet { (it + entry).takeLast(48) }
         val generation = epoch.get()
         runCatching { writer.execute {
             synchronized(writeLock) {
@@ -126,6 +140,42 @@ internal class DiagnosticJournal(private val disk: DiagnosticDisk) {
     fun snapshot(): List<DiagnosticEntry> = disk.snapshot()
     fun droppedCount(): Long = dropped.get()
     fun setExtended(value: Boolean) { disk.writeExtended(value); extended = value }
-    fun clear() = synchronized(writeLock) { epoch.incrementAndGet(); disk.clear(); dropped.set(0); Unit }
-    fun markCrash() { runCatching { disk.markCrash(System.currentTimeMillis()) } }
+    fun clear() = synchronized(writeLock) { epoch.incrementAndGet(); disk.clear(); breadcrumbs.set(emptyList()); dropped.set(0); Unit }
+    fun crashDetails(): String? = runCatching { disk.crashDetails() }.getOrNull()
+    fun markCrash(error: Throwable? = null, mainThread: Boolean = false) {
+        runCatching { disk.markCrash(System.currentTimeMillis()) }
+        if(error == null)return
+        runCatching {
+            val safe = Regex("[A-Za-z0-9_.$<>-]{1,240}")
+            fun token(s:String?) = s?.takeIf { safe.matches(it) } ?: "unknown"
+            fun technicalClass(s:String):String = if(listOf("com.domenota.arcanum.","android.","androidx.","java.","javax.","kotlin.","kotlinx.","dalvik.","libcore.","org.sqlite.","io.legere.").any {s.startsWith(it)}) token(s) else "external"
+            val seen = java.util.IdentityHashMap<Throwable,Boolean>()
+            val body = buildString {
+                appendLine("time=" + System.currentTimeMillis())
+                appendLine("thread=" + if(mainThread) "main" else "background")
+                var cause:Throwable?=error
+                repeat(6) {
+                    val current=cause ?: return@repeat
+                    if(seen.put(current,true)!=null){cause=null;return@repeat}
+                    appendLine("exception=" + technicalClass(current.javaClass.name))
+                    val message=current.message.orEmpty()
+                    val reason=when {
+                        message.contains("LayoutNode should be attached to an owner")->"COMPOSE_LAYOUT_DETACHED"
+                        message.contains("ENOSPC")->"NO_SPACE"
+                        current is SecurityException->"PERMISSION_OR_ACCESS"
+                        else->"UNCLASSIFIED"
+                    }
+                    appendLine("reason="+reason)
+                    current.stackTrace.take(32).forEach {frame->
+                        val cls=technicalClass(frame.className)
+                        appendLine(cls+"."+(if(cls=="external") "unknown" else token(frame.methodName))+":"+frame.lineNumber)
+                    }
+                    cause=current.cause
+                }
+                appendLine("recent_events:")
+                breadcrumbs.get().forEach {appendLine(it.encode())}
+            }
+            disk.writeCrashDetails(body)
+        }
+    }
 }

@@ -274,15 +274,15 @@ private fun DirectoryEditor(catalog: CatalogDatabase,kind: String,id: String,aut
         } catch(c: CancellationException) {throw c} catch(_: Exception) {error="Не удалось прочитать запись"}
     }
     if(kind=="COLLECTION") LaunchedEffect(dao,parentTerm) {dao.collections(catalogKey(parentTerm),200,0).collect {if(authorized()) parents=it.filter {r->r.id!=actualId && r.kind=="PLAIN"}}}
-    if(!discard && !choosePortrait)AssignmentDialog(onDismissRequest=::close,title={Text(if(id.isEmpty()) when(kind) {
+    if(!discard && !choosePortrait)AssignmentDialog(onDismissRequest=::close,compact=kind in setOf("TAG","PERSON","CATEGORY"),title={Text(if(id.isEmpty()) when(kind) {
         "TAG" -> "Новый тег"; "PERSON" -> "Новый человек"; "COLLECTION" -> "Новая коллекция"; else -> "Новая категория"
     } else when(kind) {
         "TAG" -> "Изменить тег"; "PERSON" -> "Изменить сведения"; "COLLECTION" -> "Изменить коллекцию"; else -> "Изменить категорию"
     })},
         text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(name,{name=it.take(120);dirty=true},label={Text("Название / имя")},enabled=ready && !saving,singleLine=true)
+            OutlinedTextField(name,{name=it.take(120);dirty=true},label={Text(if(kind=="PERSON")"Имя" else "Название")},enabled=ready && !saving,singleLine=true)
             if(kind in setOf("PERSON","COLLECTION")) OutlinedTextField(description,{description=it.take(if(kind=="PERSON")16000 else 8000);dirty=true},label={Text("Описание")},minLines=2,maxLines=5,enabled=!saving)
-            if(kind in setOf("TAG","PERSON")) OutlinedTextField(aliases,{aliases=it.take(maxOf(32000,aliases.length));dirty=true},label={Text("Псевдонимы")},minLines=2,maxLines=5,enabled=!saving)
+            if(kind=="PERSON") OutlinedTextField(aliases,{aliases=it.take(maxOf(32000,aliases.length));dirty=true},label={Text("Псевдонимы")},minLines=2,maxLines=5,enabled=!saving)
             if(kind=="PERSON")Row {
                 OutlinedButton(enabled=!saving,onClick={choosePortrait=true}) {Text(if(portrait==null)"Выбрать фото" else "Изменить фото")}
                 if(portrait!=null)CatalogAction(Icons.Outlined.DeleteOutline,"Убрать фото",enabled=!saving){portrait=null;dirty=true}

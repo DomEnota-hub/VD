@@ -58,7 +58,7 @@ internal fun SecuritySettingsScreen(
                 Text(stringResource(modeTitle), style = MaterialTheme.typography.titleLarge)
                 OutlinedButton(onClick = security::beginChange, enabled = enabled,
                     modifier = Modifier.fillMaxWidth()) {
-                        Icon(Icons.Outlined.Edit,null);Spacer(Modifier.width(8.dp));Text(stringResource(R.string.security_change_mode))
+                        Box(Modifier.size(24.dp)) { Icon(Icons.Outlined.Shield,null,Modifier.size(22.dp)); Surface(Modifier.align(Alignment.BottomEnd).size(12.dp),shape=androidx.compose.foundation.shape.CircleShape,color=MaterialTheme.colorScheme.surface) { Icon(Icons.Outlined.Settings,null,Modifier.fillMaxSize()) } };Spacer(Modifier.width(8.dp));Text(stringResource(R.string.security_change_mode))
                     }
                 if (access.mode.isProtected) Button(onClick = lock, enabled = enabled,
                     modifier = Modifier.fillMaxWidth()) {

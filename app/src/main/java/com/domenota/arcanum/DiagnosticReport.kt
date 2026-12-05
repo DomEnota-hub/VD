@@ -8,7 +8,7 @@ internal data class DiagnosticBuild(val version: String, val versionCode: Int,
     val commit: String, val sdk: Int, val model: String)
 
 internal fun diagnosticReport(format: DiagnosticFormat, build: DiagnosticBuild,
-    rows: List<DiagnosticEntry>, dropped: Long): String {
+    rows: List<DiagnosticEntry>, dropped: Long, crashDetails: String? = null): String {
     // Whitelist structure; only build metadata and the typed diagnostic vocabulary
     // are exported. No provider exception, raw stack trace, names or source URIs.
     fun quote(value: String) = buildString {
@@ -45,7 +45,7 @@ internal fun diagnosticReport(format: DiagnosticFormat, build: DiagnosticBuild,
                 append(",\"durationMs\":").append(row.durationMs?.toString() ?: "null")
                 append('}')
             }
-            append("]}\n")
+            append("],\"crashDetails\":").append(crashDetails?.let(::quote) ?: "null").append("}\n")
         } else {
             appendLine("# Arcanum — диагностика")
             appendLine()
@@ -55,6 +55,7 @@ internal fun diagnosticReport(format: DiagnosticFormat, build: DiagnosticBuild,
             appendLine("- Устройство: " + cell(build.model))
             appendLine("- Пропущено записей (текущий процесс): " + dropped)
             appendLine()
+            if(crashDetails!=null) { appendLine("## Последний сбой"); appendLine("```"); appendLine(crashDetails); appendLine("```") }
             appendLine("| Unix ms | Подсистема | Событие | Уровень | Операция | Значение | Всего | мс |")
             appendLine("|---|---|---|---|---|---|---|---|")
             rows.forEach { row ->

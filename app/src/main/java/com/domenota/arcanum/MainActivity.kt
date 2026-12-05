@@ -374,9 +374,12 @@ class MainActivity : FragmentActivity() {
                         if (canUseImportUi()) {
                             MoveConfirmation(moveOwner, ::confirmMove, ::grantMoveWrite,
                                 showMessage=!(queueOpen && moveOwner.target==null && moveOwner.messageBatch!=null))
-                            diagnosticMessage?.let { message -> AlertDialog(
-                                onDismissRequest={diagnosticMessage=null},title={Text("Диагностика")},text={Text(message)},
-                                confirmButton={TextButton(onClick={diagnosticMessage=null}){Text("Закрыть")}}) }
+                            diagnosticMessage?.let { message ->
+                                LaunchedEffect(message) {
+                                    android.widget.Toast.makeText(this@MainActivity,message,android.widget.Toast.LENGTH_SHORT).show()
+                                    diagnosticMessage=null
+                                }
+                            }
                         }
                         val request = importInbox.authorizedRequest(::canUseImportUi)
                         if (request != null) {

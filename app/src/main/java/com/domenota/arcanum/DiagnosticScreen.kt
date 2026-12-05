@@ -76,6 +76,7 @@ internal fun DiagnosticScreen(journal: DiagnosticJournal, authorized: () -> Bool
         if (dropped > 0) Text("Пропущено записей: $dropped", color = MaterialTheme.colorScheme.error)
         if (failed) Text("Журнал недоступен", color = MaterialTheme.colorScheme.error)
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if(!journal.crashDetails().isNullOrBlank())item { Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) { Text("Последний сбой",color=MaterialTheme.colorScheme.error); Text(journal.crashDetails().orEmpty(),style=MaterialTheme.typography.bodySmall) } } }
             items(filtered.take(limit)) { row ->
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

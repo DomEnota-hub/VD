@@ -28,20 +28,20 @@ import com.domenota.arcanum.database.DirectoryRow
 @Composable
 internal fun AssignmentDialog(onDismissRequest:()->Unit,title:@Composable ()->Unit,
     text:@Composable ()->Unit,confirmButton:@Composable ()->Unit,
-    dismissButton:(@Composable ()->Unit)?=null) {
+    dismissButton:(@Composable ()->Unit)?=null, compact:Boolean=false) {
     Dialog(onDismissRequest=onDismissRequest,properties=DialogProperties(
         usePlatformDefaultWidth=false,decorFitsSystemWindows=false,securePolicy=SecureFlagPolicy.Inherit)) {
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(12.dp),
             contentAlignment=Alignment.Center) {
-            Surface(modifier=Modifier.width(minOf(maxWidth,420.dp)).height(minOf(maxHeight,560.dp))
+            Surface(modifier=Modifier.width(minOf(maxWidth,420.dp)).then(if(compact) Modifier.heightIn(max=minOf(maxHeight,560.dp)) else Modifier.height(minOf(maxHeight,560.dp)))
                 .testTag("assignment_dialog"),shape=RoundedCornerShape(20.dp),
                 color=MaterialTheme.colorScheme.surface) {
-                Column(Modifier.fillMaxSize().padding(horizontal=20.dp,vertical=12.dp),
+                Column((if(compact) Modifier.fillMaxWidth() else Modifier.fillMaxSize()).padding(horizontal=20.dp,vertical=12.dp),
                     verticalArrangement=Arrangement.spacedBy(8.dp)) {
                     Box(Modifier.fillMaxWidth().testTag("assignment_title")) {
                         ProvideTextStyle(MaterialTheme.typography.titleLarge){title()}
                     }
-                    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())){text()}
+                    Column(Modifier.weight(1f,fill=!compact).fillMaxWidth().verticalScroll(rememberScrollState())){text()}
                     HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
                     Row(Modifier.fillMaxWidth().testTag("assignment_footer"),
                         horizontalArrangement=Arrangement.End,verticalAlignment=Alignment.CenterVertically) {

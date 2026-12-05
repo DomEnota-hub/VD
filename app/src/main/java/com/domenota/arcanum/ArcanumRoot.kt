@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.rememberScrollState
@@ -63,10 +64,13 @@ fun ArcanumRoot(
     var searchRequest by remember { mutableIntStateOf(0) }
     var createRequest by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
+    androidx.activity.compose.BackHandler(destination!=Destination.LIBRARY || drawer.isOpen || importExpanded) {
+        when { drawer.isOpen -> scope.launch { drawer.close() }; importExpanded -> importExpanded=false; else -> destination=Destination.LIBRARY }
+    }
     val context=androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(destination) {
         if(libraryAuthorized?.invoke()==true)(context.applicationContext as? ArcanumApplication)?.diagnostics?.record(
-            DiagnosticArea.UI,DiagnosticEvent.UI_DESTINATION,value=destination.ordinal.toLong(),verbose=true)
+            DiagnosticArea.UI,DiagnosticEvent.UI_DESTINATION,value=destination.ordinal.toLong())
     }
     LaunchedEffect(catalog,libraryAuthorized) {
         val gate=libraryAuthorized ?: return@LaunchedEffect
@@ -88,14 +92,14 @@ fun ArcanumRoot(
             val panel = MaterialTheme.colorScheme.surface
             val foreground = MaterialTheme.colorScheme.onSurface
             val accent = MaterialTheme.colorScheme.primary
-            ModalDrawerSheet(Modifier.fillMaxWidth(.85f).widthIn(max = 360.dp),
+            ModalDrawerSheet(Modifier.widthIn(max = 360.dp).fillMaxWidth(.85f),
                 drawerShape = RoundedCornerShape(0.dp), drawerContainerColor = panel,
                 drawerContentColor = foreground) {
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Image(painterResource(R.drawable.arcanum_logo), stringResource(R.string.personal_library), Modifier.size(44.dp))
+                        Image(painterResource(R.drawable.arcanum_logo), stringResource(R.string.personal_library), Modifier.size(44.dp).then(Modifier.clip(androidx.compose.foundation.shape.CircleShape)))
                         Spacer(Modifier.width(10.dp))
                         Text(stringResource(R.string.app_name), modifier = Modifier.weight(1f),
                             style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Medium, color = foreground)
@@ -120,7 +124,7 @@ fun ArcanumRoot(
                             NavigationDrawerItem(label={Text("Импорт")}, selected=false,
                                 onClick={scope.launch { drawer.close() }; onOpenImportQueue()},
                                 icon={Icon(Icons.Outlined.FileDownload,null)}, shape=RoundedCornerShape(12.dp),
-                                colors=NavigationDrawerItemDefaults.colors(unselectedContainerColor=Color.Transparent),
+                                colors=NavigationDrawerItemDefaults.colors(unselectedContainerColor=Color.Transparent, unselectedTextColor=foreground, unselectedIconColor=foreground),
                                 modifier=Modifier.height(48.dp))
                         }
                         destinations.forEach { item ->

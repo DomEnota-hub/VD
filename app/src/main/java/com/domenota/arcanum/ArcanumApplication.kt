@@ -17,7 +17,7 @@ class ArcanumApplication : Application() {
         diagnostics.record(DiagnosticArea.APP, DiagnosticEvent.PROCESS_STARTED)
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         if (previous != null) Thread.setDefaultUncaughtExceptionHandler { thread, error ->
-            diagnostics.markCrash()
+            diagnostics.markCrash(error, thread == android.os.Looper.getMainLooper().thread)
             previous.uncaughtException(thread, error)
         }
     }
