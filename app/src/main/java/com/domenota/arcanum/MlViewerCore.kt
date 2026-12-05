@@ -164,6 +164,14 @@ internal fun LocalVideoPlayer(
     onVideoOrientation: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     galleryPagingEnabled: Boolean = false,
+    onControlsVisibilityChanged: (Boolean) -> Unit = {},
+    onPreviousVideo: (() -> Unit)? = null,
+    onNextVideo: (() -> Unit)? = null,
+    repeatOne: Boolean = false,
+    requestedSpeed: Float = 1f,
+    onAudioTrackCountChanged: (Int) -> Unit = {},
+    galleryCommand: Pair<Int,String>? = null,
+    menuOpen: Boolean = false,
 ) {
     val context = LocalContext.current
     val latestPosition by rememberUpdatedState(onPosition)
@@ -212,6 +220,18 @@ internal fun LocalVideoPlayer(
     var scrubPositionMs by remember(uri) { mutableStateOf<Long?>(null) }
     var chromeVisible by remember(uri) { mutableStateOf(true) }
     var unlockVisible by remember(uri) { mutableStateOf(false) }
+    var controlRevision by remember(uri) { mutableStateOf(0) }
+    var trackCount by remember(uri) { mutableStateOf(0) }
+    var showTracks by remember(uri) { mutableStateOf(false) }
+    val liveVisibility by rememberUpdatedState(onControlsVisibilityChanged)
+    val liveTrackCount by rememberUpdatedState(onAudioTrackCountChanged)
+    LaunchedEffect(chromeVisible,controlsLocked) { liveVisibility(chromeVisible && !controlsLocked) }
+    LaunchedEffect(isPlaying,chromeVisible,controlsLocked,controlRevision,menuOpen,aspectPanelOpen,showTracks,showTimePicker) {
+        if(isPlaying && chromeVisible && !controlsLocked && !menuOpen && !aspectPanelOpen && !showTracks && !showTimePicker) {
+            delay(controllerTimeout.toLong())
+            chromeVisible=false
+        }
+    }
     var playerView by remember(uri, retryGeneration) { mutableStateOf<PlayerView?>(null) }
     val activity = remember(context) { context.findMlViewerActivity() }
     val playerWindow = (LocalView.current.parent as? DialogWindowProvider)?.window ?: activity?.window
@@ -246,9 +266,25 @@ internal fun LocalVideoPlayer(
             prepare()
         }
     }
+    LaunchedEffect(player,repeatOne) { player.repeatMode=if(repeatOne)Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF }
+    LaunchedEffect(player,requestedSpeed) { if(authorized())player.setPlaybackSpeed(requestedSpeed) }
+    LaunchedEffect(galleryCommand) {
+        if(authorized())when(galleryCommand?.second) {
+            "aspect" -> aspectPanelOpen=true
+            "time" -> if(playableDurationMs>0)showTimePicker=true
+            "tracks" -> if(trackCount>=2)showTracks=true
+        }
+    }
     var discontinuity by remember(player) { mutableStateOf(0) }
     DisposableEffect(player, lifecycleOwner, itemId) {
+        fun updateTracks(tracks: androidx.media3.common.Tracks) {
+            trackCount=tracks.groups.filter {it.type==C.TRACK_TYPE_AUDIO}.sumOf {group -> (0 until group.length).count {group.isTrackSupported(it)}}
+            liveTrackCount(trackCount)
+            if(trackCount<2)showTracks=false
+        }
+        updateTracks(player.currentTracks)
         val listener = object : Player.Listener {
+            override fun onTracksChanged(tracks: androidx.media3.common.Tracks) { updateTracks(tracks) }
             override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
                 discontinuity++
             }
@@ -375,10 +411,7 @@ internal fun LocalVideoPlayer(
         }
     }
 
-    LaunchedEffect(fullscreen, controlsLocked, playerView) {
-        if (controlsLocked) playerView?.hideController()
-        else playerView?.showController()
-    }
+    LaunchedEffect(controlsLocked) { if(!controlsLocked)chromeVisible=true }
     LaunchedEffect(controlsLocked) {
         unlockVisible = false
     }
@@ -396,9 +429,8 @@ internal fun LocalVideoPlayer(
     }
 
     fun toggleChrome() {
-        playerView?.let { view ->
-            if (view.isControllerFullyVisible) view.hideController() else view.showController()
-        }
+        chromeVisible=!chromeVisible
+        controlRevision++
     }
 
     if (showTimePicker) GoToTimeDialog(
@@ -407,28 +439,27 @@ internal fun LocalVideoPlayer(
         onDismiss = { showTimePicker = false },
         onSeek = { player.seekTo(it); showTimePicker = false },
     )
-    if (showPlayerSettings) AlertDialog(
-        onDismissRequest = { showPlayerSettings = false },
-        title = { Text("Настройки плеера") },
-        text = { Column(Modifier.verticalScroll(rememberScrollState())) {
-            TextButton(onClick = {
-                showPlayerSettings = false
-                showTimePicker = true
-            }, enabled = playableDurationMs > 0L) {
-                Icon(Icons.Rounded.AccessTime, contentDescription = null)
-                Text("  Перейти ко времени")
+    if(showTracks && trackCount>=2 && authorized()) AlertDialog(
+        onDismissRequest={showTracks=false},title={Text("Звуковые дорожки")},
+        text={Column(Modifier.verticalScroll(rememberScrollState())) {
+            TextButton(onClick={
+                if(authorized())player.trackSelectionParameters=player.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_AUDIO).build()
+                showTracks=false
+            }) {Text("Автоматический выбор")}
+            var ordinal=0
+            player.currentTracks.groups.filter {it.type==C.TRACK_TYPE_AUDIO}.forEach {group ->
+                (0 until group.length).filter {group.isTrackSupported(it)}.forEach {index ->
+                    ordinal++
+                    val format=group.getTrackFormat(index)
+                    val title=format.label ?: format.language?.takeUnless {it=="und"} ?: "Дорожка $ordinal"
+                    TextButton(onClick={
+                        if(authorized())player.trackSelectionParameters=player.trackSelectionParameters.buildUpon().setOverrideForType(
+                            androidx.media3.common.TrackSelectionOverride(group.mediaTrackGroup,index)).build()
+                        showTracks=false
+                    }) {Text(if(group.isTrackSelected(index))"✓ $title" else title)}
+                }
             }
-            TextButton(onClick = {
-                showPlayerSettings = false
-                playerView?.findViewById<android.view.View>(androidx.media3.ui.R.id.exo_settings)
-                    ?.performClick()
-            }) { Text("Настройки дорожек") }
-        } },
-        confirmButton = { TextButton(onClick = { showPlayerSettings = false }) {
-            Text("Закрыть")
-        } },
-    )
-
+        }},confirmButton={TextButton(onClick={showTracks=false}){Text("Закрыть")}})
     Box(
         modifier = modifier.background(androidx.compose.ui.graphics.Color.Black)
             .onSizeChanged { videoViewportSize = it },
@@ -439,62 +470,8 @@ internal fun LocalVideoPlayer(
                 PlayerView(viewContext).apply {
                     playerView = this
                     this.player = player
-                    useController = !controlsLocked
-                    setControllerAnimationEnabled(false)
-                    setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { visibility ->
-                        chromeVisible = visibility == android.view.View.VISIBLE
-                    })
-                    setControllerShowTimeoutMs(controllerTimeout)
-                    setShowRewindButton(false)
-                    setShowFastForwardButton(false)
-                    // Media3 restores the native button's alpha when playback state changes.
-                    // Keep its layout slot for adjacent buttons, but draw only our Compose icon.
-                    findViewById<android.view.View>(androidx.media3.ui.R.id.exo_play_pause)
-                        ?.apply { scaleX = 0f; scaleY = 0f }
-                    findViewById<android.view.View>(androidx.media3.ui.R.id.exo_settings)
-                        ?.visibility = android.view.View.GONE
+                    useController = false
                     resizeMode = videoResizeMode
-                    findViewById<android.view.View>(androidx.media3.ui.R.id.exo_controller)
-                        ?.setPadding(0, 0, 0, 0)
-                    viewTreeObserver.addOnGlobalLayoutListener {
-                        fun centerInPlayer(child: android.view.View): Offset {
-                            var x = child.width / 2f
-                            var y = child.height / 2f
-                            var node: android.view.View? = child
-                            while (node != null && node !== this) {
-                                x += node.left - node.scrollX
-                                y += node.top - node.scrollY
-                                node = node.parent as? android.view.View
-                            }
-                            return Offset(x, y)
-                        }
-                        findViewById<android.view.View>(androidx.media3.ui.R.id.exo_progress)
-                            ?.takeIf { it.height > 0 && it.width > 0 }?.let {
-                                val center = centerInPlayer(it)
-                                timelineTop = center.y - it.height / 2f
-                                timelineCenter = center
-                                timelineSize = IntSize(it.width, it.height)
-                                // ML's native slot is retained. The visible and interactive track is UI-001 AppSlider.
-                                it.alpha = 0f
-                                it.isEnabled = false
-                                it.isClickable = false
-                                it.importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-                            }
-                        findViewById<android.view.View>(androidx.media3.ui.R.id.exo_position)
-                            ?.takeIf { it.height > 0 }?.let { toolbarCenterY = centerInPlayer(it).y }
-                        val button = findViewById<android.view.View>(androidx.media3.ui.R.id.exo_play_pause)
-                        if (button != null && button.width > 0) {
-                            var x = button.width / 2f
-                            var y = button.height / 2f
-                            var node: android.view.View? = button
-                            while (node != null && node !== this) {
-                                x += node.left - node.scrollX
-                                y += node.top - node.scrollY
-                                node = node.parent as? android.view.View
-                            }
-                            nativePlayCenter = Offset(x, y)
-                        }
-                    }
                     setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
                     setBackgroundColor(android.graphics.Color.BLACK)
                 }
@@ -504,7 +481,7 @@ internal fun LocalVideoPlayer(
                 it.resizeMode = videoResizeMode
                 it.findViewById<AspectRatioFrameLayout>(androidx.media3.ui.R.id.exo_content_frame)
                     ?.setAspectRatio(forcedAspectRatio ?: sourceAspectRatio)
-                it.useController = !controlsLocked
+                it.useController = false
                 it.setControllerShowTimeoutMs(controllerTimeout)
             },
             modifier = Modifier.fillMaxSize(),
@@ -513,9 +490,7 @@ internal fun LocalVideoPlayer(
         // Touches above the timeline control chrome; the timeline remains native and draggable.
         if (!controlsLocked) {
             Box(Modifier.align(Alignment.TopCenter).fillMaxWidth()
-                .fillMaxHeight(if (chromeVisible && videoViewportSize.height > 0)
-                    ((timelineTop ?: (videoViewportSize.height * 0.60f)) /
-                        videoViewportSize.height).coerceIn(0f, 1f) else 1f)
+.fillMaxHeight()
                 .pointerInput(Unit) {
                     // Observe the first touch before drag slop, without consuming native taps.
                     awaitEachGesture {
@@ -598,7 +573,7 @@ internal fun LocalVideoPlayer(
                                             startPosition = player.currentPosition.coerceAtLeast(0L)
                                             scrubPositionMs = startPosition
                                             horizontalDistance = totalX
-                                            playerView?.showController()
+                                            run { chromeVisible=true;controlRevision++ }
                                         }
                                     }
                                     VideoGestureMode.BRIGHTNESS -> {
@@ -625,7 +600,7 @@ internal fun LocalVideoPlayer(
                                     val target = VideoScrubPolicy.target(startPosition,
                                         horizontalDistance, size.width, playableDurationMs)
                                     scrubPositionMs = target
-                                    playerView?.showController()
+                                    run { chromeVisible=true;controlRevision++ }
                                 }
                                 VideoGestureMode.BRIGHTNESS -> {
                                     verticalDistance = totalY
@@ -678,59 +653,27 @@ internal fun LocalVideoPlayer(
                     )
                 })
         }
-        // Cover the native progress slot with the already-audited round-thumb control.
-        if (!controlsLocked && chromeVisible && timelineCenter != null && timelineSize.width > 0) {
-            val center = requireNotNull(timelineCenter)
-            val density = LocalDensity.current
-            Box(Modifier.align(Alignment.TopStart).offset {
-                IntOffset((center.x - timelineSize.width / 2f).toInt(),
-                    (center.y - with(density) { 24.dp.toPx() }).toInt())
-            }.width(with(density) { timelineSize.width.toDp() }).height(48.dp),
-                contentAlignment = Alignment.Center) {
-                AppSlider(
-                    value = if (playableDurationMs > 0L) ((timelineDrag ?: timelinePosition).toDouble() /
-                        playableDurationMs).toFloat().coerceIn(0f, 1f) else 0f,
-                    onValueChange = { fraction ->
-                        if (authorized() && playableDurationMs > 0L) {
-                            timelineDrag = (fraction * playableDurationMs).toLong().coerceIn(0L, playableDurationMs)
-                            playerView?.showController()
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = playableDurationMs > 0L && authorized(),
-                    onValueChangeFinished = {
-                        if (authorized()) timelineDrag?.let(player::seekTo)
-                        timelineDrag = null
-                        playerView?.showController()
-                    },
-                    activeColor = androidx.compose.ui.graphics.Color.White,
-                    inactiveColor = androidx.compose.ui.graphics.Color.White.copy(alpha = .35f)
-                )
-            }
-        }
-        if (!controlsLocked && chromeVisible) IconButton(
-            onClick = {
-                if (!authorized()) return@IconButton
-                if (isPlaying) {
-                    player.pause()
-                } else {
-                    if (VideoPlayerUiPolicy.shouldRestartFromBeginning(playbackEnded)) {
-                        player.seekTo(0L)
-                        playbackEnded = false
+        GalleryVideoChrome(visible=chromeVisible,locked=controlsLocked,unlockVisible=false,
+            playing=isPlaying,positionMs=scrubPositionMs ?: timelinePosition,durationMs=playableDurationMs,
+            hasPrevious=onPreviousVideo!=null,hasNext=onNextVideo!=null,
+            onPlayPause={
+                if(authorized()) {
+                    if(player.isPlaying)player.pause() else {
+                        if(playbackEnded){player.seekTo(0);playbackEnded=false}
+                        player.play()
                     }
-                    player.play()
+                    controlRevision++
                 }
-            },
-            modifier = if (nativePlayCenter != null) Modifier.align(Alignment.TopStart)
-                .offset { IntOffset((nativePlayCenter!!.x - playButtonHalfPx).toInt(),
-                    (nativePlayCenter!!.y - playButtonHalfPx).toInt()) }.size(64.dp)
-            else Modifier.align(Alignment.Center).size(64.dp),
-        ) {
-            Icon(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                contentDescription = if (isPlaying) "Пауза" else "Воспроизвести",
-                tint = androidx.compose.ui.graphics.Color.White,
-                modifier = Modifier.size(36.dp))
-        }
+            },onPrevious={
+                if(authorized()) {
+                    if(player.currentPosition>3000L || onPreviousVideo==null)player.seekTo(0)
+                    else onPreviousVideo()
+                    controlRevision++
+                }
+            },onNext={if(authorized())onNextVideo?.invoke()},
+            onSeekTo={if(authorized()){player.seekTo(it);controlRevision++}},
+            onLockChange={if(authorized())onControlsLockedChange(it)},
+            centerControlsVisible=scrubPositionMs==null)
         if (!controlsLocked) scrubPositionMs?.let { position ->
             Text("${formatVideoTime(position)} / ${formatVideoTime(playableDurationMs)}",
                 color = androidx.compose.ui.graphics.Color.White,
@@ -754,82 +697,15 @@ internal fun LocalVideoPlayer(
                     MaterialTheme.shapes.medium).padding(10.dp))
         }
 
-        if (!controlsLocked && chromeVisible) Row(
-            modifier = Modifier.align(Alignment.TopEnd).offset {
-                IntOffset(0, ((toolbarCenterY ?: toolbarHalfPx) - toolbarHalfPx).toInt())
-            }.padding(end = 8.dp).height(40.dp),
-            horizontalArrangement = Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.size(40.dp).pointerInput(videoResizeMode, forcedAspectRatio) {
-                detectTapGestures(
-                    onLongPress = { aspectPanelOpen = true },
-                    onTap = {
-                        val current = aspectModes.indexOfFirst { it.second == videoResizeMode }
-                        val next = aspectModes[if (forcedAspectRatio != null) 0 else (current + 1) % aspectModes.size]
-                        forcedAspectRatio = null
-                        videoResizeMode = next.second
-                        aspectFeedback = next.first
-                        aspectFeedbackRequest++
-                    },
-                )
-            }, contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.AspectRatio, contentDescription = "Соотношение сторон. Удерживайте для списка",
-                    tint = androidx.compose.ui.graphics.Color.White)
-            }
-            IconButton(onClick = {
-                val next = when (playbackSpeed) {
-                    in 0f..1.0f -> 1.25f
-                    in 1.01f..1.25f -> 1.5f
-                    in 1.26f..1.5f -> 2f
-                    else -> 1f
-                }
-                player.setPlaybackSpeed(next)
-            }, modifier = Modifier.size(40.dp)) {
-                Text("${playbackSpeed}×",
-                    color = androidx.compose.ui.graphics.Color.White,
-                    style = MaterialTheme.typography.labelMedium)
-            }
-            IconButton(onClick = { showPlayerSettings = true }, modifier = Modifier.size(40.dp)) {
-                Icon(Icons.Rounded.SettingsIcon, contentDescription = "Настройки плеера",
-                    tint = androidx.compose.ui.graphics.Color.White)
-            }
-            IconButton(onClick = { onFullscreenChange(!fullscreen) }, modifier = Modifier.size(40.dp)) {
-                Icon(if (fullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-                    contentDescription = if (fullscreen) "В обычный режим" else "На весь экран",
-                    tint = androidx.compose.ui.graphics.Color.White)
-            }
-        }
-
         if (!controlsLocked) VideoFormatNotice(aspectFeedback, aspectFeedbackRequest,
             Modifier.align(Alignment.Center).offset(y = (-64).dp))
-        if (!controlsLocked && chromeVisible) IconButton(onClick = { onControlsLockedChange(true) },
-            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 12.dp).size(48.dp)) {
-            Icon(Icons.Rounded.LockOpen, contentDescription = "Заблокировать управление",
-                tint = androidx.compose.ui.graphics.Color.White)
-        }
-        if (controlsLocked) {
+        if(controlsLocked) {
             Box(Modifier.fillMaxSize().pointerInput(Unit) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    down.consume()
-                    var tapped = true
-                    do {
-                        val event = awaitPointerEvent()
-                        if (event.changes.size != 1) tapped = false
-                        event.changes.forEach { change ->
-                            if ((change.position - down.position).getDistance() >
-                                viewConfiguration.touchSlop) tapped = false
-                            change.consume()
-                        }
-                    } while (event.changes.any { it.pressed })
-                    if (tapped) unlockVisible = !unlockVisible
-                }
+                detectTapGestures(onTap={unlockVisible=!unlockVisible})
             })
-            if (unlockVisible) IconButton(onClick = { onControlsLockedChange(false) },
-                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 12.dp).size(48.dp)) {
-                Icon(Icons.Rounded.Lock, contentDescription = "Разблокировать управление",
-                    tint = androidx.compose.ui.graphics.Color.White)
+            if(unlockVisible)IconButton(onClick={if(authorized())onControlsLockedChange(false)},
+                modifier=Modifier.align(Alignment.CenterEnd).padding(end=16.dp).size(52.dp)) {
+                OutlinedVideoControlIcon(Icons.Rounded.Lock,"Разблокировать управление",Modifier.size(27.dp))
             }
         }
 
@@ -1017,6 +893,7 @@ internal fun ZoomablePhoto(
     modifier: Modifier = Modifier,
     showMetadata: Boolean = true,
     onTap: () -> Unit = {},
+    rotationDegrees: Int = 0,
 ) {
     if (!photos.canView()) return
     val context = LocalContext.current
@@ -1101,7 +978,7 @@ internal fun ZoomablePhoto(
             decoded != null -> {
                 val image = requireNotNull(decoded)
                 val transform = Modifier.fillMaxSize().testTag("photo_viewer_image").graphicsLayer {
-                    scaleX = scale;scaleY = scale;translationX = offset.x;translationY = offset.y
+                    scaleX = scale;scaleY = scale;translationX = offset.x;translationY = offset.y;rotationZ=rotationDegrees.toFloat()
                 }
                 val drawable=animation?.drawable
                 if(drawable!=null)AnimatedPhotoView(drawable,"Фото: ${item.originalName}",photos,transform)
