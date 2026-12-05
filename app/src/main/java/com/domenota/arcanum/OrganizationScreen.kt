@@ -129,22 +129,21 @@ internal fun MetadataEditor(item: MediaEntity, catalog: CatalogDatabase, authori
         ViewerMetadataField.TAGS->"Теги";ViewerMetadataField.COLLECTIONS->"Коллекции";ViewerMetadataField.PEOPLE->"Люди"
     })},text={Column(Modifier.heightIn(max=500.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         if(!ready && failure==null) Text("Загрузка…")
-        if(field==ViewerMetadataField.ALL) OutlinedTextField(title,{title=it.take(250);dirty=true},label={Text("Название; пустое — исходное имя")},enabled=ready && !saving,singleLine=true)
+        if(field==ViewerMetadataField.ALL) OutlinedTextField(title,{title=it.take(250);dirty=true},label={Text("Название")},enabled=ready && !saving,singleLine=true)
         // Existing descriptions remain in DB/search. No separate notes/passport workflow for photos/videos.
         if(field==ViewerMetadataField.ALL && item.kind=="PDF") OutlinedTextField(description,{description=it.take(8000);dirty=true},label={Text("Описание")},minLines=2,maxLines=5,enabled=ready && !saving)
-        if(field in setOf(ViewerMetadataField.ALL,ViewerMetadataField.CATEGORY)) {
+        if(item.kind!="PDF" && field in setOf(ViewerMetadataField.ALL,ViewerMetadataField.CATEGORY)) {
             OutlinedTextField(category,{category=it.take(120);dirty=true},label={Text("Категория")},enabled=ready && !saving,singleLine=true)
             MetadataSuggestions(catalog,"CATEGORY",category,authorized) {category=it;dirty=true}
         }
         if(field in setOf(ViewerMetadataField.ALL,ViewerMetadataField.TAGS)) {
-            Text("Теги",style=MaterialTheme.typography.labelLarge)
+            if(field==ViewerMetadataField.ALL)Text("Теги",style=MaterialTheme.typography.labelLarge)
             TagNameChoices(catalog,names,tagInput,{tagInput=it},ready && !saving,authorized) {updated->
                 tags=updated.joinToString("\n");dirty=true
             }
         }
-        if(field in setOf(ViewerMetadataField.ALL,ViewerMetadataField.COLLECTIONS)) MaterialLinkChoices(catalog,"COLLECTION",collections,authorized,!saving) {collections=it;dirty=true}
-        if(field in setOf(ViewerMetadataField.ALL,ViewerMetadataField.PEOPLE)) MaterialLinkChoices(catalog,"PERSON",people,authorized,!saving) {people=it;dirty=true}
-        Text("Изменяется только каталог. Файл остаётся в исходном качестве.",style=MaterialTheme.typography.bodySmall)
+        if(item.kind!="PDF" && field in setOf(ViewerMetadataField.ALL,ViewerMetadataField.COLLECTIONS)) MaterialLinkChoices(catalog,"COLLECTION",collections,authorized,!saving) {collections=it;dirty=true}
+        if(item.kind!="PDF" && field in setOf(ViewerMetadataField.ALL,ViewerMetadataField.PEOPLE)) MaterialLinkChoices(catalog,"PERSON",people,authorized,!saving) {people=it;dirty=true}
         failure?.let {Text(it,color=MaterialTheme.colorScheme.error)}
     }},confirmButton={TextButton(enabled=ready && !saving && tagInput.isBlank() && names.size<=100 && names.all {it.length<=120},onClick={
         if(!authorized()) return@TextButton
@@ -179,46 +178,51 @@ private fun MetadataSuggestions(catalog: CatalogDatabase,kind: String,term: Stri
 @Composable
 internal fun MaterialLinkChoices(catalog: CatalogDatabase,kind: String,selected: Set<String>,authorized: ()->Boolean,
     enabled: Boolean,onChange: (Set<String>)->Unit) {
-    var expanded by remember(kind) {mutableStateOf(false)}
     var term by remember(kind) {mutableStateOf("")}
     var rows by remember(kind) {mutableStateOf(emptyList<DirectoryRow>())}
     var create by remember(kind) {mutableStateOf(false)}
     val scope=rememberCoroutineScope()
     var error by remember {mutableStateOf(false)}
-    LaunchedEffect(kind,term,expanded) {
+    var loaded by remember(kind,term){mutableStateOf(false)}
+    LaunchedEffect(kind,term) {
         rows=emptyList()
-        if(!expanded || (kind=="TAG" && term.isBlank()))return@LaunchedEffect
+        if(kind=="TAG" && term.isBlank())return@LaunchedEffect
         try {
             val flow=when(kind){"PERSON"->catalog.relationsDao().people(catalogKey(term),200,0);"TAG"->catalog.relationsDao().tagDirectory(catalogKey(term),8,0);else->catalog.relationsDao().collections(catalogKey(term),200,0)}
-            flow.collect {requireCatalogAccess(authorized);rows=it}
+            flow.collect {requireCatalogAccess(authorized);rows=it.filter {row->kind!="COLLECTION" || row.kind=="PLAIN"};loaded=true}
         }catch(c: CancellationException){throw c}catch(_: Exception){error=true}
     }
-    var selectedTags by remember(kind,selected) {mutableStateOf(emptyList<Pair<String,String>>())}
+    var selectedNames by remember(kind,selected) {mutableStateOf(emptyList<Pair<String,String>>())}
     LaunchedEffect(kind,selected) {
-        if(kind=="TAG")try {
+        try {
             requireCatalogAccess(authorized)
-            selectedTags=selected.mapNotNull {id->catalog.relationsDao().tag(id)?.let {id to it.name}}
+            selectedNames=selected.mapNotNull {id->
+                val name=when(kind) {
+                    "TAG" -> catalog.relationsDao().tag(id)?.name
+                    "PERSON" -> catalog.relationsDao().person(id)?.name
+                    else -> catalog.relationsDao().collection(id)?.name
+                }
+                name?.let{id to it}
+            }
             requireCatalogAccess(authorized)
         }catch(c:CancellationException){throw c}catch(_:Exception){error=true}
     }
-    OutlinedButton(enabled=enabled,onClick={expanded=!expanded}) {
-        Icon(directoryIcon(kind),null,Modifier.size(18.dp));Spacer(Modifier.width(8.dp))
-        Text((when(kind){"PERSON"->"Люди";"TAG"->"Теги";else->"Подборки"})+": ${selected.size}")
-    }
-    if(kind=="TAG") TagChips(selectedTags,enabled,authorized){id->onChange(selected-id)}
-    if(expanded) {
-        OutlinedTextField(term,{term=it.take(120)},label={Text("Поиск")},singleLine=true,enabled=enabled)
-        Column(Modifier.heightIn(max=220.dp).verticalScroll(rememberScrollState())) {rows.forEach {row ->
-            Row(verticalAlignment=Alignment.CenterVertically) {
-                Checkbox(row.id in selected,{if(enabled && authorized())onChange(if(it) selected+row.id else selected-row.id)},enabled=enabled)
-                Text(row.name,modifier=Modifier.weight(1f))
-            }
-        }}
-        if(term.isNotBlank() && rows.none {catalogKey(it.name)==catalogKey(term)})TextButton(enabled=enabled,onClick={create=true}) {
-            Icon(Icons.Default.Add,null,Modifier.size(18.dp));Text("Создать «$term»")
+    TagChips(selectedNames,enabled,authorized,kind){id->onChange(selected-id)}
+    OutlinedTextField(term,{term=it.take(120)},placeholder={Text("Поиск")},singleLine=true,
+        leadingIcon={Icon(directoryIcon(kind),null)},enabled=enabled,modifier=Modifier.fillMaxWidth())
+    Column(Modifier.heightIn(max=220.dp).verticalScroll(rememberScrollState())) {
+        rows.filter{it.id !in selected}.forEach {row ->
+            ListItem(headlineContent={Text(row.name)},leadingContent={Icon(directoryIcon(kind),null)},
+                trailingContent={Icon(Icons.Default.Add,null)},modifier=Modifier.clickable(enabled=enabled){
+                    if(authorized()){onChange(selected+row.id);term=""}
+                })
         }
-        if(error) Text("Не удалось создать запись",color=MaterialTheme.colorScheme.error)
     }
+    if(loaded && term.isNotBlank() && rows.none {catalogKey(it.name)==catalogKey(term)} &&
+        selectedNames.none {catalogKey(it.second)==catalogKey(term)})TextButton(enabled=enabled,onClick={create=true}) {
+        Icon(Icons.Default.Add,null,Modifier.size(18.dp));Text("Создать «$term»")
+    }
+    if(error) Text("Не удалось загрузить или создать запись",color=MaterialTheme.colorScheme.error)
     if(create) AlertDialog(onDismissRequest={create=false},title={Text("Создать запись?")},text={Text(term)},
         confirmButton={TextButton(onClick={scope.launch {try {
             requireCatalogAccess(authorized);val id=java.util.UUID.randomUUID().toString()
@@ -232,12 +236,12 @@ internal fun MaterialLinkChoices(catalog: CatalogDatabase,kind: String,selected:
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TagChips(entries:List<Pair<String,String>>,enabled:Boolean,authorized:()->Boolean,onRemove:(String)->Unit) {
+private fun TagChips(entries:List<Pair<String,String>>,enabled:Boolean,authorized:()->Boolean,kind:String="TAG",onRemove:(String)->Unit) {
     if(entries.isNotEmpty())FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
         entries.forEach {(id,name)->
             InputChip(selected=true,enabled=enabled,onClick={if(authorized())onRemove(id)},label={Text(name)},
-                leadingIcon={Icon(ArcanumTagIcon,null,Modifier.size(16.dp))},
-                trailingIcon={Icon(Icons.Default.Close,"Удалить тег",Modifier.size(16.dp))})
+                leadingIcon={Icon(directoryIcon(kind),null,Modifier.size(16.dp))},
+                trailingIcon={Icon(Icons.Default.Close,"Убрать",Modifier.size(16.dp))})
         }
     }
 }

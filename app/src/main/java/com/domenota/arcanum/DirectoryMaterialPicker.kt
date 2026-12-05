@@ -1,0 +1,106 @@
+package com.domenota.arcanum
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
+import androidx.paging.Pager
+import androidx.paging.PagingConfig
+import androidx.paging.compose.collectAsLazyPagingItems
+import androidx.paging.compose.itemKey
+import com.domenota.arcanum.database.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+
+/** Explicit selection session; linking never opens the original for writing. */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+@Composable
+internal fun DirectoryMaterialPicker(catalog:CatalogDatabase,kind:String,group:DirectoryRow,authorized:()->Boolean,onClose:()->Unit) {
+    if(!authorized())return
+    val session=remember{java.util.UUID.randomUUID().toString()}
+    val scope=rememberCoroutineScope()
+    val serial=kind=="COLLECTION" && group.kind=="SERIES"
+    var term by remember{mutableStateOf("")}
+    var mediaKind by remember{mutableStateOf(if(serial)LibraryKind.VIDEO else LibraryKind.ALL)}
+    var busy by remember{mutableStateOf(false)}
+    var failed by remember{mutableStateOf(false)}
+    var numbering by remember{mutableStateOf(false)}
+    val query=remember(term,mediaKind){LibraryQuery(kind=mediaKind,text=term,visualOnly=kind!="TAG")}
+    val paged=remember(catalog,query){Pager(PagingConfig(60,12,enablePlaceholders=false,maxSize=240)){
+        catalog.mediaDao().libraryPages(query.build())
+    }.flow}.collectAsLazyPagingItems()
+    val totals by catalog.selectionDao().totals(session).collectAsState(SelectionTotals(0,0))
+    val context=LocalContext.current
+    val photos=remember(catalog,context){PrivatePhotos(context,authorized)}
+    DisposableEffect(photos){onDispose{photos.clearMemory()}}
+    var selected by remember{mutableStateOf(emptySet<String>())}
+    LaunchedEffect(paged,session){
+        snapshotFlow{paged.itemSnapshotList.items.map{it.id}}.distinctUntilChanged().flatMapLatest{
+            catalog.selectionDao().visible(session,it)
+        }.collect{requireCatalogAccess(authorized);selected=it.toSet()}
+    }
+    fun action(block:suspend ()->Unit){
+        if(busy || !authorized())return
+        busy=true;scope.launch{
+            try{requireCatalogAccess(authorized);block()}catch(c:CancellationException){throw c}catch(_:Exception){failed=true}finally{busy=false}
+        }
+    }
+    fun close(){action{catalog.selectionDao().clear(session);onClose()}}
+    Dialog(onDismissRequest=::close,properties=DialogProperties(usePlatformDefaultWidth=false,securePolicy=SecureFlagPolicy.Inherit)){
+        Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background){
+            Column(Modifier.fillMaxSize().safeDrawingPadding().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                Row(verticalAlignment=Alignment.CenterVertically){
+                    IconButton(onClick=::close,enabled=!busy){Icon(Icons.Outlined.Close,"Закрыть")}
+                    Column(Modifier.weight(1f)){
+                        Text("Добавить материалы",style=MaterialTheme.typography.titleMedium)
+                        Text(group.name,style=MaterialTheme.typography.bodySmall)
+                    }
+                    IconButton(enabled=!busy,onClick={action{BulkCatalog(catalog,authorized).selectAll(session,query)}}){Icon(Icons.Outlined.SelectAll,"Выбрать все по фильтру")}
+                }
+                OutlinedTextField(term,{term=it.take(200)},singleLine=true,placeholder={Text("Поиск")},modifier=Modifier.fillMaxWidth(),enabled=!busy)
+                if(!serial)Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                    LibraryKind.entries.filter{kind=="TAG" || it!=LibraryKind.PDF}.forEach{option->
+                        FilterChip(mediaKind==option,{mediaKind=option},{Text(when(option){LibraryKind.ALL->"Все";LibraryKind.IMAGE->"Фото";LibraryKind.VIDEO->"Видео";LibraryKind.PDF->"PDF"})},enabled=!busy)
+                    }
+                }
+                if(failed)Text("Не удалось выполнить операцию",color=MaterialTheme.colorScheme.error)
+                LazyVerticalGrid(GridCells.Fixed(3),Modifier.weight(1f),horizontalArrangement=Arrangement.spacedBy(4.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                    items(paged.itemCount,key=paged.itemKey{it.id}){index->
+                        paged[index]?.let{item->
+                            Card(Modifier.clickable(enabled=!busy){action{catalog.selectionDao().toggle(session,item.id,authorized)}}){
+                                Box(Modifier.fillMaxWidth().aspectRatio(1f)){
+                                    PrivateMediaThumbnail(item,photos,ContentScale.Crop){}
+                                    Checkbox(item.id in selected,{action{catalog.selectionDao().toggle(session,item.id,authorized)}},Modifier.align(Alignment.TopEnd),enabled=!busy)
+                                }
+                            }
+                        }
+                    }
+                }
+                Row(verticalAlignment=Alignment.CenterVertically){
+                    Column(Modifier.weight(1f)){Text("${totals.count} материалов");Text(android.text.format.Formatter.formatFileSize(LocalContext.current,totals.bytes),style=MaterialTheme.typography.bodySmall)}
+                    Button(enabled=!busy && totals.count>0,onClick={
+                        if(serial)numbering=true else action{
+                            val bulk=BulkCatalog(catalog,authorized)
+                            if(kind=="CATEGORY")bulk.category(session,group.id) else bulk.links(session,kind,setOf(group.id),false)
+                            catalog.selectionDao().clear(session);onClose()
+                        }
+                    }){Text(if(serial)"Далее" else "Добавить")}
+                }
+            }
+        }
+        if(numbering)SeriesNumberingDialog(catalog,group.id,session,authorized,onClose={numbering=false},onApplied={numbering=false;close()})
+    }
+}

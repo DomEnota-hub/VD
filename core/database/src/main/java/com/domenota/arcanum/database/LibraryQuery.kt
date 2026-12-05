@@ -51,7 +51,9 @@ data class LibraryQuery(
     val unwatched: Boolean = false,
     val withoutCategory: Boolean = false,
     val withoutTags: Boolean = false,
-    val ascending: Boolean? = null
+    val ascending: Boolean? = null,
+    val visualOnly: Boolean = false,
+    val seasonNumber: Int? = null
 ) {
     fun statementForRead(): CatalogStatement=statement()
     fun build(count: Boolean=false): SupportSQLiteQuery=statement(count).query()
@@ -82,6 +84,12 @@ data class LibraryQuery(
         if(scope==LibraryScope.CONTINUE) clauses+="""((m.kind='VIDEO' AND m.positionMs>0 AND coalesce(vs.watched,0)=0)
             OR (m.kind='PDF' AND (coalesce(vs.pdfPage,0)>0 OR m.positionMs>0)))"""
         if(kind!=LibraryKind.ALL) {clauses+="m.kind=?";args+=kind.name}
+        if(visualOnly)clauses+="m.kind IN ('IMAGE','VIDEO')"
+        seasonNumber?.let {number ->
+            require(number>=0 && collectionId!=null)
+            clauses+="EXISTS(SELECT 1 FROM media_collections season_link WHERE season_link.mediaId=m.id AND season_link.collectionId=? AND season_link.season=?)"
+            args+=requireNotNull(collectionId);args+=number
+        }
         categoryId?.let {clauses+="m.categoryId=?";args+=it}
         collectionId?.let {clauses+="EXISTS(SELECT 1 FROM media_collections mc WHERE mc.mediaId=m.id AND mc.collectionId=?)";args+=it}
         personId?.let {id->

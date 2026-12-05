@@ -16,7 +16,7 @@ import kotlinx.coroutines.launch
 /** Explicit ordered preview; only catalog labels and membership are modified. */
 @Composable
 internal fun SeriesNumberingDialog(catalog: CatalogDatabase,series: String,session: String,
-    authorized: ()->Boolean,onClose: ()->Unit) {
+    authorized: ()->Boolean,onClose: ()->Unit,onApplied: (() -> Unit)?=null) {
     var rows by remember {mutableStateOf<List<MediaEntity>?>(null)}
     var season by remember {mutableStateOf("1")}
     var start by remember {mutableStateOf("1")}
@@ -32,7 +32,7 @@ internal fun SeriesNumberingDialog(catalog: CatalogDatabase,series: String,sessi
             val selected=catalog.relationsDao().selectedEpisodes(session)
             requireCatalogAccess(authorized)
             if(selected.size>500)error="За один раз можно пронумеровать до 500 видео."
-            else rows=selected
+            else rows=selected.sortedWith(compareBy<MediaEntity> {naturalEpisodeKey(it.originalName)}.thenBy {it.id})
         }catch(c: CancellationException){throw c}
         catch(_: Exception){error="Не удалось загрузить выбранные видео."}
     }
@@ -50,12 +50,17 @@ internal fun SeriesNumberingDialog(catalog: CatalogDatabase,series: String,sessi
         text={Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
             Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                 OutlinedTextField(season,{season=it.filter(Char::isDigit).take(10)},label={Text("Сезон")},singleLine=true,modifier=Modifier.weight(1f),enabled=!busy)
-                OutlinedTextField(start,{start=it.filter(Char::isDigit).take(10)},label={Text("С номера")},singleLine=true,modifier=Modifier.weight(1f),enabled=!busy)
-                OutlinedTextField(digits,{digits=it.filter(Char::isDigit).take(1)},label={Text("Цифр")},singleLine=true,modifier=Modifier.weight(1f),enabled=!busy)
+                OutlinedTextField(start,{start=it.filter(Char::isDigit).take(10)},label={Text("Начать с")},singleLine=true,modifier=Modifier.weight(1f),enabled=!busy)
             }
             Row {Checkbox(rename,{rename=it},enabled=!busy);Text("Изменить названия в каталоге",modifier=Modifier.padding(top=12.dp))}
-            if(rename)OutlinedTextField(prefix,{prefix=it.take(110)},label={Text("Префикс")},singleLine=true,enabled=!busy)
-            Text("Порядок видео (по исходному имени, можно переставить). Фото и PDF не изменяются.",style=MaterialTheme.typography.bodySmall)
+            if(rename)Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(prefix,{prefix=it.take(110)},label={Text("Префикс")},singleLine=true,enabled=!busy,modifier=Modifier.weight(2f))
+                OutlinedTextField(digits,{digits=it.filter(Char::isDigit).take(1)},label={Text("Цифр")},singleLine=true,modifier=Modifier.weight(1f),enabled=!busy)
+            }
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+                Text("${videos?.size ?: 0} видео",style=MaterialTheme.typography.bodySmall)
+                TextButton(enabled=!busy,onClick={rows=rows?.reversed()}){Text("Обратный порядок")}
+            }
             if(videos==null && error==null)CircularProgressIndicator()
             if(videos?.isEmpty()==true)Text("Нет выбранных видео")
             LazyColumn(Modifier.fillMaxWidth().heightIn(max=230.dp)) {
@@ -80,7 +85,7 @@ internal fun SeriesNumberingDialog(catalog: CatalogDatabase,series: String,sessi
                 try {
                     catalog.relationsDao().applyEpisodeNumbering(series,requireNotNull(rows).map {it.id},
                         requireNotNull(s),requireNotNull(n),prefix,requireNotNull(d),rename,authorized)
-                    onClose()
+                    if(onApplied!=null)onApplied() else onClose()
                 }catch(c: CancellationException){throw c}
                 catch(_: Exception){error="Не удалось сохранить. Проверьте занятые номера и наличие выбранных видео."}
                 finally{busy=false}
@@ -112,16 +117,21 @@ internal fun SeriesPickerDialog(catalog: CatalogDatabase,authorized: ()->Boolean
             OutlinedTextField(term,{term=it.take(120);offset=0},label={Text("Поиск сериала")},singleLine=true)
             if(!ready && !failed)LinearProgressIndicator(Modifier.fillMaxWidth())
             if(failed)Text("Не удалось загрузить список.",color=MaterialTheme.colorScheme.error)
-            else if(ready && rows.isEmpty())Text("Нет сериалов. Создайте сериал в разделе «Коллекции».")
+            else if(ready && rows.isEmpty())Text("Нет сериалов")
             if(ready)LazyColumn(Modifier.fillMaxWidth().heightIn(max=260.dp)) {
                 itemsIndexed(rows,key={_,row->row.id}) {_,row->
                     TextButton(onClick={if(authorized())onSelect(row.id)},modifier=Modifier.fillMaxWidth()) {Text(row.name)}
                 }
             }
-            Row {
+            if(offset>0 || rows.size==50)Row {
                 CatalogAction(Icons.Outlined.ChevronLeft,"Назад",enabled=ready && offset>0){offset=(offset-50).coerceAtLeast(0)}
                 CatalogAction(Icons.Outlined.ChevronRight,"Далее",enabled=ready && rows.size==50){offset+=50}
             }
         }},
         confirmButton={TextButton(onClick=onClose) {Text("Отмена")}})
+}
+
+internal fun naturalEpisodeKey(name:String):String=Regex("[0-9]+").replace(name.lowercase(java.util.Locale.ROOT)){match->
+    val digits=match.value.trimStart('0').ifEmpty{"0"}
+    digits.length.toString().padStart(6,'0')+":"+digits
 }

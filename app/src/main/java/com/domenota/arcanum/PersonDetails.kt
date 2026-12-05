@@ -96,7 +96,7 @@ internal fun PersonDetails(catalog: CatalogDatabase,person: DirectoryRow,authori
                         onExport=onExport,onShare=onShare,onExportSelection=onExportSelection)}
                 }else {
                     if(failed)Text("Не удалось загрузить коллекции",color=MaterialTheme.colorScheme.error)
-                    else if(rows.isEmpty())ArcanumEmptyState("Связанных коллекций пока нет","Коллекции с этим человеком будут отображаться здесь.",Icons.Default.Collections)
+                    else if(rows.isEmpty())ArcanumEmptyState("Нет связанных коллекций","",Icons.Default.Collections)
                     LazyColumn(Modifier.weight(1f)) {
                         items(rows,key={it.id}) {row->
                             OutlinedCard(onClick={if(authorized())collection=row},modifier=Modifier.fillMaxWidth().padding(vertical=3.dp)) {

@@ -46,7 +46,7 @@ internal class BulkCatalog(private val db: CatalogDatabase,private val authorize
     suspend fun category(session: String,id: String?)=withContext(Dispatchers.IO) {db.withTransaction {
         requireCatalogAccess(authorized)
         if(id!=null)requireNotNull(db.relationsDao().category(id))
-        db.openHelper.writableDatabase.execSQL("UPDATE media SET categoryId=? WHERE trashedAt IS NULL AND id IN (SELECT mediaId FROM selection_entries WHERE sessionId=?)",arrayOf(id,session))
+        db.openHelper.writableDatabase.execSQL("UPDATE media SET categoryId=? WHERE trashedAt IS NULL AND (kind IN ('IMAGE','VIDEO') OR ? IS NULL) AND id IN (SELECT mediaId FROM selection_entries WHERE sessionId=?)",arrayOf(id,id,session))
         requireCatalogAccess(authorized)
     }}
     suspend fun links(session: String,kind: String,ids: Set<String>,remove: Boolean)=withContext(Dispatchers.IO) {db.withTransaction {
@@ -56,9 +56,11 @@ internal class BulkCatalog(private val db: CatalogDatabase,private val authorize
             requireCatalogAccess(authorized)
             if(remove)db.openHelper.writableDatabase.execSQL("DELETE FROM $table WHERE $column=? AND mediaId IN (SELECT m.id FROM media m JOIN selection_entries s ON s.mediaId=m.id WHERE s.sessionId=? AND m.trashedAt IS NULL)",arrayOf(id,session))
             else {
+                if(kind=="COLLECTION")require(db.relationsDao().collection(id)?.kind=="PLAIN")
+                val eligibility=if(kind=="TAG")"" else " AND m.kind IN ('IMAGE','VIDEO')"
                 val extra=if(kind=="COLLECTION")",ordinal,season,episode" else ""
                 val values=if(kind=="COLLECTION")",0,NULL,NULL" else ""
-                db.openHelper.writableDatabase.execSQL("INSERT OR IGNORE INTO $table(mediaId,$column$extra) SELECT m.id,?$values FROM media m JOIN selection_entries s ON s.mediaId=m.id WHERE s.sessionId=? AND m.trashedAt IS NULL",arrayOf(id,session))
+                db.openHelper.writableDatabase.execSQL("INSERT OR IGNORE INTO $table(mediaId,$column$extra) SELECT m.id,?$values FROM media m JOIN selection_entries s ON s.mediaId=m.id WHERE s.sessionId=? AND m.trashedAt IS NULL$eligibility",arrayOf(id,session))
             }
         }
         requireCatalogAccess(authorized)

@@ -202,6 +202,8 @@ abstract class CatalogRelationsDao {
         FROM media_collections l LEFT JOIN view_states v ON v.mediaId=l.mediaId
         WHERE l.collectionId=:collection AND l.mediaId=:media""")
     abstract fun observeEpisode(collection: String,media: String): Flow<SeriesEpisodeInfo?>
+    @Query("SELECT DISTINCT l.season FROM media_collections l JOIN media m ON m.id=l.mediaId WHERE l.collectionId=:collection AND l.season IS NOT NULL AND m.kind='VIDEO' AND m.trashedAt IS NULL ORDER BY l.season")
+    abstract suspend fun seriesSeasonNumbers(collection: String): List<Int>
     @Query("""SELECT m.* FROM selection_entries s JOIN media m ON m.id=s.mediaId
         WHERE s.sessionId=:session AND m.trashedAt IS NULL AND m.kind='VIDEO'
         ORDER BY m.originalName COLLATE NOCASE,m.id LIMIT 501""")

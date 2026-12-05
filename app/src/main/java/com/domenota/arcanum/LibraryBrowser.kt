@@ -70,7 +70,8 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                             onExport: ((List<String>) -> Unit)? = null, onShare: ((List<String>) -> Unit)? = null,onExportSelection: ((String,Boolean)->Unit)?=null,
                             collectionId: String? = null, personId: String? = null,
                             withoutCategory: Boolean = false, personLinks: String = "ALL", seriesContext: Boolean = false,
-                            compactAnnotationToggle: Boolean = false, mainLibrary: Boolean = false, searchRequest: Int = 0) {
+                            compactAnnotationToggle: Boolean = false, mainLibrary: Boolean = false, searchRequest: Int = 0,
+                            seriesSeason: Int? = null) {
     val context = LocalContext.current
     val preferences = remember(context) { context.getSharedPreferences("library_display", android.content.Context.MODE_PRIVATE) }
     val retention=remember(context,section) {readTrashRetention(context)}
@@ -82,6 +83,8 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
             initial,if(seriesContext)true else if(preferences.contains("ascending")) preferences.getBoolean("ascending",false) else null)
     }
     var typed by session.typed;var applied by session.applied;var kind by session.kind;var sort by session.sort
+    val visualOnly=categoryId!=null || collectionId!=null || personId!=null || withoutCategory
+    LaunchedEffect(visualOnly,seriesContext) {if(seriesContext)kind=LibraryKind.VIDEO else if(visualOnly && kind==LibraryKind.PDF)kind=LibraryKind.ALL}
     var ascending by session.ascending;var advanced by session.filters
     var showFilters by remember {mutableStateOf(false)}
     var searchOpen by remember(session){mutableStateOf(typed.isNotBlank())}
@@ -117,10 +120,10 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     val photos = remember(catalog) { PrivatePhotos(context, isAuthorized) }
     DisposableEffect(photos) { onDispose { photos.clearMemory() } }
     LaunchedEffect(typed) { delay(250); applied = typed }
-    val query = remember(section, kind, applied, sort, categoryId, tagId, collectionId, personId, withoutCategory, advanced, ascending, personLinks) {
-        advanced.copy(scope=section,kind=kind,text=applied,sort=sort,categoryId=categoryId ?: advanced.categoryId,
+    val query = remember(section, kind, applied, sort, categoryId, tagId, collectionId, personId, withoutCategory, advanced, ascending, personLinks,seriesSeason,visualOnly) {
+        advanced.copy(scope=section,kind=if(seriesContext)LibraryKind.VIDEO else if(visualOnly && kind==LibraryKind.PDF)LibraryKind.ALL else kind,text=applied,sort=sort,categoryId=categoryId ?: advanced.categoryId,
             tagId=tagId ?: advanced.tagId,collectionId=collectionId ?: advanced.collectionId,personId=personId ?: advanced.personId,
-            withoutCategory=if(categoryId!=null) false else withoutCategory || advanced.withoutCategory,ascending=ascending,personLinks=personLinks)
+            withoutCategory=if(categoryId!=null) false else withoutCategory || advanced.withoutCategory,ascending=ascending,personLinks=personLinks,visualOnly=visualOnly,seasonNumber=seriesSeason)
     }
     val additionalFilters=query.additionalFilterCount(categoryId,collectionId,personId,tagId,withoutCategory)
     val nestedContext=categoryId!=null || tagId!=null || collectionId!=null || personId!=null || withoutCategory
@@ -200,7 +203,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                     Icon(Icons.Outlined.ArrowDropDown,"Тип материалов",modifier=Modifier.size(20.dp))
                 }
                 DropdownMenu(kindMenu,{kindMenu=false}) {
-                    LibraryKind.entries.forEach { value ->
+                    LibraryKind.entries.filter {(!visualOnly || it!=LibraryKind.PDF) && (!seriesContext || it==LibraryKind.VIDEO)}.forEach { value ->
                         DropdownMenuItem(text={Text(libraryKindLabel(value))},onClick={kind=value;kindMenu=false},
                             trailingIcon={if(kind==value)Icon(Icons.Default.Check,null)})
                     }
@@ -235,7 +238,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                     }
                 }
             }
-            if(compactAnnotationToggle && section!=LibraryScope.TRASH) IconButton(onClick={annotationResults=!annotationResults}) {
+            if(compactAnnotationToggle && !visualOnly && section!=LibraryScope.TRASH) IconButton(onClick={annotationResults=!annotationResults}) {
                 Icon(if(annotationResults)Icons.Default.GridView else Icons.Default.BookmarkBorder,
                     if(annotationResults)"Материалы" else "Закладки материалов",
                     tint=if(annotationResults)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
@@ -289,7 +292,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
         else if(seriesContext && collectionId!=null) Row {
             TextButton(enabled=!busy,onClick={
                 action {
-                    val ordered=query.copy(kind=LibraryKind.VIDEO,sort=LibrarySort.SEASON,ascending=true,unwatched=true)
+                    val ordered=query.copy(kind=LibraryKind.VIDEO,sort=LibrarySort.SEASON,ascending=true,unwatched=true,seasonNumber=null)
                     val inProgress=catalog.mediaDao().libraryRows(ordered.copy(scope=LibraryScope.CONTINUE).page(1,0)).firstOrNull()
                     val target=inProgress ?: catalog.mediaDao().libraryRows(ordered.page(1,0)).firstOrNull()
                     if(target!=null && isAuthorized()) {autoPlay=false;viewing=target}
@@ -297,7 +300,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 }
             }) {Text("Продолжить сериал")}
         }
-        if(!selecting && !mainLibrary && section!=LibraryScope.TRASH && !compactAnnotationToggle) TabRow(selectedTabIndex=if(annotationResults)1 else 0,containerColor=MaterialTheme.colorScheme.background) {
+        if(!selecting && !mainLibrary && !visualOnly && section!=LibraryScope.TRASH && !compactAnnotationToggle) TabRow(selectedTabIndex=if(annotationResults)1 else 0,containerColor=MaterialTheme.colorScheme.background) {
             Tab(selected=!annotationResults,onClick={annotationResults=false},text={Text("Материалы",maxLines=1)})
             Tab(selected=annotationResults,onClick={annotationResults=true},text={Text("Закладки",maxLines=1)})
         }
@@ -407,7 +410,8 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
         })
         val navigationQuery=query.copy(kind=when(item.kind) {"IMAGE"->LibraryKind.IMAGE;"VIDEO"->LibraryKind.VIDEO;else->LibraryKind.PDF},
             sort=if(seriesContext && item.kind=="VIDEO")LibrarySort.SEASON else query.sort,
-            ascending=if(seriesContext && item.kind=="VIDEO")true else query.ascending)
+            ascending=if(seriesContext && item.kind=="VIDEO")true else query.ascending,
+            seasonNumber=if(seriesContext)null else query.seasonNumber)
         val navigator=remember(catalog,isAuthorized) {LibraryNavigator(catalog,isAuthorized)}
         var viewerPosition by remember(item.id,navigationQuery) {mutableStateOf(0 to -1)}
         var contextRows by remember(item.id,navigationQuery) {mutableStateOf(emptyList<MediaEntity>())}
@@ -491,8 +495,8 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
         }, field = editingField)
     }
     val item = selected
-    if (item != null && isAuthorized()) ModalBottomSheet(onDismissRequest={selected=null},sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),containerColor=MaterialTheme.colorScheme.surface) {
-            Column(Modifier.fillMaxWidth().padding(horizontal=16.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(2.dp)) {
+    if (item != null && isAuthorized()) ModalBottomSheet(onDismissRequest={selected=null},sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),containerColor=MaterialTheme.colorScheme.surface,dragHandle=null) {
+            Column(Modifier.fillMaxWidth().padding(top=12.dp).padding(horizontal=16.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                     Box(Modifier.size(52.dp),contentAlignment=Alignment.Center) {PrivateMediaThumbnail(item,photos,ContentScale.Crop){}}
                     Column(Modifier.weight(1f)) {
@@ -516,6 +520,12 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                     if (onExport != null) MaterialAction(Icons.Outlined.FileDownload,"Экспорт",enabled = !busy, onClick = {
                         if (isAuthorized()) { selected = null; onExport(listOf(item.id)) }
                     })
+                    MaterialAction(ArcanumTagIcon,"Теги",enabled=!busy,onClick={selected=null;editingField=ViewerMetadataField.TAGS;editing=item})
+                    if(item.kind!="PDF") {
+                        MaterialAction(Icons.Outlined.People,"Люди",enabled=!busy,onClick={selected=null;editingField=ViewerMetadataField.PEOPLE;editing=item})
+                        MaterialAction(Icons.Outlined.Folder,"Категория",enabled=!busy,onClick={selected=null;editingField=ViewerMetadataField.CATEGORY;editing=item})
+                        MaterialAction(Icons.Outlined.Collections,"Коллекции",enabled=!busy,onClick={selected=null;editingField=ViewerMetadataField.COLLECTIONS;editing=item})
+                    }
                     MaterialAction(Icons.Outlined.Edit,"Изменить сведения",enabled=!busy,onClick={selected=null;editingField=ViewerMetadataField.ALL;editing=item})
                     MaterialAction(Icons.Outlined.FavoriteBorder,stringResource(if(item.favorite)R.string.library_unfavorite else R.string.library_favorite),enabled=!busy,onClick={
                         action {

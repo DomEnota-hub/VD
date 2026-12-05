@@ -38,6 +38,10 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
     var rows by remember(kind) { mutableStateOf(emptyList<DirectoryRow>()) }
     var selected by remember(kind) { mutableStateOf<DirectoryRow?>(null) }
     var editor by remember(kind) { mutableStateOf<String?>(null) }
+    var adding by remember(kind) {mutableStateOf<DirectoryRow?>(null)}
+    var createType by remember(kind) {mutableStateOf(false)}
+    var initialSeries by remember(kind) {mutableStateOf(false)}
+    var seasonNumber by remember(kind) {mutableStateOf<Int?>(null)}
     var searchOpen by remember(kind) {mutableStateOf(!mainCollections || term.isNotBlank())}
     var handledSearch by remember(kind) {mutableIntStateOf(searchRequest)}
     var handledCreate by remember(kind) {mutableIntStateOf(createRequest)}
@@ -45,7 +49,7 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
         if(mainCollections && handledSearch!=searchRequest) {handledSearch=searchRequest;searchOpen=!searchOpen}
     }
     LaunchedEffect(createRequest,mainCollections) {
-        if(mainCollections && handledCreate!=createRequest) {handledCreate=createRequest;if(authorized())editor=""}
+        if(mainCollections && handledCreate!=createRequest) {handledCreate=createRequest;if(authorized())createType=true}
     }
     var merge by remember(kind) {mutableStateOf<DirectoryRow?>(null)}
     var deletion by remember(kind) { mutableStateOf<DirectoryRow?>(null) }
@@ -81,6 +85,7 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
         }.map {it.id}.toSet()
     }
     val group=selected
+    LaunchedEffect(group?.id){seasonNumber=null}
     HideRootChrome(group!=null)
     val selecting=LocalRootChrome.current?.selecting==true
     if(group!=null) {
@@ -93,10 +98,10 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
                     if(kind!="PERSON" && group.id!="__uncategorized") Text(pluralStringResource(R.plurals.material_count,group.count,group.count),
                         style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                if(group.id!="__uncategorized") IconButton(onClick={if(authorized())adding=group}) {Icon(Icons.Outlined.Add,"Добавить материалы")}
                 if(group.id!="__uncategorized") IconButton(onClick={if(authorized())editor=group.id}) {Icon(Icons.Outlined.Edit,"Изменить")}
             }
-            if(!selecting && group.description.isNotBlank()) Text(group.description,modifier=Modifier.padding(horizontal=8.dp),maxLines=3,overflow=TextOverflow.Ellipsis,
-                style=MaterialTheme.typography.bodySmall)
+            if(!selecting && kind=="COLLECTION" && group.kind=="SERIES") SeriesSeasonHeader(catalog,group,authorized,seasonNumber,{seasonNumber=it})
             if(kind=="PERSON") key(group.id) {
                 PersonDetails(catalog,group,authorized,Modifier.weight(1f),onExport,onShare,onExportSelection)
             } else LibraryBrowser(catalog,LibraryScope.ALL,authorized,Modifier.weight(1f),
@@ -104,12 +109,12 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
                 tagId=if(kind=="TAG") group.id else null,
                 collectionId=if(kind=="COLLECTION") group.id else null,
                 withoutCategory=group.id=="__uncategorized",onExport=onExport,onShare=onShare,onExportSelection=onExportSelection,
-                seriesContext=kind=="COLLECTION" && group.kind=="SERIES")
+                seriesContext=kind=="COLLECTION" && group.kind=="SERIES",seriesSeason=seasonNumber)
         }
     } else Column(modifier,verticalArrangement=Arrangement.spacedBy(6.dp)) {
         if(searchOpen || term.isNotBlank() || !mainCollections) Row(verticalAlignment=Alignment.CenterVertically) {
             OutlinedTextField(term,{term=it.take(120);offset=0},singleLine=true,placeholder={Text("Поиск")},leadingIcon={Icon(Icons.Default.Search,null)},shape=RoundedCornerShape(13.dp),modifier=Modifier.weight(1f))
-            if(!mainCollections) IconButton(onClick={if(authorized())editor=""}) {Icon(Icons.Default.Add,"Создать")}
+            if(!mainCollections) IconButton(onClick={if(authorized()){if(kind=="COLLECTION")createType=true else editor=""}}) {Icon(Icons.Default.Add,"Создать")}
             if(kind=="PERSON") IconButton(onClick={peopleGrid=!peopleGrid}) {Icon(if(peopleGrid) Icons.Default.ViewList else Icons.Default.GridView,"Вид")}
         }
         if(kind in setOf("TAG","PERSON")) FilterChip(unused,{unused=!unused},{Text("Без материалов")})
@@ -165,8 +170,16 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
             CatalogAction(Icons.Outlined.ChevronRight,"Следующие",enabled=rows.size==200){offset+=200}
         }
     }
+    adding?.let {row->DirectoryMaterialPicker(catalog,kind,row,authorized,onClose={adding=null;revision++})}
+    if(createType)AlertDialog(onDismissRequest={createType=false},title={Text("Новая коллекция")},text={Column {
+        listOf(false to "Обычная коллекция",true to "Сериал").forEach {(serial,label)->
+            TextButton(onClick={initialSeries=serial;createType=false;editor=""},modifier=Modifier.fillMaxWidth()) {
+                Icon(if(serial)Icons.Outlined.VideoLibrary else Icons.Outlined.Collections,null);Spacer(Modifier.width(10.dp));Text(label)
+            }
+        }
+    }},confirmButton={TextButton(onClick={createType=false}){Text("Отмена")}})
     merge?.let {row->DirectoryMerge(catalog,kind,row,authorized,onClose={merge=null},onMerged={merge=null;selected=null;revision++})}
-    editor?.let { id -> DirectoryEditor(catalog,kind,id,authorized,onClose={editor=null},onSaved={editor=null;selected=null;revision++}) }
+    editor?.let { id -> DirectoryEditor(catalog,kind,id,authorized,onClose={editor=null},onSaved={editor=null;selected=null;revision++},initialSeries=initialSeries) }
     deletion?.let {row -> AlertDialog(onDismissRequest={deletion=null},title={Text("Удалить «${row.name}»?")},
         text={Text("Файлы не удаляются. Убираются запись и её связи; дочерние подборки сохранятся отдельно.")},
         confirmButton={TextButton(onClick={action {dao.deleteDirectory(kind,row.id,authorized);deletion=null}}) {Text("Удалить запись")}},
@@ -175,12 +188,12 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
 
 @Composable
 private fun DirectoryEditor(catalog: CatalogDatabase,kind: String,id: String,authorized: ()->Boolean,
-    onClose: ()->Unit,onSaved: ()->Unit) {
+    onClose: ()->Unit,onSaved: ()->Unit,initialSeries:Boolean=false) {
     val dao=catalog.relationsDao();val scope=rememberCoroutineScope()
     val actualId=remember(id) {id.ifEmpty {UUID.randomUUID().toString()}}
     var name by remember {mutableStateOf("")};var description by remember {mutableStateOf("")}
     var aliases by remember {mutableStateOf("")};var originalAliases by remember {mutableStateOf(emptySet<String>())}
-    var series by remember {mutableStateOf(false)};var parent by remember {mutableStateOf<String?>(null)}
+    var series by remember {mutableStateOf(initialSeries)};var parent by remember {mutableStateOf<String?>(null)}
     var cast by remember {mutableStateOf(emptySet<String>())};var oldCast by remember {mutableStateOf(emptySet<String>())}
     var parents by remember {mutableStateOf(emptyList<DirectoryRow>())}
     var parentTerm by remember {mutableStateOf("")};var parentLabel by remember {mutableStateOf("")}
@@ -215,12 +228,12 @@ private fun DirectoryEditor(catalog: CatalogDatabase,kind: String,id: String,aut
         text={Column(Modifier.heightIn(max=480.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(name,{name=it.take(120);dirty=true},label={Text("Название / имя")},enabled=ready && !saving,singleLine=true)
             if(kind in setOf("PERSON","COLLECTION")) OutlinedTextField(description,{description=it.take(if(kind=="PERSON")16000 else 8000);dirty=true},label={Text("Описание")},minLines=2,maxLines=5,enabled=!saving)
-            if(kind in setOf("TAG","PERSON")) OutlinedTextField(aliases,{aliases=it.take(maxOf(32000,aliases.length));dirty=true},label={Text("Псевдонимы, каждый с новой строки")},minLines=2,maxLines=5,enabled=!saving)
+            if(kind in setOf("TAG","PERSON")) OutlinedTextField(aliases,{aliases=it.take(maxOf(32000,aliases.length));dirty=true},label={Text("Псевдонимы")},minLines=2,maxLines=5,enabled=!saving)
             if(kind=="PERSON")Row {
                 OutlinedButton(enabled=!saving,onClick={choosePortrait=true}) {Text(if(portrait==null)"Выбрать фото" else "Изменить фото")}
                 if(portrait!=null)CatalogAction(Icons.Outlined.DeleteOutline,"Убрать фото",enabled=!saving){portrait=null;dirty=true}
             }
-            if(kind=="PERSON" && sameNames>0)Text("Уже есть записей с таким именем: $sameNames. Создать отдельного человека можно; автоматического объединения не будет.",color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
+            if(kind=="PERSON" && sameNames>0)Text("Совпадений имени: $sameNames",color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
             if(kind=="CATEGORY") Row {listOf("Folder","Movie","Image","Book").forEach {value ->
                 FilterChip(icon==value,{icon=value;dirty=true},{Icon(when(value) {"Movie"->Icons.Default.Movie;"Image"->Icons.Default.Image;"Book"->Icons.Default.MenuBook;else->Icons.Default.Folder},null)})
             }}
@@ -228,7 +241,6 @@ private fun DirectoryEditor(catalog: CatalogDatabase,kind: String,id: String,aut
                 Row(verticalAlignment=Alignment.CenterVertically) {Switch(series,{series=it;if(it)parent=null;dirty=true},enabled=!saving && (oldCast.isEmpty() || !series));Text("Сериал")}
                 if(series) {
                     MaterialLinkChoices(catalog,"PERSON",cast,authorized,ready && !saving) {cast=it;dirty=true}
-                    Text("Люди сериала связаны с его материалами без дублирования прямых связей.",style=MaterialTheme.typography.bodySmall)
                     if(oldCast.isNotEmpty())Text("Чтобы изменить тип сериала, сначала снимите связи с людьми и сохраните.",style=MaterialTheme.typography.bodySmall)
                 }
                 if(!series) {
@@ -240,7 +252,6 @@ private fun DirectoryEditor(catalog: CatalogDatabase,kind: String,id: String,aut
                         }
                     }
                     OutlinedTextField(parentTerm,{parentTerm=it.take(120)},label={Text("Поиск родительской подборки")},singleLine=true)
-                    Text("Вложение не создаёт копий файлов. Циклы запрещены.",style=MaterialTheme.typography.bodySmall)
                 }
             }
             error?.let {Text(it,color=MaterialTheme.colorScheme.error)}
