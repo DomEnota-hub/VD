@@ -7,6 +7,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -38,15 +39,16 @@ internal val LocalArcanumNotices=compositionLocalOf<ArcanumNotices?>{null}
         current?.let{active->key(active.id){
             val entrance=remember{Animatable(0f)}
             LaunchedEffect(active.id){entrance.animateTo(1f,tween(170));delay(if(active.error)4200L else 2400L);entrance.animateTo(0f,tween(180));state.dismiss(active.id)}
-            NoticeCard(active,Modifier.offset(y=(12*(1f-entrance.value)).dp).alpha(entrance.value))
+            NoticeCard(active,Modifier.offset(y=(12*(1f-entrance.value)).dp).alpha(entrance.value),onDismiss={state.dismiss(active.id)})
         }}
     }
 }
-@Composable private fun NoticeCard(value:ArcanumNotice,modifier:Modifier){
+@Composable private fun NoticeCard(value:ArcanumNotice,modifier:Modifier,onDismiss:(()->Unit)?=null){
     Surface(modifier.widthIn(max=420.dp).fillMaxWidth(),shape=RoundedCornerShape(16.dp),color=MaterialTheme.colorScheme.surfaceVariant,shadowElevation=4.dp){
         Row(Modifier.padding(14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
             Icon(if(value.error)Icons.Outlined.Info else Icons.Outlined.CheckCircle,null,tint=if(value.error)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
-            Text(value.text,style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value.text,modifier=Modifier.weight(1f),style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            if(onDismiss!=null)IconButton(onClick=onDismiss,modifier=Modifier.size(40.dp)){Icon(Icons.Outlined.Close,"Закрыть уведомление",tint=MaterialTheme.colorScheme.onSurfaceVariant)}
         }
     }
 }

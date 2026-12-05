@@ -59,11 +59,11 @@ internal fun DirectoryMaterialPicker(catalog:CatalogDatabase,kind:String,group:D
     fun action(block:suspend ()->Unit){
         if(busy || !authorized())return
         busy=true;scope.launch{
-            try{requireCatalogAccess(authorized);block()}catch(c:CancellationException){throw c}catch(_:Exception){failed=true;diagnostics?.record(DiagnosticArea.UI,DiagnosticEvent.UI_ACTION_FAILED)}finally{busy=false}
+            try{requireCatalogAccess(authorized);diagnostics?.record(DiagnosticArea.UI,DiagnosticEvent.DIRECTORY_ACTION);block()}catch(c:CancellationException){throw c}catch(_:Exception){failed=true;diagnostics?.record(DiagnosticArea.UI,DiagnosticEvent.UI_ACTION_FAILED)}finally{busy=false}
         }
     }
     fun close(){action{catalog.selectionDao().clear(session);onClose()}}
-    Dialog(onDismissRequest=::close,properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false,securePolicy=SecureFlagPolicy.Inherit)){
+    ProtectedFullscreenWindow(onDismissRequest=::close){
         Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background){
             Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 Row(verticalAlignment=Alignment.CenterVertically){
@@ -107,7 +107,7 @@ internal fun DirectoryMaterialPicker(catalog:CatalogDatabase,kind:String,group:D
                         if(serial)numbering=true else action{
                             val bulk=BulkCatalog(catalog,authorized)
                             if(kind=="CATEGORY")bulk.category(session,group.id) else bulk.links(session,kind,setOf(group.id),false)
-                            catalog.selectionDao().clear(session);notices?.show("Материалы добавлены");onClose()
+                            catalog.selectionDao().clear(session);diagnostics?.record(DiagnosticArea.UI,DiagnosticEvent.DIRECTORY_APPLIED);notices?.show("Материалы добавлены");onClose()
                         }
                     }){Text(if(serial)"Далее" else "Добавить")}
                 }

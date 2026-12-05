@@ -25,7 +25,8 @@ internal enum class DiagnosticEvent(val level: DiagnosticLevel = DiagnosticLevel
     VIEWER_OPENED, VIEWER_CHROME, VIEWER_FILE_READY, VIEWER_FILE_FAILED(DiagnosticLevel.ERROR),
     VIDEO_READY, VIDEO_FAILED(DiagnosticLevel.ERROR), THUMBNAIL_READY, THUMBNAIL_FAILED(DiagnosticLevel.WARNING),
     UI_DESTINATION, CATALOG_FAILED(DiagnosticLevel.ERROR), EXPORT_SOURCE_CHECK, EXPORT_PUBLICATION_CHECK, EXPORT_REMOVING,
-    MOVE_SOURCE_METADATA_INVALID(DiagnosticLevel.WARNING), MOVE_SOURCE_IDENTITY_UNAVAILABLE(DiagnosticLevel.WARNING)
+    MOVE_SOURCE_METADATA_INVALID(DiagnosticLevel.WARNING), MOVE_SOURCE_IDENTITY_UNAVAILABLE(DiagnosticLevel.WARNING),
+    PLAYER_BOUND, PLAYER_VIEW_RELEASE, VIEWER_BOUNDS, WINDOW_BOUNDS, DIRECTORY_ACTION, DIRECTORY_APPLIED, AVATAR_APPLY, AVATAR_SAVED
 }
 
 /** Fixed event vocabulary, opaque generated UUIDs and numbers only.
@@ -172,7 +173,8 @@ internal class DiagnosticJournal(private val disk: DiagnosticDisk) {
                         else->"UNCLASSIFIED"
                     }
                     appendLine("reason="+reason)
-                    current.stackTrace.take(32).forEach {frame->
+                    val frames=current.stackTrace.toList()
+                    (frames.take(64)+frames.drop(64).filter{it.className.startsWith("com.domenota.arcanum.")}.take(24)+frames.drop(64).takeLast(16)).distinct().forEach {frame->
                         val cls=technicalClass(frame.className)
                         appendLine(cls+"."+(if(cls=="external") "unknown" else token(frame.methodName))+":"+frame.lineNumber)
                     }

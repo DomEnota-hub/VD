@@ -111,6 +111,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     var autoPlay by session.autoPlay
     var selecting by session.selecting
     HideRootChrome(selecting, selection=true)
+    HideRootChrome(viewing!=null && isAuthorized())
     var trashAction by remember(session){mutableStateOf<String?>(null)}
     var rangeMode by remember(session){mutableStateOf(false)}
     var rangeAnchor by remember(session){mutableStateOf<MediaEntity?>(null)}
@@ -208,13 +209,15 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
             var kindMenu by remember {mutableStateOf(false)}
             Box(Modifier.weight(1f)) {
                 TextButton(onClick={kindMenu=true},contentPadding=PaddingValues(horizontal=4.dp)) {
+                    Icon(libraryKindIcon(kind),null,Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
                     Text(libraryKindLabel(kind),maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f,fill=false))
                     Icon(Icons.Outlined.ArrowDropDown,"Тип материалов",modifier=Modifier.size(20.dp))
                 }
                 ArcanumMenu(kindMenu,{kindMenu=false}) {
                     LibraryKind.entries.filter {(!visualOnly || it!=LibraryKind.PDF) && (!seriesContext || it==LibraryKind.VIDEO)}.forEach { value ->
                         ArcanumMenuRow(libraryKindLabel(value),kind==value,{kind=value;kindMenu=false},leading={
-                            Icon(when(value){LibraryKind.ALL->Icons.Outlined.GridView;LibraryKind.IMAGE->Icons.Outlined.Image;LibraryKind.VIDEO->Icons.Outlined.VideoLibrary;LibraryKind.PDF->Icons.Outlined.PictureAsPdf},null)
+                            Icon(libraryKindIcon(value),null)
                         })
                     }
                 }
@@ -603,6 +606,8 @@ private fun MaterialAction(icon: ImageVector,label: String,enabled: Boolean=true
         Text(label,style=MaterialTheme.typography.bodyMedium,color=if(enabled)tint else tint.copy(alpha=.38f))
     }
 }
+
+private fun libraryKindIcon(value:LibraryKind):ImageVector = when(value){LibraryKind.ALL->Icons.Outlined.GridView;LibraryKind.IMAGE->Icons.Outlined.Image;LibraryKind.VIDEO->Icons.Outlined.VideoLibrary;LibraryKind.PDF->Icons.Outlined.PictureAsPdf}
 
 @Composable
 private fun libraryKindLabel(value: LibraryKind): String = stringResource(when(value) {

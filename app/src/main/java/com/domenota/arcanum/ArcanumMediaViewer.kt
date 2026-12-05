@@ -6,6 +6,7 @@ import android.os.Build
 import android.view.WindowManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import android.net.Uri
@@ -119,9 +120,7 @@ internal fun ArcanumMediaViewer(
         if (pagerReady && !pager.isScrollInProgress && authorized())
             queue.getOrNull(pager.settledPage)?.takeIf { it.id != item.id }?.let(onSelect)
     }
-    Dialog(onDismissRequest = onBack, properties = DialogProperties(
-        usePlatformDefaultWidth = false, decorFitsSystemWindows = false,
-        securePolicy = SecureFlagPolicy.Inherit)) {
+    ProtectedFullscreenWindow(onDismissRequest = onBack, immersive = true) {
         val context = LocalContext.current
         val view = LocalView.current
         val activity = remember(context) { context.findMlViewerActivity() }
@@ -160,7 +159,7 @@ internal fun ArcanumMediaViewer(
                 }
             }
         }
-        SideEffect {
+        LaunchedEffect(window,fullscreen,chrome,locked,isLandscape,item.kind) {
             if(window!=null) {
                 @Suppress("DEPRECATION")
                 window.statusBarColor=android.graphics.Color.TRANSPARENT
@@ -189,7 +188,9 @@ internal fun ArcanumMediaViewer(
             onDispose {if(fullscreen && prior!=null)activity?.requestedOrientation=prior}
         }
         BackHandler(fullscreen || locked) { if(locked)locked=false else fullscreen=false }
-        Box(Modifier.fillMaxSize().background(Color.Black).testTag("viewer_viewport")) {
+        Box(Modifier.fillMaxSize().background(Color.Black).testTag("viewer_viewport").onSizeChanged { size ->
+            diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIEWER_BOUNDS,value=size.width.toLong(),total=size.height.toLong(),verbose=true)
+        }) {
                 HorizontalPager(state = pager, key = { page -> queue.getOrNull(page)?.id ?: "pending-gallery-page:$page" },
                     beyondViewportPageCount = 0, userScrollEnabled = pagerReady && !zoomed && !fullscreen && !locked,
                     modifier = Modifier.fillMaxSize()) { page ->

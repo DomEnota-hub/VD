@@ -237,7 +237,7 @@ internal fun LocalVideoPlayer(
             chromeVisible=false
         }
     }
-    var playerView by remember(uri, retryGeneration) { mutableStateOf<PlayerView?>(null) }
+    val playerView = remember(uri, retryGeneration) { arrayOfNulls<PlayerView>(1) }
     val activity = remember(context) { context.findMlViewerActivity() }
     val playerWindow = (LocalView.current.parent as? DialogWindowProvider)?.window ?: activity?.window
     val audioManager = remember(context) {
@@ -354,7 +354,8 @@ internal fun LocalVideoPlayer(
             savePosition()
             lifecycleOwner.lifecycle.removeObserver(observer)
             player.removeListener(listener)
-            playerView?.player=null
+            playerView[0]?.player=null
+            playerView[0]=null
             diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.PLAYER_RELEASE)
             player.release()
         }
@@ -479,9 +480,10 @@ internal fun LocalVideoPlayer(
             factory = { viewContext ->
                 (if(galleryPagingEnabled)android.view.LayoutInflater.from(viewContext)
                     .inflate(R.layout.ml_gallery_player_view,null,false) as PlayerView else PlayerView(viewContext)).apply {
-                    playerView = this
+                    playerView[0] = this
                     diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.PLAYER_ATTACH)
                     this.player = player
+                    diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.PLAYER_BOUND)
                     useController = false
                     resizeMode = videoResizeMode
                     setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
@@ -489,14 +491,20 @@ internal fun LocalVideoPlayer(
                 }
             },
             update = {
-                it.player = player
-                it.resizeMode = videoResizeMode
+                if (it.player !== player) it.player = player
+                if (it.resizeMode != videoResizeMode) it.resizeMode = videoResizeMode
                 it.findViewById<AspectRatioFrameLayout>(androidx.media3.ui.R.id.exo_content_frame)
                     ?.setAspectRatio(forcedAspectRatio ?: sourceAspectRatio)
                 it.useController = false
                 it.setControllerShowTimeoutMs(controllerTimeout)
             },
             modifier = Modifier.fillMaxSize(),
+            onReset = null,
+            onRelease = { released ->
+                released.player=null
+                if(playerView[0]===released)playerView[0]=null
+                diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.PLAYER_VIEW_RELEASE)
+            },
         )
 
         // Touches above the timeline control chrome; the timeline remains native and draggable.

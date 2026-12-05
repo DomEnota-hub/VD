@@ -8,6 +8,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -90,15 +92,16 @@ internal class PersonPortraitStore(context: Context,private val authorized: ()->
         requireCatalogAccess(authorized);val name=catalog.relationsDao().person(id)?.portraitStorageName
         if(name!=null)bitmap=PersonPortraitStore(context,authorized).read(name)
     }catch(c: CancellationException){throw c}catch(_: Throwable){bitmap=null}}
-    Box(modifier,contentAlignment=Alignment.Center) {
+    Box(modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant),contentAlignment=Alignment.Center) {
         bitmap?.let {Image(it.asImageBitmap(),null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)}
-            ?: Icon(Icons.Default.Person,null,Modifier.fillMaxSize())
+            ?: Icon(Icons.Default.Person,null,Modifier.fillMaxSize(.62f),tint=MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable internal fun PortraitPicker(catalog: CatalogDatabase,authorized: ()->Boolean,onClose: ()->Unit,onChoose: (String)->Unit) {
     if(!authorized())return
     val context=LocalContext.current
+    val diagnostics=(context.applicationContext as? ArcanumApplication)?.diagnostics
     val photos=remember(catalog){PrivatePhotos(context,authorized)}
     DisposableEffect(photos){onDispose{photos.clearMemory()}}
     val scope=rememberCoroutineScope()
@@ -134,7 +137,7 @@ internal class PersonPortraitStore(context: Context,private val authorized: ()->
         else if(selected!=null){selected=null;image=null;cropping=false;frameTime=0f;error=false}
         else onClose()
     }
-    Dialog(onDismissRequest=::back,properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false,securePolicy=SecureFlagPolicy.Inherit)){
+    ProtectedFullscreenWindow(onDismissRequest=::back){
         Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background){
             Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 Row(verticalAlignment=Alignment.CenterVertically){
@@ -148,7 +151,7 @@ internal class PersonPortraitStore(context: Context,private val authorized: ()->
                     key(ready){
                         AvatarCrop(ready,Modifier.weight(1f),busy,onApply={cropped->
                             busy=true;scope.launch{
-                                try{requireCatalogAccess(authorized);val name=PersonPortraitStore(context,authorized).create(cropped);requireCatalogAccess(authorized);onChoose(name)}
+                                try{requireCatalogAccess(authorized);diagnostics?.record(DiagnosticArea.UI,DiagnosticEvent.AVATAR_APPLY);val name=PersonPortraitStore(context,authorized).create(cropped);requireCatalogAccess(authorized);onChoose(name);diagnostics?.record(DiagnosticArea.UI,DiagnosticEvent.AVATAR_SAVED)}
                                 catch(c:CancellationException){throw c}catch(_:Exception){error=true}finally{if(cropped!==ready)cropped.recycle();busy=false}
                             }
                         })
