@@ -92,28 +92,24 @@ val robolectricSdkFiles = robolectricSdkCoordinates.map { version ->
     ).apply { isTransitive = false }
 }
 val localRobolectricDir = layout.buildDirectory.dir("robolectric-sdk")
-val prepareRobolectricSdk = tasks.register<Sync>("prepareRobolectricSdk") {
-    from(robolectricSdkFiles)
-    into(localRobolectricDir)
-    doLast {
+fun verifyLocalRobolectricSdk() {
         robolectricSdkCoordinates.forEach { version ->
             val jar = localRobolectricDir.get().asFile.resolve("android-all-instrumented-$version.jar")
             check(jar.isFile && jar.length() > 0) { "Missing Robolectric SDK: $version" }
             ZipFile(jar).use { check(it.size() > 0) { "Empty Robolectric SDK: $version" } }
         }
-    }
 }
-val arcanumLocalRobolectric = providers.gradleProperty("arcanumLocalRobolectric").orElse("false").get().toBooleanStrict()
+val prepareRobolectricSdk = tasks.register<Sync>("prepareRobolectricSdk") {
+    from(robolectricSdkFiles)
+    into(localRobolectricDir)
+    doLast { verifyLocalRobolectricSdk() }
+}
+tasks.register("verifyRobolectricSdk") {
+    inputs.dir(localRobolectricDir)
+    doLast { verifyLocalRobolectricSdk() }
+}
 
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
-    if (arcanumLocalRobolectric) {
-        dependsOn(prepareRobolectricSdk)
-        inputs.dir(localRobolectricDir)
-        systemProperty("robolectric.dependency.dir", localRobolectricDir.get().asFile.absolutePath)
-        systemProperty("robolectric.offline", "true")
-        systemProperty("robolectric.usePreinstrumentedJars", "true")
-        testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
-    }
     // Preserve isolation of native/legacy SQLite and Compose harnesses.
     forkEvery = 1
     inputs.property("arcanumTestSuite", arcanumTestSuite)

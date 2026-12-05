@@ -1,4 +1,4 @@
-"""Regression: both App and UI prepare Robolectric before running tests."""
+"""Regression: Core/App/UI use the same local Robolectric SDK without retrying tests."""
 import os
 import subprocess
 import tempfile
@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 
 class CiRobolectricStageTest(unittest.TestCase):
-    def run_stage(self, stage, scope="all", fail_prepare=False):
+    def run_stage(self, stage, scope="all", fail_prepare=False, shared=False):
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
             (work / "tools").mkdir()
@@ -19,7 +19,7 @@ class CiRobolectricStageTest(unittest.TestCase):
             sleep = work / "sleep"
             sleep.write_text("#!/bin/sh\nexit 0\n")
             sleep.chmod(0o755)
-            env = dict(os.environ, PATH=tmp + os.pathsep + os.environ["PATH"], FAIL_PREPARE="1" if fail_prepare else "0")
+            env = dict(os.environ, PATH=tmp + os.pathsep + os.environ["PATH"], FAIL_PREPARE="1" if fail_prepare else "0", ARCANUM_SHARED_ROBOLECTRIC="true" if shared else "false")
             result = subprocess.run(["bash", str(ROOT / "tools/ci_stage.sh"), stage, "full", scope], cwd=work, env=env, capture_output=True, text=True, timeout=15)
             return result, (work / "calls").read_text().splitlines()
 
@@ -35,9 +35,27 @@ class CiRobolectricStageTest(unittest.TestCase):
                 self.assertIn(":app:testDebugUnitTest", calls[1])
 
     def test_preparation_failure_never_runs_test_jvms(self):
-        for stage in ("App", "UI"):
+        for stage in ("Core", "App", "UI"):
             with self.subTest(stage=stage):
                 result, calls = self.run_stage(stage, fail_prepare=True)
                 self.assertNotEqual(0, result.returncode)
                 self.assertEqual(3, len(calls))
                 self.assertTrue(all(":app:prepareRobolectricSdk" in call for call in calls))
+
+    def test_core_and_shared_preparation(self):
+        for stage in ("Core", "App", "UI"):
+            with self.subTest(stage=stage):
+                result, calls = self.run_stage(stage, shared=True)
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertEqual(1, len(calls))
+                self.assertIn("-ParcanumLocalRobolectric=true", calls[0])
+                self.assertIn("-ParcanumPreparedRobolectric=true", calls[0])
+                self.assertNotIn("prepareRobolectricSdk", calls[0])
+        result, calls = self.run_stage("Core")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn(":app:prepareRobolectricSdk", calls[0])
+        self.assertIn(":core:storage:testDebugUnitTest", calls[1])
+        result, calls = self.run_stage("Core", "model")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(1, len(calls))
+        self.assertIn(":core:model:test", calls[0])

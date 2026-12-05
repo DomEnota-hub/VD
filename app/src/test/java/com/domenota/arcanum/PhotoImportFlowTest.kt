@@ -130,7 +130,10 @@ class PhotoImportFlowTest {
         compose.onNodeWithTag("import_mode_COPY").performClick()
         compose.onNodeWithTag("import_confirm_batch").assertIsEnabled().performClick()
         assertFalse(app.contentResolver.persistedUriPermissions.any{it.uri==uri && it.isWritePermission})
-        waitText("Очередь импорта")
+        compose.waitUntil(15_000) {
+            compose.onAllNodesWithTag("import_queue_back").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("import_queue_back").assertHasClickAction()
         val command=requireNotNull(shadowOf(app).nextStartedService)
         val batch=requireNotNull(command.getStringExtra(ImportService.EXTRA_BATCH))
         assertEquals("COPY",app.catalog.importDao().batch(batch)!!.mode)

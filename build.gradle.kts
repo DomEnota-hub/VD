@@ -10,6 +10,17 @@ plugins {
 subprojects {
     tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
         systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+        if (project.path in setOf(":app", ":core:database", ":core:storage", ":core:security") &&
+            providers.gradleProperty("arcanumLocalRobolectric").orElse("false").get().toBooleanStrict()) {
+            val sdkDir = rootProject.project(":app").layout.buildDirectory.dir("robolectric-sdk")
+            val prepared = providers.gradleProperty("arcanumPreparedRobolectric").orElse("false").get().toBooleanStrict()
+            dependsOn(if (prepared) ":app:verifyRobolectricSdk" else ":app:prepareRobolectricSdk")
+            inputs.dir(sdkDir)
+            systemProperty("robolectric.dependency.dir", sdkDir.get().asFile.absolutePath)
+            systemProperty("robolectric.offline", "true")
+            systemProperty("robolectric.usePreinstrumentedJars", "true")
+            testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
+        }
         listOf("http.proxyHost", "http.proxyPort", "https.proxyHost", "https.proxyPort").forEach { name ->
             System.getProperty(name)?.let { systemProperty(name, it) }
         }

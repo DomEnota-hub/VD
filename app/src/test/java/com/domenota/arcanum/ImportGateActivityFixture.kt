@@ -185,7 +185,10 @@ abstract class ImportGateActivityFixture {
         waitText("Добавление материалов")
         compose.onNodeWithTag("import_mode_MOVE").assertExists()
         compose.onNodeWithTag("import_confirm_batch").assertIsEnabled().performClick()
-        waitText("Очередь импорта")
+        compose.waitUntil(15_000) {
+            compose.onAllNodesWithTag("import_queue_back").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("import_queue_back").assertHasClickAction()
         val command = requireNotNull(shadowOf(app).nextStartedService)
         assertEquals(ImportService::class.java.name, command.component?.className)
         assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION,

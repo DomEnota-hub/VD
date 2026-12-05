@@ -9,6 +9,10 @@ gradle=(./gradlew --no-daemon --build-cache --parallel --max-workers=2)
 prepare_robolectric_sdk() {
   # Resolve SDK jars once, before forking Robolectric's per-class JVMs.
   # Retry only dependency preparation; never retry or hide failing tests here.
+  if [[ "${ARCANUM_SHARED_ROBOLECTRIC:-false}" == true ]]; then
+    # The common job published pinned jars; Gradle verifies them before tests.
+    return
+  fi
   sdk_ready=false
   for attempt in 1 2 3; do
     if "${gradle[@]}" :app:prepareRobolectricSdk; then
@@ -18,7 +22,7 @@ prepare_robolectric_sdk() {
     if [[ "$attempt" != 3 ]]; then sleep "$((attempt * 15))"; fi
   done
   if [[ "$sdk_ready" != true ]]; then
-    echo "::error::Robolectric SDK dependency preparation failed; App/UI tests not executed"
+    echo "::error::Robolectric SDK dependency preparation failed; Core/App/UI tests not executed"
     exit 1
   fi
 }
@@ -34,16 +38,18 @@ case "$stage" in
     "${gradle[@]}" lintDebug
     ;;
   Core)
+    if [[ "$scope" != model ]]; then prepare_robolectric_sdk; fi
+    local_sdk=(-ParcanumLocalRobolectric=true -ParcanumPreparedRobolectric=true)
     case "$scope" in
-      all) "${gradle[@]}" :core:model:test :core:database:testDebugUnitTest :core:storage:testDebugUnitTest :core:security:testDebugUnitTest :core:designsystem:testDebugUnitTest :core:pdf:testDebugUnitTest ;;
+      all) "${gradle[@]}" "${local_sdk[@]}" :core:model:test :core:database:testDebugUnitTest :core:storage:testDebugUnitTest :core:security:testDebugUnitTest :core:designsystem:testDebugUnitTest :core:pdf:testDebugUnitTest ;;
       model) "${gradle[@]}" :core:model:test ;;
-      database|storage|security|designsystem|pdf) "${gradle[@]}" ":core:$scope:testDebugUnitTest" ;;
+      database|storage|security|designsystem|pdf) "${gradle[@]}" "${local_sdk[@]}" ":core:$scope:testDebugUnitTest" ;;
       *) echo "Invalid core scope: $scope" >&2; exit 2 ;;
     esac
     ;;
   App)
     prepare_robolectric_sdk
-    "${gradle[@]}" -ParcanumTestSuite=logic -ParcanumLocalRobolectric=true :app:testDebugUnitTest
+    "${gradle[@]}" -ParcanumTestSuite=logic -ParcanumLocalRobolectric=true -ParcanumPreparedRobolectric=true :app:testDebugUnitTest
     ;;
   UI)
     case "$scope" in
@@ -53,7 +59,7 @@ case "$stage" in
       *) echo "Invalid UI scope: $scope" >&2; exit 2 ;;
     esac
     prepare_robolectric_sdk
-    "${gradle[@]}" "-ParcanumTestSuite=$suite" -ParcanumLocalRobolectric=true :app:testDebugUnitTest
+    "${gradle[@]}" "-ParcanumTestSuite=$suite" -ParcanumLocalRobolectric=true -ParcanumPreparedRobolectric=true :app:testDebugUnitTest
     ;;
   Visual)
     test "$tier" = visual

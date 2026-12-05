@@ -85,7 +85,10 @@ class MainActivityWakeGateTest {
     }
 
     private fun unlock() {
-        compose.onNodeWithTag(SecurityTags.PIN).performTextInput("246810")
+        // Exercise the new real keypad, rather than relying on IME focus in the wake fixture.
+        compose.onNodeWithTag(SecurityTags.PIN).assertIsEnabled()
+        "246810".forEach { digit -> compose.onNodeWithText(digit.toString()).assertIsEnabled().performClick() }
+        compose.waitUntil(15_000) { vm.foreground && vm.access.value.unlocked && !vm.busy }
         compose.waitUntil(15_000) { compose.onAllNodesWithTag("library_item_wake-fixture").fetchSemanticsNodes().isNotEmpty() }
     }
     private fun signal(action: String) {
