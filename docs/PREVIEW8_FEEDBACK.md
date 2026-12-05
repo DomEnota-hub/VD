@@ -93,3 +93,19 @@
 ### UI-REV-064 — убрать псевдонимы из редактора тегов
 - CatalogDirectoryScreen.kt:285 shows aliases for TAG and PERSON. Tag UI: one field «Название», no aliases. Person: retain aliases. Preserve any pre-existing stored tag aliases and search/merge semantics until explicitly decided otherwise; do not silently delete aliases when saving tag after hiding field. Align create/edit and other tag creation routes; no migration/data deletion just for UI simplification.
 - Статус: замечание принято.
+
+### UI-REV-065 — переработка интерфейса переноса/импорта
+- Native screenshots: после COPY 2/2, 4.91 MB, «Сохранено: 2», пустая «Скрыть очередь», отдельный toggle «Обработано · 2» и тяжёлые карточки. Владелец: интерфейс всё ещё далёк от ранее предложенного макета. Не считать старые UI-REV-005/006–018 визуально закрытыми.
+- ImportQueueScreen.kt:338–343 добавляет toggle даже при пустом unresolved; отдельно doneRows. Проверить также ExportScreen и journal. Опираться на docs/UI_V4.md §§7–8: фактические байты/файлы, реальные фазы, скорость/ETA только при наличии данных, фон/пауза/отмена где применимо, подробности по запросу, отсутствие вспышки на быстрых операциях, итог/ошибки доступны без обязательного закрытия. Компактная ясная summary, отсутствие пустых секций и дублирующих статусов, общий visual language import/export.
+- Точная геометрия прежнего интерактивного макета при поиске не восстановлена; не объявлять новую компоновку ранее утверждённой. Новый интерактивный вариант для согласования, без image generation.
+
+### UI-REV-066 — неработоспособная альбомная ориентация
+- Владелец сообщает, что боковой режим не даёт работать с приложением. Скриншот landscape: drawer занимает ~85% ширины, видимый фрагмент остального UI мал, пункты обрезаны по высоте. ArcanumRoot.kt:91 Modifier.fillMaxWidth(.85f).widthIn(max=360.dp) — вероятно, widthIn не может уменьшить уже точный constraint. Исправить порядок/адаптивные constraints и safe insets, сделать меню прокручиваемым, доступным целиком, не занимать почти весь широкий экран.
+- Проверить все экраны в landscape: root, drawer, списки, dialogs/IME, settings, import/export, assignment, PDF/photo/video, auth. Адаптация под доступные width/height, не принудительное запрещение поворота. Скриншот не доказывает конкретную причину общей неработоспособности; нужны реальные сценарии.
+
+### UI-REV-067 — кнопка подтверждения добавления материалов человеку перекрыта системной навигацией
+- Native screenshot: «Добавить материалы — Джинкс», grid занимает экран, жёлтая кнопка видна только полоской под Android navigation bar. Нажатие недоступно.
+- DirectoryMaterialPicker.kt:62–95 — fullscreen Dialog, Column.safeDrawingPadding, grid weight(1f), footer Row с Button. Причина недостаточных insets/constraints не доказана; проверить фактическую высоту окна, decorFitsSystemWindows и consumption insets на API36, portrait/landscape, 3-button/gesture nav, IME. Fix: footer всегда видим над системной панелью, grid прокручивается в оставшейся области, не дублировать insets. Проверить тот же дефект на других picker/dialog/sheet и кнопках.
+- Критерий: выбор одного/нескольких файлов, доступная кнопка подтверждения, корректная привязка человека, сохранение выбора при прокрутке/повороте в рамках существующей security policy. Высокий приоритет.
+
+Все UI-REV-060–067 собраны для следующего пакета; production code не изменён. Device-first CI остаётся действующим; не запускать отдельные сборки ради документации.
