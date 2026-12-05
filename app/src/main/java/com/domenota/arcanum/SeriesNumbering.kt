@@ -82,7 +82,7 @@ internal fun SeriesNumberingDialog(catalog: CatalogDatabase,series: String,sessi
             }
             error?.let {Text(it,color=MaterialTheme.colorScheme.error)}
         }},
-        confirmButton={TextButton(enabled=valid && !busy,onClick={
+        confirmButton={PrimaryAction(enabled=valid && !busy,onClick={
             busy=true;error=null
             scope.launch {
                 try {
@@ -94,7 +94,7 @@ internal fun SeriesNumberingDialog(catalog: CatalogDatabase,series: String,sessi
                 finally{busy=false}
             }
         }) {Text("Применить")}},
-        dismissButton={TextButton(enabled=!busy,onClick=onClose) {Text("Отмена")}})
+        dismissButton={SecondaryAction(enabled=!busy,onClick=onClose) {Text("Отмена")}})
 }
 
 /** Existing cycles plus exact-name creation, with a stable results viewport. */

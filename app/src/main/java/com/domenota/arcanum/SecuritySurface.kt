@@ -224,13 +224,13 @@ internal fun ProtectionForm(
     val mode = selected
     val valid = mode != null && (!mode.hasBiometric || biometricAvailable) &&
         (!mode.hasPin || (pin.length == digits && pin == confirmation))
-    Button(
+    PrimaryAction(
         enabled = valid && !busy,
         modifier = Modifier.fillMaxWidth().testTag(SecurityTags.SAVE),
         onClick = {
-            val choice = selected ?: return@Button
+            val choice = selected ?: return@PrimaryAction
             if (busy || (choice.hasBiometric && !biometricAvailable) ||
-                (choice.hasPin && (pin.length != digits || pin != confirmation))) return@Button
+                (choice.hasPin && (pin.length != digits || pin != confirmation))) return@PrimaryAction
             val submitted = if (choice.hasPin) pin else null
             val repeated = if (choice.hasPin) confirmation else null
             pin = ""

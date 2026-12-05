@@ -98,10 +98,11 @@ internal fun DirectoryMaterialPicker(catalog:CatalogDatabase,kind:String,group:D
                 LazyVerticalGrid(GridCells.Adaptive(104.dp),Modifier.weight(1f),horizontalArrangement=Arrangement.spacedBy(4.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
                     items(paged.itemCount,key=paged.itemKey{it.id}){index->
                         paged[index]?.let{item->
-                            Card(Modifier.clickable(enabled=!busy){action{catalog.selectionDao().toggle(session,item.id,authorized)}}){
+                            val marked=item.id in selected
+                            Card(Modifier.clickable(enabled=!busy){action{catalog.selectionDao().toggle(session,item.id,authorized)}},shape=androidx.compose.foundation.shape.RoundedCornerShape(14.dp),border=if(marked)androidx.compose.foundation.BorderStroke(2.dp,MaterialTheme.colorScheme.primary) else null){
                                 Box(Modifier.fillMaxWidth().aspectRatio(1f)){
                                     PrivateMediaThumbnail(item,photos,ContentScale.Crop){}
-                                    Checkbox(item.id in selected,{action{catalog.selectionDao().toggle(session,item.id,authorized)}},Modifier.align(Alignment.TopEnd),enabled=!busy)
+                                    MaterialSelectionMark(marked,Modifier.align(Alignment.TopStart).padding(4.dp),enabled=!busy,onClick={action{catalog.selectionDao().toggle(session,item.id,authorized)}})
                                 }
                             }
                         }
@@ -109,7 +110,7 @@ internal fun DirectoryMaterialPicker(catalog:CatalogDatabase,kind:String,group:D
                 }
                 Row(verticalAlignment=Alignment.CenterVertically){
                     Column(Modifier.weight(1f)){Text("${totals.count} материалов");Text(android.text.format.Formatter.formatFileSize(LocalContext.current,totals.bytes),style=MaterialTheme.typography.bodySmall)}
-                    Button(enabled=!busy && totals.count>0,onClick={
+                    PrimaryAction(enabled=!busy && totals.count>0,onClick={
                         if(serial)numbering=true else action{
                             val bulk=BulkCatalog(catalog,authorized)
                             if(kind=="CATEGORY")bulk.category(session,group.id) else bulk.links(session,kind,setOf(group.id),false)

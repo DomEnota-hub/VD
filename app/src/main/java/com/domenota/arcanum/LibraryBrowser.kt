@@ -124,6 +124,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     var trashTarget by remember(section) { mutableStateOf<MediaEntity?>(null) }
     var purgeTarget by remember(section) { mutableStateOf<MediaEntity?>(null) }
     var undo by remember(section) { mutableStateOf<List<TrashStamp>>(emptyList()) }
+    val bulkUndo by remember(catalog,session.selectionId){catalog.selectionDao().totals(bulkUndoSession(session.selectionId))}.collectAsState(SelectionTotals(0,0))
     var error by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -295,10 +296,22 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 }) { Text(stringResource(R.string.library_undo)) }
             }
         }
+        if(bulkUndo.count>0 && section!=LibraryScope.TRASH) {
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                Text("В корзине: "+bulkUndo.count,modifier=Modifier.weight(1f),style=MaterialTheme.typography.bodySmall)
+                TextButton(enabled=!busy,onClick={action {BulkCatalog(catalog,isAuthorized).restore(session.selectionId,true)}}){Text("Отменить")}
+                IconButton(enabled=!busy,onClick={action {catalog.selectionDao().clear(bulkUndoSession(session.selectionId))}}){Icon(Icons.Outlined.Close,"Закрыть отмену удаления")}
+            }
+        }
         if(selecting) {
             BulkActions(catalog,session.selectionId,query,isAuthorized,onClose=::closeSelection,onExportSelection=onExportSelection,
                 seriesId=collectionId.takeIf {seriesContext},rangeMode=rangeMode,
-                onRange={rangeMode=!rangeMode;rangeAnchor=null},trashAction=trashAction,onTrashActionConsumed={trashAction=null})
+                onRange={rangeMode=!rangeMode;rangeAnchor=null},trashAction=trashAction,onTrashActionConsumed={trashAction=null},
+                onSelectionProcessed={empty,message->
+                    rangeMode=false;rangeAnchor=null;trashAction=null
+                    if(empty){selecting=false;selectedVisible=emptySet()}
+                    if(message!=null)notices?.show(message)
+                })
             if(rangeMode)Text(if(rangeAnchor==null)"Выберите начало диапазона" else "Выберите конец диапазона",style=MaterialTheme.typography.bodySmall)
         }
         else if(seriesContext && collectionId!=null) Row {

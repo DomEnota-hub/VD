@@ -8,7 +8,7 @@ import com.domenota.arcanum.database.*
  * No search history or personal metadata in saved-instance state/preferences. */
 internal class LibrarySessionStore: ViewModel() {
     private val sessions=java.util.LinkedHashMap<String,LibrarySession>(24,.75f,true)
-    fun liveIds(): List<String> = sessions.values.map {it.selectionId}.ifEmpty {listOf("__none__")}
+    fun liveIds(): List<String> = sessions.values.flatMap {listOf(it.selectionId,bulkUndoSession(it.selectionId))}.ifEmpty {listOf("__none__")}
     fun obtain(key: String,sort: LibrarySort,ascending: Boolean?): LibrarySession {
         sessions[key]?.let {return it}
         val value=LibrarySession(sort,ascending);sessions[key]=value

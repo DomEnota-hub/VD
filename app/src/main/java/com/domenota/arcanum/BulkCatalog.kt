@@ -79,20 +79,43 @@ internal class BulkCatalog(private val db: CatalogDatabase,private val authorize
         }
         requireCatalogAccess(authorized)
     }}
-    suspend fun trash(session: String)=withContext(Dispatchers.IO) {db.withTransaction {
+    suspend fun trash(session: String):Long=withContext(Dispatchers.IO) {db.withTransaction {
         requireCatalogAccess(authorized)
         val stamp=db.selectionDao().nextTrashStamp(System.currentTimeMillis())
         val blocked="""NOT EXISTS(SELECT 1 FROM import_items i WHERE i.id=m.id AND i.state NOT IN ('COMPLETED','SOURCE_RETAINED'))
             AND NOT EXISTS(SELECT 1 FROM source_removal_attempts a WHERE a.itemId=m.id AND a.state IN ('REQUESTED','EXECUTING','UNKNOWN'))"""
         db.openHelper.writableDatabase.execSQL("UPDATE selection_entries SET expectedTrashAt=? WHERE sessionId=? AND mediaId IN (SELECT m.id FROM media m WHERE m.trashedAt IS NULL AND $blocked)",arrayOf(stamp,session))
         db.openHelper.writableDatabase.execSQL("UPDATE media SET trashedAt=? WHERE trashedAt IS NULL AND id IN (SELECT mediaId FROM selection_entries WHERE sessionId=? AND expectedTrashAt=?)",arrayOf(stamp,session,stamp))
+        val sql=db.openHelper.writableDatabase
+        val changed=sql.query(androidx.sqlite.db.SimpleSQLiteQuery(
+            "SELECT COUNT(*) FROM selection_entries s JOIN media m ON m.id=s.mediaId WHERE s.sessionId=? AND s.expectedTrashAt=? AND m.trashedAt=?",
+            arrayOf(session,stamp,stamp))).use{it.moveToFirst();it.getLong(0)}
+        if(changed>0) {
+            val receipt=bulkUndoSession(session)
+            db.selectionDao().clear(receipt)
+            sql.execSQL("""INSERT INTO selection_entries(sessionId,mediaId,createdAt,expectedTrashAt)
+                SELECT ?,s.mediaId,?,? FROM selection_entries s JOIN media m ON m.id=s.mediaId
+                WHERE s.sessionId=? AND s.expectedTrashAt=? AND m.trashedAt=?""",
+                arrayOf(receipt,System.currentTimeMillis(),stamp,session,stamp,stamp))
+            sql.execSQL("DELETE FROM selection_entries WHERE sessionId=? AND mediaId IN (SELECT mediaId FROM selection_entries WHERE sessionId=?)",
+                arrayOf(session,receipt))
+        }
         requireCatalogAccess(authorized)
+        changed
     }}
     suspend fun restore(session: String,undo: Boolean)=write {
+        val source=if(undo)bulkUndoSession(session) else session
         val stamp=if(undo)"AND s.expectedTrashAt=m.trashedAt" else ""
         db.openHelper.writableDatabase.execSQL("""UPDATE media SET trashedAt=NULL WHERE id IN
             (SELECT m.id FROM media m JOIN selection_entries s ON s.mediaId=m.id WHERE s.sessionId=? AND m.trashedAt IS NOT NULL $stamp
             AND NOT EXISTS(SELECT 1 FROM private_removals r WHERE r.mediaId=m.id AND r.state='PENDING')
-            AND NOT EXISTS(SELECT 1 FROM source_removal_attempts a WHERE a.itemId=m.id AND a.state IN ('REQUESTED','EXECUTING','UNKNOWN')))""",arrayOf(session))
+            AND NOT EXISTS(SELECT 1 FROM source_removal_attempts a WHERE a.itemId=m.id AND a.state IN ('REQUESTED','EXECUTING','UNKNOWN')))""",arrayOf(source))
+        // Completed restores and receipts whose stamp has been superseded are no longer actionable.
+        db.openHelper.writableDatabase.execSQL("""DELETE FROM selection_entries WHERE sessionId=?
+            AND NOT EXISTS(SELECT 1 FROM media m WHERE m.id=selection_entries.mediaId AND m.trashedAt IS NOT NULL
+            ${if(undo)"AND m.trashedAt=selection_entries.expectedTrashAt" else ""})""",arrayOf(source))
     }
 }
+
+internal fun bulkUndoSession(session:String):String="undo:$session"
+

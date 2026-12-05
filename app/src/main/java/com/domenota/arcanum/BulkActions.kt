@@ -23,7 +23,7 @@ private data class BulkTile(val label:String,val icon:ImageVector,val run:()->Un
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun BulkActions(catalog: CatalogDatabase,session: String,query: LibraryQuery,authorized: ()->Boolean,
-    onClose: ()->Unit,onExportSelection: ((String,Boolean)->Unit)?,seriesId: String?=null,rangeMode:Boolean=false,onRange:()->Unit={},trashAction:String?=null,onTrashActionConsumed:()->Unit={}) {
+    onClose: ()->Unit,onExportSelection: ((String,Boolean)->Unit)?,seriesId: String?=null,rangeMode:Boolean=false,onRange:()->Unit={},trashAction:String?=null,onTrashActionConsumed:()->Unit={},onSelectionProcessed:(Boolean,String?)->Unit={_,_->}) {
     val totals by catalog.selectionDao().totals(session).collectAsState(SelectionTotals(0,0))
     val context=LocalContext.current
     var removalResult by remember {mutableStateOf<String?>(null)}
@@ -34,7 +34,7 @@ internal fun BulkActions(catalog: CatalogDatabase,session: String,query: Library
     var busy by remember {mutableStateOf(false)};var error by remember {mutableStateOf(false)}
     var confirmation by remember {mutableStateOf<String?>(null)};var links by remember {mutableStateOf<String?>(null)}
     var chosen by remember {mutableStateOf(emptySet<String>())};var removing by remember {mutableStateOf(false)}
-    var undo by remember {mutableStateOf(false)};var menu by remember {mutableStateOf(false)}
+    var menu by remember {mutableStateOf(false)}
     var categoryPicker by remember {mutableStateOf(false)};var categoryId by remember {mutableStateOf<String?>(null)}
     LaunchedEffect(trashAction) { if(trashAction!=null) { if(!busy && totals.count>0 && query.scope==LibraryScope.TRASH && authorized())confirmation=trashAction;onTrashActionConsumed() } }
     fun action(block: suspend ()->Unit) {
@@ -56,11 +56,10 @@ internal fun BulkActions(catalog: CatalogDatabase,session: String,query: Library
                 Text(Formatter.formatFileSize(context,totals.bytes),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
             IconButton(enabled=!busy,onClick={action {
-                if(all){catalog.selectionDao().clear(session);undo=false}else bulk.selectAll(session,query)
+                if(all){catalog.selectionDao().clear(session)}else bulk.selectAll(session,query)
             }}) {Icon(if(all)Icons.Outlined.CheckBox else Icons.Outlined.SelectAll,if(all)"Снять все" else "Выбрать все по фильтру")}
             IconButton(enabled=!busy,onClick=onRange) {Icon(Icons.Outlined.CropFree,"Выбрать диапазон",tint=if(rangeMode)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)}
             IconButton(enabled=!busy && totals.count>0,onClick={menu=true}) {Icon(Icons.Outlined.MoreVert,"Действия")}
-            if(undo)IconButton(enabled=!busy,onClick={action {bulk.restore(session,true);undo=false}}) {Icon(Icons.Outlined.Undo,"Отменить корзину")}
         }
         if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
         if(error)Text("Операция завершена не полностью. Проверьте оставшиеся материалы.",color=MaterialTheme.colorScheme.error)
@@ -69,7 +68,7 @@ internal fun BulkActions(catalog: CatalogDatabase,session: String,query: Library
     if(menu) ModalBottomSheet(onDismissRequest={menu=false},sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),dragHandle=null) {
         fun choose(value:String){menu=false;confirmation=value}
         val tiles=buildList {
-            if(!all)add(BulkTile("Снять все",Icons.Outlined.Clear,{menu=false;action {catalog.selectionDao().clear(session);undo=false}}))
+            if(!all)add(BulkTile("Снять все",Icons.Outlined.Clear,{menu=false;action {catalog.selectionDao().clear(session)}}))
             if(query.scope==LibraryScope.TRASH) {
                 // Main trash actions are persistent in LibraryBrowser's footer.
             } else {
@@ -116,27 +115,37 @@ internal fun BulkActions(catalog: CatalogDatabase,session: String,query: Library
     if(numbering && targetSeries!=null)SeriesNumberingDialog(catalog,targetSeries,session,authorized,onClose={numbering=false;numberSeries=null})
     if(categoryPicker)AssignmentDialog(onDismissRequest={if(!busy)categoryPicker=false},title={Text("Назначить категорию")},
         text={Column {Text("${totals.count} материалов",style=MaterialTheme.typography.bodySmall);MaterialLinkChoices(catalog,"CATEGORY",setOfNotNull(categoryId),authorized,!busy,single=true){categoryId=it.firstOrNull()}}},
-        confirmButton={TextButton(enabled=!busy && categoryId!=null,onClick={action {bulk.category(session,requireNotNull(categoryId));categoryPicker=false}}) {Text("Применить")}},
-        dismissButton={TextButton(enabled=!busy,onClick={categoryPicker=false}) {Text("Отмена")}})
+        confirmButton={PrimaryAction(enabled=!busy && categoryId!=null,onClick={action {bulk.category(session,requireNotNull(categoryId));categoryPicker=false}}) {Text("Применить")}},
+        dismissButton={SecondaryAction(enabled=!busy,onClick={categoryPicker=false}) {Text("Отмена")}})
     confirmation?.let {choice->AlertDialog(onDismissRequest={if(!busy)confirmation=null},title={Text("Применить к ${totals.count} материалам?")},
         text={Text(when(choice) {
             "TRASH"->"Материалы переместятся в корзину с возможностью восстановления. Физические файлы останутся."
             "PURGE"->"Выбранные материалы будут удалены с устройства без возможности восстановления. Внешние файлы не затрагиваются."
             else->"Изменятся только записи и связи каталога. Исходные файлы останутся без изменений."
         })},
-        confirmButton={TextButton(enabled=!busy,onClick={action {
-            when(choice){"TRASH"->{bulk.trash(session);undo=true};"RESTORE"->bulk.restore(session,false)
+        confirmButton={PrimaryAction(enabled=!busy,destructive=choice in setOf("TRASH","PURGE"),onClick={action {
+            val before=catalog.selectionDao().count(session)
+            var message:String?=null
+            when(choice){
+                "TRASH"->{val moved=bulk.trash(session);message="В корзину: $moved из $before"}
+                "RESTORE"->{bulk.restore(session,false);message="Восстановлено: ${before-catalog.selectionDao().count(session)} из $before"}
                 "FAVORITE"->bulk.favorite(session,true);"UNFAVORITE"->bulk.favorite(session,false);"NO_CATEGORY"->bulk.category(session,null)
                 "PURGE"->{
                     val result=PrivateRemovalCoordinator(context,catalog,authorized).purgeSelection(session)
-                    removalResult="Удалено: ${result.first}, не завершено: ${result.second}"
+                    message="Удалено: ${result.first}, не завершено: ${result.second}"
                 }}
+            requireCatalogAccess(authorized)
             confirmation=null
-        }}) {Text("Применить")}},dismissButton={TextButton(enabled=!busy,onClick={confirmation=null}) {Text("Отмена")}})}
+            if(choice in setOf("TRASH","RESTORE","PURGE")) {
+                val remaining=catalog.selectionDao().count(session)
+                removalResult=if(remaining>0)message else null
+                onSelectionProcessed(remaining==0L,message)
+            }
+        }}) {Text("Применить")}},dismissButton={SecondaryAction(enabled=!busy,onClick={confirmation=null}) {Text("Отмена")}})}
     links?.let {kind->AssignmentDialog(onDismissRequest={if(!busy)links=null},title={Text(when(kind){"TAG"->"Теги";"PERSON"->"Люди";else->"Коллекции"})},text={Column {
         Text("${totals.count} материалов",style=MaterialTheme.typography.bodySmall)
         Row {FilterChip(!removing,{removing=false;chosen=emptySet()},{Text("Добавить")});Spacer(Modifier.width(8.dp));FilterChip(removing,{removing=true;chosen=emptySet()},{Text("Убрать")})}
         key(kind,removing) {MaterialLinkChoices(catalog,kind,chosen,authorized,!busy,allowCreate=!removing) {chosen=it}}
-    }},confirmButton={TextButton(enabled=!busy && chosen.isNotEmpty(),onClick={action {bulk.links(session,kind,chosen,removing);links=null}}) {Text("Применить")}},
-        dismissButton={TextButton(enabled=!busy,onClick={links=null}) {Text("Отмена")}})}
+    }},confirmButton={PrimaryAction(enabled=!busy && chosen.isNotEmpty(),onClick={action {bulk.links(session,kind,chosen,removing);links=null}}) {Text("Применить")}},
+        dismissButton={SecondaryAction(enabled=!busy,onClick={links=null}) {Text("Отмена")}})}
 }
