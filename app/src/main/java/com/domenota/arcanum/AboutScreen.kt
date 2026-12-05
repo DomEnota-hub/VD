@@ -14,6 +14,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -48,7 +49,7 @@ internal fun AboutScreen(authorized:()->Boolean,journal:DiagnosticJournal?,onExp
             AboutPage.HOME -> {
                 Column(Modifier.fillMaxWidth().padding(top=24.dp,bottom=12.dp),
                     horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                    Image(painterResource(R.drawable.arcanum_logo),null,Modifier.size(84.dp))
+                    Image(painterResource(R.drawable.arcanum_logo),null,Modifier.size(84.dp).clip(androidx.compose.foundation.shape.CircleShape))
                     Text("Arcanum",style=MaterialTheme.typography.headlineSmall)
                     Text(BuildConfig.VERSION_NAME,style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 }

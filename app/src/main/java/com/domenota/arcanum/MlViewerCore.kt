@@ -354,6 +354,8 @@ internal fun LocalVideoPlayer(
             savePosition()
             lifecycleOwner.lifecycle.removeObserver(observer)
             player.removeListener(listener)
+            playerView?.player=null
+            diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.PLAYER_RELEASE)
             player.release()
         }
     }
@@ -478,6 +480,7 @@ internal fun LocalVideoPlayer(
                 (if(galleryPagingEnabled)android.view.LayoutInflater.from(viewContext)
                     .inflate(R.layout.ml_gallery_player_view,null,false) as PlayerView else PlayerView(viewContext)).apply {
                     playerView = this
+                    diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.PLAYER_ATTACH)
                     this.player = player
                     useController = false
                     resizeMode = videoResizeMode

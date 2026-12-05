@@ -122,7 +122,7 @@ internal fun BoxScope.ViewerActionOverlay(
         if(video)GalleryVideoHeader(date,time,landscape,favorite,onBack,onRotate,onShare,onTags,onFavorite,onDelete,onMenu)
         else GalleryV10Header(date,time,onBack,onRotate)
     }
-    if(!video || !landscape)Box(Modifier.align(Alignment.BottomCenter).zIndex(1f).fillMaxWidth().alpha(opacity)
+    if(!video || !landscape)Box(Modifier.align(Alignment.BottomCenter).zIndex(5f).fillMaxWidth().alpha(opacity)
         .background(viewerOverlayColor)
         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal+WindowInsetsSides.Bottom))) {
         GalleryV10Bottom(favorite,onShare,onTags,onFavorite,onDelete,onMenu)

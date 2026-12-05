@@ -111,6 +111,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     var autoPlay by session.autoPlay
     var selecting by session.selecting
     HideRootChrome(selecting, selection=true)
+    var trashAction by remember(session){mutableStateOf<String?>(null)}
     var rangeMode by remember(session){mutableStateOf(false)}
     var rangeAnchor by remember(session){mutableStateOf<MediaEntity?>(null)}
     var selectedVisible by remember(session) {mutableStateOf(emptySet<String>())}
@@ -291,7 +292,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
         if(selecting) {
             BulkActions(catalog,session.selectionId,query,isAuthorized,onClose=::closeSelection,onExportSelection=onExportSelection,
                 seriesId=collectionId.takeIf {seriesContext},rangeMode=rangeMode,
-                onRange={rangeMode=!rangeMode;rangeAnchor=null})
+                onRange={rangeMode=!rangeMode;rangeAnchor=null},trashAction=trashAction,onTrashActionConsumed={trashAction=null})
             if(rangeMode)Text(if(rangeAnchor==null)"Выберите начало диапазона" else "Выберите конец диапазона",style=MaterialTheme.typography.bodySmall)
         }
         else if(seriesContext && collectionId!=null) Row {
@@ -412,6 +413,18 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
             }
         }
     }
+        if(section==LibraryScope.TRASH) {
+            val totals by catalog.selectionDao().totals(session.selectionId).collectAsState(SelectionTotals(0,0))
+            HorizontalDivider()
+            Row(Modifier.fillMaxWidth().padding(vertical=4.dp),horizontalArrangement=Arrangement.SpaceEvenly) {
+                TextButton(enabled=selecting && totals.count>0 && !busy,onClick={trashAction="RESTORE"}) {
+                    Icon(Icons.Outlined.Restore,null);Spacer(Modifier.width(6.dp));Text("Восстановить")
+                }
+                if(TransferAcceptance.PERMANENT_TRASH_PURGE)TextButton(enabled=selecting && totals.count>0 && !busy,onClick={trashAction="PURGE"}) {
+                    Icon(Icons.Outlined.DeleteForever,null);Spacer(Modifier.width(6.dp));Text("Удалить навсегда",color=if(selecting && totals.count>0)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
     }
     if(showFilters && isAuthorized()) LibraryFiltersSheet(catalog,query,isAuthorized,categoryId,collectionId,personId,tagId,
         onClose={showFilters=false},onApply={advanced=it;showFilters=false},fixedWithoutCategory=withoutCategory)

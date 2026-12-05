@@ -23,7 +23,7 @@ private data class BulkTile(val label:String,val icon:ImageVector,val run:()->Un
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun BulkActions(catalog: CatalogDatabase,session: String,query: LibraryQuery,authorized: ()->Boolean,
-    onClose: ()->Unit,onExportSelection: ((String,Boolean)->Unit)?,seriesId: String?=null,rangeMode:Boolean=false,onRange:()->Unit={}) {
+    onClose: ()->Unit,onExportSelection: ((String,Boolean)->Unit)?,seriesId: String?=null,rangeMode:Boolean=false,onRange:()->Unit={},trashAction:String?=null,onTrashActionConsumed:()->Unit={}) {
     val totals by catalog.selectionDao().totals(session).collectAsState(SelectionTotals(0,0))
     val context=LocalContext.current
     var removalResult by remember {mutableStateOf<String?>(null)}
@@ -36,6 +36,7 @@ internal fun BulkActions(catalog: CatalogDatabase,session: String,query: Library
     var chosen by remember {mutableStateOf(emptySet<String>())};var removing by remember {mutableStateOf(false)}
     var undo by remember {mutableStateOf(false)};var menu by remember {mutableStateOf(false)}
     var categoryPicker by remember {mutableStateOf(false)};var categoryId by remember {mutableStateOf<String?>(null)}
+    LaunchedEffect(trashAction) { if(trashAction!=null) { if(!busy && totals.count>0 && query.scope==LibraryScope.TRASH && authorized())confirmation=trashAction;onTrashActionConsumed() } }
     fun action(block: suspend ()->Unit) {
         if(busy || !authorized())return
         busy=true;scope.launch {try {requireCatalogAccess(authorized);block();requireCatalogAccess(authorized)}
@@ -70,8 +71,7 @@ internal fun BulkActions(catalog: CatalogDatabase,session: String,query: Library
         val tiles=buildList {
             if(!all)add(BulkTile("Снять все",Icons.Outlined.Clear,{menu=false;action {catalog.selectionDao().clear(session);undo=false}}))
             if(query.scope==LibraryScope.TRASH) {
-                add(BulkTile("Восстановить",Icons.Outlined.Restore,{choose("RESTORE")}))
-                if(TransferAcceptance.PERMANENT_TRASH_PURGE)add(BulkTile("Удалить навсегда",Icons.Outlined.DeleteForever,{choose("PURGE")},true))
+                // Main trash actions are persistent in LibraryBrowser's footer.
             } else {
                 if(seriesId!=null) {
                     add(BulkTile("Просмотрено",Icons.Outlined.CheckCircle,{menu=false;action{bulk.markWatched(session,true)}}))

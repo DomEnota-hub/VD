@@ -146,8 +146,10 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
                 Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                     Text(exportBatchLabel(if(state=="RUNNING" && runs.none {it.batchId==id}) "PAUSED" else state ?: "PAUSED"))
                     progress?.let { p ->
-                        Text("${p.processed} / ${p.total}",style=MaterialTheme.typography.headlineSmall)
-                        if(p.total>0)TransferProgressBar(p.processed.toFloat()/p.total)
+                        TransferSummaryRing(if(p.total>0)p.processed.toFloat()/p.total else null,
+                            p.total>0 && p.processed==p.total && p.retained==0 && p.review==0 && p.skipped==0,
+                            if(p.total>0 && p.processed==p.total)"Обработка завершена" else "Экспорт",
+                            "${p.processed} из ${p.total} файлов")
                         Text("Сохранено: "+Formatter.formatFileSize(context,p.publishedBytes),style=MaterialTheme.typography.bodySmall)
                         if(p.retained>0)Text("Исходники сохранены: ${p.retained}")
                         if(p.skipped>0)Text("Пропущено: ${p.skipped}")

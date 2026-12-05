@@ -65,7 +65,7 @@ internal fun ArcanumMediaViewer(
     hasPreviousVideo: Boolean = false, hasNextVideo: Boolean = false,
 ) {
     if (!authorized()) return
-    val queue = remember(media, item) {
+    val queue = remember(media.map { it.id }, item.id) {
         val rows = media.filter { it.kind in setOf("IMAGE","VIDEO") }.distinctBy { it.id }
         if (rows.any { it.id == item.id }) rows.map { if(it.id==item.id)item else it }
         else listOf(item) + rows
@@ -103,8 +103,9 @@ internal fun ArcanumMediaViewer(
     var command by remember(item.id){mutableStateOf<Pair<Int,String>?>(null)}
     var commandSeq by remember(item.id){mutableStateOf(0)}
     val diagnostics=(prefetchContext.applicationContext as? ArcanumApplication)?.diagnostics
+    DisposableEffect(item.id) { diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIEWER_MOUNT); onDispose { diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIEWER_UNMOUNT) } }
     LaunchedEffect(chrome,locked,fullscreen){if(!chrome || locked || fullscreen)menu=false}
-    LaunchedEffect(item.id){chrome=true;if(authorized())diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIEWER_OPENED,value=if(item.kind=="VIDEO")2L else 1L,verbose=true)}
+    LaunchedEffect(item.id){chrome=true;if(authorized())diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIEWER_OPENED,value=if(item.kind=="VIDEO")2L else 1L)}
     LaunchedEffect(chrome,locked,fullscreen){if(authorized())diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIEWER_CHROME,
         value=if(chrome && !locked)1L else 0L,total=if(fullscreen)1L else 0L,verbose=true)}
 
@@ -194,11 +195,17 @@ internal fun ArcanumMediaViewer(
                     modifier = Modifier.fillMaxSize()) { page ->
                     val row = queue.getOrNull(page) ?: return@HorizontalPager
                     if(!authorized())return@HorizontalPager
-                    if (row.kind == "IMAGE") key(row.id, pager.settledPage) {
+                    if (row.kind == "IMAGE") key(row.id) {
                         ZoomablePhoto(row, photos, page+1, queue.size,
                             onZoomedChanged = { if(page==pager.currentPage)zoomed=it },
                             modifier = Modifier.fillMaxSize(), showMetadata = false, onTap = { if(authorized() && row.id==item.id)chrome = !chrome },rotationDegrees=if(row.id==item.id)photoRotation else 0)
-                    } else if (pagerReady && row.id==item.id && page==pager.settledPage && !pager.isScrollInProgress) key(row.id) {
+                    } else Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
+                        PrivateMediaThumbnail(row,photos,ContentScale.Fit){}
+                        Icon(Icons.Rounded.PlayArrow,null,Modifier.size(48.dp),Color.White)
+                    }
+                }
+                if(item.kind=="VIDEO" && pagerReady && !pager.isScrollInProgress && queue.getOrNull(pager.settledPage)?.id==item.id && authorized()) key(item.id) {
+                        val row=item
                         var uri by remember(row.id) { mutableStateOf<Uri?>(null) }
                         var failed by remember(row.id) { mutableStateOf(false) }
                         var revision by remember(row.id) { mutableStateOf(0) }
@@ -224,10 +231,6 @@ internal fun ArcanumMediaViewer(
                             if(failed)TextButton(onClick={failed=false;revision++}) {Text("Не удалось открыть. Повторить")}
                             else CircularProgressIndicator()
                         }
-                    } else Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
-                        PrivateMediaThumbnail(row,photos,ContentScale.Fit){}
-                        Icon(Icons.Rounded.PlayArrow,null,Modifier.size(48.dp),Color.White)
-                    }
                 }
                 if(authorized()) {
                     val date=Instant.ofEpochMilli(item.createdAt ?: item.addedAt).atZone(ZoneId.systemDefault())

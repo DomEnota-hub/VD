@@ -253,8 +253,7 @@ internal fun ImportQueueScreen(
                 val handled = value.completedCount + value.retainedCount + value.failedCount + value.skippedCount
                 Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(14.dp)) {
                     Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                        Text("$handled / ${value.totalCount}",style=MaterialTheme.typography.headlineSmall)
-                        Text("Обработано при импорте",style=MaterialTheme.typography.labelSmall)
+
                         // Room's durable published count supersedes transient worker bytes.
                         val partial=active?.progress?.takeIf{value.copyingCount+value.verifiedCount>0}?.let { p -> when(p.phase) {
                             "COPYING","VERIFIED"->p.copiedBytes
@@ -265,10 +264,14 @@ internal fun ImportQueueScreen(
                         Text(Formatter.formatFileSize(context,copied) + if(value.unknownSizeCount==0) " / "+Formatter.formatFileSize(context,value.knownSourceBytes) else "",
                             style=MaterialTheme.typography.bodySmall)
                         val total=value.knownSourceBytes
-                        if(value.unknownSizeCount==0 && total>0) {
-                            val fraction=(copied.toDouble()/total.toDouble()).toFloat().coerceIn(0f,1f)
-                            TransferProgressBar(fraction)
-                        }
+                        val completed=value.totalCount>0 && value.completedCount==value.totalCount
+                        val fraction=if(value.unknownSizeCount==0 && total>0)(copied.toDouble()/total.toDouble()).toFloat() else if(value.totalCount>0) handled.toFloat()/value.totalCount else null
+                        TransferSummaryRing(fraction,completed,when {
+                            completed -> if(value.mode=="MOVE")"Перенос завершён" else "Импорт завершён"
+                            moveBusy -> "Перемещение"
+                            active!=null -> "Копирование"
+                            else -> "Ожидает продолжения"
+                        },"$handled из ${value.totalCount} файлов")
                     }
                 }
                 val statuses=buildList {
