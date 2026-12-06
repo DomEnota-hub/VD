@@ -219,7 +219,7 @@ internal fun MaterialLinkChoices(catalog: CatalogDatabase,kind: String,selected:
             onChange(if(single)setOf(id) else liveSelected+id);term=""
         }
     }
-    TagChips(selectedNames.filter{it.first in selected},enabled && !creating,authorized,kind){id->onChange(selected-id)}
+    TagChips(selectedNames.filter{it.first in selected},enabled && !creating,authorized,kind,catalog){id->onChange(selected-id)}
     AssignmentSearchField(term,{term=it.take(120)},kind,enabled && !creating)
     val canCreate=allowCreate && loaded && !error && matches?.isEmpty()==true && catalogName(term).isNotBlank()
     AssignmentResults(kind,rows.filter{it.id !in selected && (kind!="COLLECTION" || it.kind=="PLAIN")},
@@ -241,19 +241,19 @@ internal fun MaterialLinkChoices(catalog: CatalogDatabase,kind: String,selected:
             }
         },
         more=if(rows.size==limit && limit<Int.MAX_VALUE){{limit=(limit.toLong()+50).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()}} else null,
-        emptyLabel=if(loaded && term.isNotBlank())"Нет совпадений" else null,compact=true,loading=!loaded && !error,failed=error,dense=dense)
+        emptyLabel=if(loaded && term.isNotBlank())"Нет совпадений" else null,compact=true,loading=!loaded && !error,failed=error,dense=dense,portraitCatalog=catalog,authorized=authorized)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TagChips(entries:List<Pair<String,String>>,enabled:Boolean,authorized:()->Boolean,kind:String="TAG",onRemove:(String)->Unit) {
+private fun TagChips(entries:List<Pair<String,String>>,enabled:Boolean,authorized:()->Boolean,kind:String="TAG",portraitCatalog:CatalogDatabase?=null,onRemove:(String)->Unit) {
     if(entries.isEmpty())return
     Box(Modifier.fillMaxWidth().heightIn(max=96.dp).testTag("assignment_selected")) {
     FlowRow(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
         entries.forEach {(id,name)->
             val accent=MaterialTheme.colorScheme.primary
             InputChip(selected=true,enabled=enabled,onClick={if(authorized())onRemove(id)},label={Text(name,maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)},
-                leadingIcon={Icon(directoryIcon(kind),null,Modifier.size(16.dp))},
+                leadingIcon={if(kind=="PERSON" && portraitCatalog!=null)PersonPortrait(portraitCatalog,id,authorized,Modifier.size(24.dp)) else Icon(directoryIcon(kind),null,Modifier.size(16.dp))},
                 trailingIcon={Icon(Icons.Default.Close,"Убрать",Modifier.size(16.dp))},
                 colors=InputChipDefaults.inputChipColors(selectedContainerColor=accent.copy(alpha=.09f),selectedLabelColor=accent,selectedLeadingIconColor=accent,selectedTrailingIconColor=accent),
                 border=BorderStroke(1.dp,accent.copy(alpha=if(enabled).50f else .20f)))

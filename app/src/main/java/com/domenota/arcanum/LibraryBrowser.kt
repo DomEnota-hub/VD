@@ -134,6 +134,9 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     var trashTarget by remember(section) { mutableStateOf<MediaEntity?>(null) }
     var purgeTarget by remember(section) { mutableStateOf<MediaEntity?>(null) }
     var undo by remember(section) { mutableStateOf<List<TrashStamp>>(emptyList()) }
+    var undoEpoch by remember(session){mutableIntStateOf(0)}
+    var bulkUndoEpoch by remember(session){mutableIntStateOf(0)}
+    var bulkNotice by remember(session){mutableStateOf(false)}
     val bulkUndo by remember(catalog,session.selectionId){catalog.selectionDao().undoTotals(bulkUndoSession(session.selectionId))}.collectAsState(SelectionTotals(0,0))
     var error by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -322,20 +325,20 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
             TextButton(onClick = { error = false; media.retry() }) { Text(stringResource(R.string.import_retry)) }
         }
         if (undo.isNotEmpty()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.library_trashed), modifier = Modifier.weight(1f))
-                TextButton(enabled = !busy, onClick = {
-                    val stamps = undo
-                    action { catalog.trashDao().restore(stamps); undo = emptyList() }
-                }) { Text(stringResource(R.string.library_undo)) }
-            }
+            val stamps=undo
+            val epoch=undoEpoch
+            TimedTrashNotice(stringResource(R.string.library_trashed),epoch,!busy,
+                onUndo={action {catalog.trashDao().restore(stamps);if(undoEpoch==epoch)undo=emptyList()}},
+                onDismiss={if(undoEpoch==epoch)undo=emptyList()})
         }
-        if(bulkUndo.count>0 && section!=LibraryScope.TRASH) {
-            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                Text("В корзине: "+bulkUndo.count,modifier=Modifier.weight(1f),style=MaterialTheme.typography.bodySmall)
-                TextButton(enabled=!busy,onClick={action {BulkCatalog(catalog,isAuthorized).restore(session.selectionId,true)}}){Text("Отменить")}
-                IconButton(enabled=!busy,onClick={action {catalog.selectionDao().clear(bulkUndoSession(session.selectionId))}}){Icon(Icons.Outlined.Close,"Закрыть отмену удаления")}
-            }
+        if(bulkNotice && bulkUndo.count>0 && section!=LibraryScope.TRASH) {
+            val epoch=bulkUndoEpoch
+            TimedTrashNotice("В корзине: "+bulkUndo.count,epoch,!busy,
+                onUndo={action {BulkCatalog(catalog,isAuthorized).restore(session.selectionId,true);if(bulkUndoEpoch==epoch)bulkNotice=false}},
+                onDismiss={if(bulkUndoEpoch==epoch){
+                    bulkNotice=false
+                    action {if(bulkUndoEpoch==epoch)catalog.selectionDao().clear(bulkUndoSession(session.selectionId))}
+                }})
         }
         if(selecting) {
             BulkActions(catalog,session.selectionId,query,isAuthorized,onClose=::closeSelection,onExportSelection=onExportSelection,
@@ -344,7 +347,8 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 onSelectionProcessed={empty,message->
                     rangeMode=false;rangeAnchor=null;trashAction=null
                     if(empty){selecting=false;selectedVisible=emptySet()}
-                    if(message!=null)notices?.show(message)
+                    if(message?.startsWith("В корзину: ")==true){bulkUndoEpoch++;bulkNotice=true}
+                    else if(message!=null)notices?.show(message)
                 })
             if(rangeMode)Text(if(rangeAnchor==null)"Выберите начало диапазона" else "Выберите конец диапазона",style=MaterialTheme.typography.bodySmall)
         }
@@ -479,7 +483,8 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                     Icon(Icons.Outlined.Restore,null);Spacer(Modifier.width(6.dp));Text("Восстановить")
                 }
                 if(TransferAcceptance.PERMANENT_TRASH_PURGE)TextButton(enabled=selecting && totals.count>0 && !busy,onClick={trashAction="PURGE"}) {
-                    Icon(Icons.Outlined.DeleteForever,null);Spacer(Modifier.width(6.dp));Text("Удалить навсегда",color=if(selecting && totals.count>0)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                    val tint=if(selecting && totals.count>0 && !busy)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                    Icon(Icons.Outlined.DeleteForever,null,tint=tint);Spacer(Modifier.width(6.dp));Text("Удалить навсегда",color=tint)
                 }
             }
         }
@@ -565,7 +570,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 action {
                     val result = catalog.trashDao().moveToTrash(listOf(target.id), System.currentTimeMillis())
                     if (result.changed.isEmpty()) error = true
-                    else { undo = result.changed; if (viewing?.id == target.id) viewing = null }
+                    else { undo = result.changed; undoEpoch++; if (viewing?.id == target.id) viewing = null }
                     trashTarget = null
                 }
             }) { Text("В корзину") } },
@@ -635,7 +640,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                         action {
                             val result = catalog.trashDao().moveToTrash(listOf(item.id), System.currentTimeMillis())
                             if (result.changed.isEmpty()) error = true
-                            undo = result.changed
+                            undo = result.changed;undoEpoch++
                             viewing = null
                             selected = null
                         }

@@ -94,7 +94,7 @@ internal class PersonPortraitStore(context: Context,private val authorized: ()->
         if(name!=null){val decoded=PersonPortraitStore(context,authorized).read(name);requireCatalogAccess(authorized);bitmap=decoded}
     }catch(c: CancellationException){throw c}catch(_: Throwable){bitmap=null}}
     Box(modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant),contentAlignment=Alignment.Center) {
-        bitmap?.let {Image(it.asImageBitmap(),null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)}
+        bitmap?.takeIf{authorized()}?.let {Image(it.asImageBitmap(),null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)}
             ?: Icon(Icons.Default.Person,null,Modifier.fillMaxSize(.62f),tint=MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

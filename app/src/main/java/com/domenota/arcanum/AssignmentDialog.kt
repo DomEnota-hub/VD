@@ -67,7 +67,7 @@ internal fun AssignmentSearchField(term:String,onTerm:(String)->Unit,kind:String
 @Composable
 internal fun AssignmentResults(kind:String,rows:List<DirectoryRow>,enabled:Boolean,
     onSelect:(DirectoryRow)->Unit,createLabel:String?=null,onCreate:(()->Unit)?=null,
-    more:(()->Unit)?=null,emptyLabel:String?=null,compact:Boolean=false,loading:Boolean=false,failed:Boolean=false,dense:Boolean=false) {
+    more:(()->Unit)?=null,emptyLabel:String?=null,compact:Boolean=false,loading:Boolean=false,failed:Boolean=false,dense:Boolean=false,portraitCatalog:com.domenota.arcanum.database.CatalogDatabase?=null,authorized:()->Boolean={false}) {
     // Keep a small, constant results viewport across debounce, empty and create states.
     // In a short IME viewport the parent body scrolls; never resize the window per result.
     LazyColumn(Modifier.fillMaxWidth().height(if(dense)76.dp else if(compact)128.dp else 180.dp).testTag("assignment_results")) {
@@ -78,7 +78,7 @@ internal fun AssignmentResults(kind:String,rows:List<DirectoryRow>,enabled:Boole
         }
         items(rows,key={"row:"+it.id}) {row ->
             ListItem(headlineContent={Text(row.name,maxLines=2,overflow=TextOverflow.Ellipsis)},
-                leadingContent={Icon(directoryIcon(kind),null)},
+                leadingContent={if(kind=="PERSON" && portraitCatalog!=null)PersonPortrait(portraitCatalog,row.id,authorized,Modifier.size(36.dp)) else Icon(directoryIcon(kind),null)},
                 trailingContent={Icon(Icons.Default.Add,null)},
                 modifier=Modifier.clickable(enabled=enabled){onSelect(row)})
         }

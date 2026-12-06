@@ -181,7 +181,7 @@ private fun FilterGroup(catalog: CatalogDatabase,kind: String,include: Set<Strin
     }
     if(selectedRows.isNotEmpty())Column(Modifier.fillMaxWidth().heightIn(max=128.dp).verticalScroll(rememberScrollState())){
         selectedRows.forEach {(id,name)->InputChip(selected=true,onClick={if(authorized())onChange(include-id,exclude-id,mode)},
-            label={Text(if(id in exclude)"Не: $name" else name)},leadingIcon={Icon(directoryIcon(kind),null,Modifier.size(16.dp))},
+            label={Text(if(id in exclude)"Не: $name" else name)},leadingIcon={if(kind=="PERSON")PersonPortrait(catalog,id,authorized,Modifier.size(24.dp)) else Icon(directoryIcon(kind),null,Modifier.size(16.dp))},
             trailingIcon={Icon(Icons.Outlined.Close,"Снять фильтр",Modifier.size(16.dp))},
             colors=InputChipDefaults.inputChipColors(selectedLabelColor=if(id in exclude)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary))}
     }
@@ -192,7 +192,8 @@ private fun FilterGroup(catalog: CatalogDatabase,kind: String,include: Set<Strin
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
                 Row(Modifier.weight(1f).heightIn(min=48.dp).clickable(enabled=authorized()){toggleFilterTag(row.id,include,exclude,false).let{(yes,no)->onChange(yes,no,mode)}},
                     verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                    Icon(if(row.id in include)Icons.Outlined.CheckCircle else directoryIcon(kind),null,
+                    if(kind=="PERSON")PersonPortrait(catalog,row.id,authorized,Modifier.size(36.dp))
+                    if(kind!="PERSON" || row.id in include)Icon(if(row.id in include)Icons.Outlined.CheckCircle else directoryIcon(kind),null,
                         tint=if(row.id in include)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(row.name,color=when(row.id){in include->MaterialTheme.colorScheme.primary;in exclude->MaterialTheme.colorScheme.error;else->MaterialTheme.colorScheme.onSurface})
                 }
