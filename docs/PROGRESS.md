@@ -1,3 +1,11 @@
+# Preview.15 — metadata editor candidate
+
+
+## Preview.15 — UI-REV-114 implementation (owner approved 06.12.2026)
+Full MetadataEditor now opens adaptive protected surface, width up to 600dp, remaining measured safe/IME height rather than fixed 560dp. Compact title/name and category/tag/people/collection selector with counts and selected gold state; active section alone occupies weighted viewport. Assigned and available records in one LazyColumn, selected first, check/add actions, 48dp minimum targets, portrait rows, matching/search/create/paging in same list. Removed nested 96dp selected-chip and 76dp dense result scrolls from ALL editor only. Start at Tags; PDF keeps title/description/tags only. Short/landscape layout puts headers/search in same scroll body, chosen per orientation to avoid relocating focused controls when IME changes. Save/Cancel fixed footer; all draft fields retained across tabs, nonempty tag query preserved and save gate unchanged with visible return-to-tags action; no implicit creation. During directory creation, tabs and exit/save disabled until completion. Existing single-field, import/bulk, cast and other dialog layouts unchanged. Existing metadata transaction, authorization, privacy, creation/alias matching, category and PDF restrictions, discard behavior unchanged; directory creation still follows existing immediate catalog create behavior. Existing UI tests retained; owner asked no extra test run, so [ci build] only, no database migration. Code16/version 0.1.0-preview.15. Actual portrait/landscape/IME and large selection hand acceptance pending; prior CI239/241 results do not cover this redesign.
+
+---
+
 # Preview.14 — signed
 
 

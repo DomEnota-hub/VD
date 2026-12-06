@@ -77,13 +77,14 @@ internal fun AssignmentResults(kind:String,rows:List<DirectoryRow>,enabled:Boole
     onSelect:(DirectoryRow)->Unit,createLabel:String?=null,onCreate:(()->Unit)?=null,
     more:(()->Unit)?=null,emptyLabel:String?=null,compact:Boolean=false,loading:Boolean=false,failed:Boolean=false,dense:Boolean=false,portraitCatalog:com.domenota.arcanum.database.CatalogDatabase?=null,authorized:()->Boolean={false},
     expandedModifier:Modifier?=null,selectedRows:List<Pair<String,String>> = emptyList(),
-    onRemove:((String)->Unit)?=null,searchKey:String="",listHeader:(@Composable ()->Unit)?=null) {
+    onRemove:((String)->Unit)?=null,searchKey:String="",listHeader:(@Composable ()->Unit)?=null,listSearch:(@Composable ()->Unit)?=null) {
     if(expandedModifier!=null){
         val state=rememberLazyListState()
-        LaunchedEffect(searchKey){state.scrollToItem(0)}
+        LaunchedEffect(searchKey){state.scrollToItem(if(listSearch!=null && listHeader!=null && searchKey.isNotEmpty())1 else 0)}
         LazyColumn(expandedModifier.fillMaxWidth().testTag("assignment_results"),state=state,
             verticalArrangement=Arrangement.spacedBy(3.dp),contentPadding=PaddingValues(bottom=4.dp)){
             if(listHeader!=null)item(key="header"){listHeader()}
+            if(listSearch!=null)item(key="search"){listSearch()}
             items(selectedRows,key={"selected:"+it.first}){(id,name)->
                 ExpandedAssignmentRow(kind,id,name,true,enabled,portraitCatalog,authorized){onRemove?.invoke(id)}
             }

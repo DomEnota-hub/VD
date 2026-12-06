@@ -1,6 +1,8 @@
 package com.domenota.arcanum
 
+import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -139,41 +141,49 @@ internal fun MetadataEditor(item: MediaEntity, catalog: CatalogDatabase, authori
     })},text={
         if(field==ViewerMetadataField.ALL){
             BoxWithConstraints(Modifier.fillMaxSize()){
-                val short=maxHeight<260.dp
+                val orientation=LocalConfiguration.current.orientation
+                // Choose the scroll structure once per orientation, not as the IME opens.
+                // Moving a focused input between the fixed and lazy regions would lose focus.
+                val scrollHeader=remember(orientation){orientation==Configuration.ORIENTATION_LANDSCAPE || maxHeight<220.dp}
+                val short=scrollHeader || maxHeight<260.dp
                 val editEnabled=ready && !saving && !creatingLink
                 val titleField:@Composable ()->Unit={
                     OutlinedTextField(title,{title=it.take(250);dirty=true},label={Text("Название")},
                         enabled=editEnabled,singleLine=true,modifier=Modifier.fillMaxWidth())
                 }
-                val header:@Composable ()->Unit={
-                    if(short)titleField()
-                    if(item.kind=="PDF")OutlinedTextField(description,{description=it.take(8000);dirty=true},
-                        label={Text("Описание")},minLines=2,maxLines=5,enabled=editEnabled,modifier=Modifier.fillMaxWidth())
+                val tab=if(item.kind=="PDF")ViewerMetadataField.TAGS else activeTab
+                val tabs:@Composable ()->Unit={
+                    if(item.kind!="PDF")MetadataTabs(activeTab,categoryId!=null,names.size,people.size,collections.size,
+                        enabled=!saving && !creatingLink,short=short,onSelect={if(authorized())activeTab=it})
                 }
-                Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(6.dp)){
-                    if(!short)titleField()
-                    if(item.kind!="PDF"){
-                        MetadataTabs(activeTab,categoryId!=null,names.size,people.size,collections.size,
-                            enabled=!saving && !creatingLink,short=short,onSelect={if(authorized())activeTab=it})
-                    }
+                val status:@Composable ()->Unit={
                     if(!ready && failure==null)Text("Загрузка…",style=MaterialTheme.typography.bodySmall)
                     failure?.let{ErrorNotice(it)}
-                    val tab=if(item.kind=="PDF")ViewerMetadataField.TAGS else activeTab
                     if(tab!=ViewerMetadataField.TAGS && tagInput.isNotBlank()){
                         TextButton(onClick={activeTab=ViewerMetadataField.TAGS},enabled=editEnabled,
                             contentPadding=PaddingValues(0.dp)){Text("Завершить поиск тегов")}
                     }
+                }
+                val header:(@Composable ()->Unit)?=if(scrollHeader || item.kind=="PDF") {
+                    {Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
+                        if(scrollHeader){titleField();tabs();status()}
+                        if(item.kind=="PDF")OutlinedTextField(description,{description=it.take(8000);dirty=true},
+                            label={Text("Описание")},minLines=2,maxLines=5,enabled=editEnabled,modifier=Modifier.fillMaxWidth())
+                    }}
+                } else null
+                Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                    if(!scrollHeader){titleField();tabs();status()}
                     key(tab){
                         val results=Modifier.weight(1f)
                         when(tab){
                             ViewerMetadataField.CATEGORY->MaterialLinkChoices(catalog,"CATEGORY",setOfNotNull(categoryId),authorized,
-                                ready && !saving,single=true,expandedModifier=results,listHeader=header,onCreatingChanged={creatingLink=it}){categoryId=it.firstOrNull();dirty=true}
+                                ready && !saving,single=true,expandedModifier=results,listHeader=header,searchInList=scrollHeader,onCreatingChanged={creatingLink=it}){categoryId=it.firstOrNull();dirty=true}
                             ViewerMetadataField.TAGS->TagNameChoices(catalog,names,tagInput,{tagInput=it},ready && !saving,authorized,
-                                expandedModifier=results,listHeader=header){tags=it.joinToString("\\n");dirty=true}
+                                expandedModifier=results,listHeader=header,searchInList=scrollHeader){tags=it.joinToString("\n");dirty=true}
                             ViewerMetadataField.PEOPLE->MaterialLinkChoices(catalog,"PERSON",people,authorized,
-                                ready && !saving,expandedModifier=results,listHeader=header,onCreatingChanged={creatingLink=it}){people=it;dirty=true}
+                                ready && !saving,expandedModifier=results,listHeader=header,searchInList=scrollHeader,onCreatingChanged={creatingLink=it}){people=it;dirty=true}
                             ViewerMetadataField.COLLECTIONS->MaterialLinkChoices(catalog,"COLLECTION",collections,authorized,
-                                ready && !saving,expandedModifier=results,listHeader=header,onCreatingChanged={creatingLink=it}){collections=it;dirty=true}
+                                ready && !saving,expandedModifier=results,listHeader=header,searchInList=scrollHeader,onCreatingChanged={creatingLink=it}){collections=it;dirty=true}
                             else->Unit
                         }
                     }
@@ -183,7 +193,7 @@ internal fun MetadataEditor(item: MediaEntity, catalog: CatalogDatabase, authori
             if(!ready && failure==null)Text("Загрузка…")
             when(field){
                 ViewerMetadataField.CATEGORY->if(item.kind!="PDF")MaterialLinkChoices(catalog,"CATEGORY",setOfNotNull(categoryId),authorized,ready && !saving,single=true){categoryId=it.firstOrNull();dirty=true}
-                ViewerMetadataField.TAGS->TagNameChoices(catalog,names,tagInput,{tagInput=it},ready && !saving,authorized){tags=it.joinToString("\\n");dirty=true}
+                ViewerMetadataField.TAGS->TagNameChoices(catalog,names,tagInput,{tagInput=it},ready && !saving,authorized){tags=it.joinToString("\n");dirty=true}
                 ViewerMetadataField.COLLECTIONS->if(item.kind!="PDF")MaterialLinkChoices(catalog,"COLLECTION",collections,authorized,ready && !saving){collections=it;dirty=true}
                 ViewerMetadataField.PEOPLE->if(item.kind!="PDF")MaterialLinkChoices(catalog,"PERSON",people,authorized,ready && !saving){people=it;dirty=true}
                 else->Unit
@@ -246,7 +256,7 @@ private fun MetadataTabs(active:ViewerMetadataField,category:Boolean,tags:Int,pe
 @Composable
 internal fun MaterialLinkChoices(catalog: CatalogDatabase,kind: String,selected: Set<String>,authorized: ()->Boolean,
     enabled: Boolean,allowCreate:Boolean=true,single:Boolean=false,dense:Boolean=false,
-    expandedModifier:Modifier?=null,listHeader:(@Composable ()->Unit)?=null,onCreatingChanged:(Boolean)->Unit={},
+    expandedModifier:Modifier?=null,listHeader:(@Composable ()->Unit)?=null,searchInList:Boolean=false,onCreatingChanged:(Boolean)->Unit={},
     onChange: (Set<String>)->Unit) {
     var term by remember(kind) {mutableStateOf("")}
     var limit by remember(kind,term){mutableIntStateOf(if(term.isBlank() && expandedModifier==null)12 else 50)}
@@ -299,7 +309,8 @@ internal fun MaterialLinkChoices(catalog: CatalogDatabase,kind: String,selected:
     }
     val assigned=selectedNames.filter{it.first in selected && (term.isBlank() || catalogKey(it.second).contains(catalogKey(term)) || rows.any{row->row.id==it.first})}.sortedBy{catalogKey(it.second)}
     if(expandedModifier==null)TagChips(selectedNames.filter{it.first in selected},enabled && !creating,authorized,kind,catalog){id->onChange(selected-id)}
-    AssignmentSearchField(term,{term=it.take(120)},kind,enabled && !creating)
+    val search:@Composable ()->Unit={AssignmentSearchField(term,{term=it.take(120)},kind,enabled && !creating)}
+    if(!searchInList)search()
     val canCreate=allowCreate && loaded && !error && matches?.isEmpty()==true && catalogName(term).isNotBlank()
     AssignmentResults(kind,rows.filter{it.id !in selected && (kind!="COLLECTION" || it.kind=="PLAIN")},
         enabled && !creating,{row->select(row.id)},
@@ -321,7 +332,7 @@ internal fun MaterialLinkChoices(catalog: CatalogDatabase,kind: String,selected:
         },
         more=if(rows.size==limit && limit<Int.MAX_VALUE){{limit=(limit.toLong()+50).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()}} else null,
         emptyLabel=if(loaded && term.isNotBlank())"Нет совпадений" else null,compact=true,loading=!loaded && !error,failed=error,dense=dense,portraitCatalog=catalog,authorized=authorized,expandedModifier=expandedModifier,
-        selectedRows=assigned,onRemove={id->if(enabled && !creating && authorized())onChange(liveSelected-id)},searchKey=term,listHeader=listHeader)
+        selectedRows=assigned,onRemove={id->if(enabled && !creating && authorized())onChange(liveSelected-id)},searchKey=term,listHeader=listHeader,listSearch=if(searchInList)search else null)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -345,7 +356,7 @@ private fun TagChips(entries:List<Pair<String,String>>,enabled:Boolean,authorize
 @Composable
 private fun TagNameChoices(catalog:CatalogDatabase,names:List<String>,term:String,onTerm:(String)->Unit,
     enabled:Boolean,authorized:()->Boolean,dense:Boolean=false,expandedModifier:Modifier?=null,
-    listHeader:(@Composable ()->Unit)?=null,onChange:(List<String>)->Unit) {
+    listHeader:(@Composable ()->Unit)?=null,searchInList:Boolean=false,onChange:(List<String>)->Unit) {
     data class TagSearchResult(val rows:List<DirectoryRow>,val exact:List<String>,val failed:Boolean=false)
     var result by remember(term){mutableStateOf<TagSearchResult?>(null)}
     var limit by remember(term){mutableIntStateOf(if(term.isBlank() && expandedModifier==null)12 else 50)}
@@ -368,7 +379,8 @@ private fun TagNameChoices(catalog:CatalogDatabase,names:List<String>,term:Strin
         onTerm("")
     }
     if(expandedModifier==null)TagChips(names.map {it to it},enabled,authorized){onChange(names-it)}
-    AssignmentSearchField(term,{onTerm(it.take(120))},"TAG",enabled,"Найти или создать тег")
+    val search:@Composable ()->Unit={AssignmentSearchField(term,{onTerm(it.take(120))},"TAG",enabled,"Найти или создать тег")}
+    if(!searchInList)search()
     val rows=result?.rows.orEmpty()
     val canCreate=term.isNotBlank() && result?.failed==false && result?.exact?.isEmpty()==true &&
         names.none {catalogKey(it)==catalogKey(term)} && names.size<100
@@ -376,5 +388,5 @@ private fun TagNameChoices(catalog:CatalogDatabase,names:List<String>,term:Strin
         enabled,{row->add(row.name)},if(canCreate)"Создать «"+catalogName(term)+"»" else null,{if(canCreate)add(term)},
         more=if(rows.size==limit && limit<Int.MAX_VALUE){{limit=(limit.toLong()+50).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()}} else null,compact=true,loading=result==null,failed=result?.failed==true,dense=dense,authorized=authorized,expandedModifier=expandedModifier,
         selectedRows=names.filter{name->term.isBlank() || catalogKey(name).contains(catalogKey(term)) || rows.any{catalogKey(it.name)==catalogKey(name)}}.sortedBy(::catalogKey).map{it to it},
-        onRemove={name->if(enabled && authorized())onChange(names-name)},searchKey=term,listHeader=listHeader)
+        onRemove={name->if(enabled && authorized())onChange(names-name)},searchKey=term,listHeader=listHeader,listSearch=if(searchInList)search else null)
 }
