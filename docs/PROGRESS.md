@@ -1,3 +1,11 @@
+# Preview.16 — signed
+
+
+## Preview.16 signed — 06.12.2026
+UI-REV-115 expanded group assignment pickers. CI247 (47643430251), SHA 42bd2dd36eb3952954fc7bbcc9a3645f699edceb: Plan and Build SUCCESS, SDK skipped. Owner requested build-only; no repeated tests. Artifact 15985112909, archive SHA256 cc2cd93dbc9473a4c774fbadc50ad31b9ebd9011710b781fad2a9bec7b3cf70f verified; scope.txt exact SHA, build/all, successful assembly-only. Unsigned APK 37372786 bytes SHA256 6088a6f066bca63f14f193e6000001f9fbe07008d8219464d9dcc40b2c0fe19b. Existing official Build Tools 35.0.0 artifact 15979293118 SHA256 07e84f203e9aaab0f8b92d0858ef39afd3201e49a802c803a5a39e4f8534fc77 and individual checksums verified. Signed Arcanum-0.1.0-preview.16.apk, 37387422 bytes SHA256 3bbee7e9047eaa9ea2f0cc471ae18b84f6c221bd9b47e8434b74eca04602ccc6. Original RSA4096 certificate SHA256 05c361d2c4a3068711091e0e961c27290da0568f36ad875443ba8f18475a05ff, verified against signed Preview.15. One signer, v2/v3 PASS, zipalign -c -P16 PASS, all 757 ZIP payload entries unchanged and CRC PASS. Manifest com.domenota.arcanum, versionCode17, versionName 0.1.0-preview.16, minSdk26 target35, no INTERNET, allowBackup=false. Temporary signing workspace removed; existing source credential files unchanged. Private APK delivered, no public release. Update over Preview.15 without uninstall. Device acceptance remains pending, particularly expanded import/bulk assignment list, selection counter, keyboard, portrait/landscape, add/remove and apply/cancel. No repeated runtime or regression tests.
+
+---
+
 # Preview.16 — expanded group assignment candidate
 
 
