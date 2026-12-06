@@ -3,6 +3,10 @@ package com.domenota.arcanum
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -107,8 +111,10 @@ internal fun MetadataEditor(item: MediaEntity, catalog: CatalogDatabase, authori
     var dirty by remember(item.id) { mutableStateOf(false) }
     var discard by remember(item.id) { mutableStateOf(false) }
     var failure by remember(item.id) { mutableStateOf<String?>(null) }
+    var activeTab by remember(item.id,field){mutableStateOf(ViewerMetadataField.TAGS)}
+    var creatingLink by remember(item.id){mutableStateOf(false)}
     val scope = rememberCoroutineScope()
-    fun close() {if(!saving) {if(dirty || tagInput.isNotBlank()) discard=true else onClose()}}
+    fun close() {if(!saving && !creatingLink) {if(dirty || tagInput.isNotBlank()) discard=true else onClose()}}
     LaunchedEffect(item.id, catalog) {
         try {
             requireCatalogAccess(authorized)
@@ -126,29 +132,65 @@ internal fun MetadataEditor(item: MediaEntity, catalog: CatalogDatabase, authori
         } catch(c: CancellationException) {throw c} catch(_: Exception) {failure="Не удалось прочитать карточку"}
     }
     val names=tags.lineSequence().map(::catalogName).filter {it.isNotEmpty()}.toList()
-    if(!discard)AssignmentDialog(onDismissRequest=::close,compact=field!=ViewerMetadataField.ALL,title={Text(when(field) {
-        ViewerMetadataField.ALL->"Организация материала";ViewerMetadataField.CATEGORY->"Категория"
+    if(!discard)AssignmentDialog(onDismissRequest=::close,compact=field!=ViewerMetadataField.ALL,
+        expanded=field==ViewerMetadataField.ALL,title={Text(when(field) {
+        ViewerMetadataField.ALL->"Изменить сведения";ViewerMetadataField.CATEGORY->"Категория"
         ViewerMetadataField.TAGS->"Теги";ViewerMetadataField.COLLECTIONS->"Коллекции";ViewerMetadataField.PEOPLE->"Люди"
-    })},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-        if(!ready && failure==null) Text("Загрузка…")
-        if(field==ViewerMetadataField.ALL) OutlinedTextField(title,{title=it.take(250);dirty=true},label={Text("Название")},enabled=ready && !saving,singleLine=true,modifier=Modifier.fillMaxWidth())
-        // Existing descriptions remain in DB/search. No separate notes/passport workflow for photos/videos.
-        if(field==ViewerMetadataField.ALL && item.kind=="PDF") OutlinedTextField(description,{description=it.take(8000);dirty=true},label={Text("Описание")},minLines=2,maxLines=5,enabled=ready && !saving)
-        if(item.kind!="PDF" && field in setOf(ViewerMetadataField.ALL,ViewerMetadataField.CATEGORY)) {
-            MaterialLinkChoices(catalog,"CATEGORY",setOfNotNull(categoryId),authorized,ready && !saving,single=true,dense=field==ViewerMetadataField.ALL){
-                categoryId=it.firstOrNull();dirty=true
+    })},text={
+        if(field==ViewerMetadataField.ALL){
+            BoxWithConstraints(Modifier.fillMaxSize()){
+                val short=maxHeight<260.dp
+                val editEnabled=ready && !saving && !creatingLink
+                val titleField:@Composable ()->Unit={
+                    OutlinedTextField(title,{title=it.take(250);dirty=true},label={Text("Название")},
+                        enabled=editEnabled,singleLine=true,modifier=Modifier.fillMaxWidth())
+                }
+                val header:@Composable ()->Unit={
+                    if(short)titleField()
+                    if(item.kind=="PDF")OutlinedTextField(description,{description=it.take(8000);dirty=true},
+                        label={Text("Описание")},minLines=2,maxLines=5,enabled=editEnabled,modifier=Modifier.fillMaxWidth())
+                }
+                Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                    if(!short)titleField()
+                    if(item.kind!="PDF"){
+                        MetadataTabs(activeTab,categoryId!=null,names.size,people.size,collections.size,
+                            enabled=!saving && !creatingLink,short=short,onSelect={if(authorized())activeTab=it})
+                    }
+                    if(!ready && failure==null)Text("Загрузка…",style=MaterialTheme.typography.bodySmall)
+                    failure?.let{ErrorNotice(it)}
+                    val tab=if(item.kind=="PDF")ViewerMetadataField.TAGS else activeTab
+                    if(tab!=ViewerMetadataField.TAGS && tagInput.isNotBlank()){
+                        TextButton(onClick={activeTab=ViewerMetadataField.TAGS},enabled=editEnabled,
+                            contentPadding=PaddingValues(0.dp)){Text("Завершить поиск тегов")}
+                    }
+                    key(tab){
+                        val results=Modifier.weight(1f)
+                        when(tab){
+                            ViewerMetadataField.CATEGORY->MaterialLinkChoices(catalog,"CATEGORY",setOfNotNull(categoryId),authorized,
+                                ready && !saving,single=true,expandedModifier=results,listHeader=header,onCreatingChanged={creatingLink=it}){categoryId=it.firstOrNull();dirty=true}
+                            ViewerMetadataField.TAGS->TagNameChoices(catalog,names,tagInput,{tagInput=it},ready && !saving,authorized,
+                                expandedModifier=results,listHeader=header){tags=it.joinToString("\\n");dirty=true}
+                            ViewerMetadataField.PEOPLE->MaterialLinkChoices(catalog,"PERSON",people,authorized,
+                                ready && !saving,expandedModifier=results,listHeader=header,onCreatingChanged={creatingLink=it}){people=it;dirty=true}
+                            ViewerMetadataField.COLLECTIONS->MaterialLinkChoices(catalog,"COLLECTION",collections,authorized,
+                                ready && !saving,expandedModifier=results,listHeader=header,onCreatingChanged={creatingLink=it}){collections=it;dirty=true}
+                            else->Unit
+                        }
+                    }
+                }
             }
-        }
-        if(field in setOf(ViewerMetadataField.ALL,ViewerMetadataField.TAGS)) {
-            if(field==ViewerMetadataField.ALL)Text("Теги",style=MaterialTheme.typography.labelLarge)
-            TagNameChoices(catalog,names,tagInput,{tagInput=it},ready && !saving,authorized,dense=field==ViewerMetadataField.ALL) {updated->
-                tags=updated.joinToString("\n");dirty=true
+        }else Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+            if(!ready && failure==null)Text("Загрузка…")
+            when(field){
+                ViewerMetadataField.CATEGORY->if(item.kind!="PDF")MaterialLinkChoices(catalog,"CATEGORY",setOfNotNull(categoryId),authorized,ready && !saving,single=true){categoryId=it.firstOrNull();dirty=true}
+                ViewerMetadataField.TAGS->TagNameChoices(catalog,names,tagInput,{tagInput=it},ready && !saving,authorized){tags=it.joinToString("\\n");dirty=true}
+                ViewerMetadataField.COLLECTIONS->if(item.kind!="PDF")MaterialLinkChoices(catalog,"COLLECTION",collections,authorized,ready && !saving){collections=it;dirty=true}
+                ViewerMetadataField.PEOPLE->if(item.kind!="PDF")MaterialLinkChoices(catalog,"PERSON",people,authorized,ready && !saving){people=it;dirty=true}
+                else->Unit
             }
+            failure?.let{ErrorNotice(it)}
         }
-        if(item.kind!="PDF" && field in setOf(ViewerMetadataField.ALL,ViewerMetadataField.COLLECTIONS)) MaterialLinkChoices(catalog,"COLLECTION",collections,authorized,ready && !saving,dense=field==ViewerMetadataField.ALL) {collections=it;dirty=true}
-        if(item.kind!="PDF" && field in setOf(ViewerMetadataField.ALL,ViewerMetadataField.PEOPLE)) MaterialLinkChoices(catalog,"PERSON",people,authorized,ready && !saving,dense=field==ViewerMetadataField.ALL) {people=it;dirty=true}
-        failure?.let {ErrorNotice(it)}
-    }},confirmButton={PrimaryAction(enabled=ready && !saving && tagInput.isBlank() && names.size<=100 && names.all {it.length<=120},onClick={
+},confirmButton={PrimaryAction(enabled=ready && !saving && !creatingLink && tagInput.isBlank() && names.size<=100 && names.all {it.length<=120},onClick={
         if(!authorized()) return@PrimaryAction
         saving=true
         scope.launch {try {
@@ -163,15 +205,51 @@ internal fun MetadataEditor(item: MediaEntity, catalog: CatalogDatabase, authori
             }
             val changed=requireNotNull(catalog.mediaDao().find(item.id));requireCatalogAccess(authorized);onSaved(changed)
         } catch(c: CancellationException) {throw c} catch(_: Exception) {failure="Не удалось сохранить. Возможно, карточка или имя изменились; закройте и откройте её заново."} finally {saving=false}}
-    }) {Text("Сохранить")}},dismissButton={SecondaryAction(enabled=!saving,onClick=::close) {Text("Отмена")}})
+    }) {Text("Сохранить")}},dismissButton={SecondaryAction(enabled=!saving && !creatingLink,onClick=::close) {Text("Отмена")}})
     if(discard) DiscardChangesDialog(onDiscard=onClose,onContinue={discard=false})
 }
 
 @Composable
+private fun MetadataTabs(active:ViewerMetadataField,category:Boolean,tags:Int,people:Int,collections:Int,
+    enabled:Boolean,short:Boolean,onSelect:(ViewerMetadataField)->Unit){
+    val colors=MaterialTheme.colorScheme
+    val tabs=listOf(
+        Triple(ViewerMetadataField.CATEGORY,"Категория",if(category)1 else 0),
+        Triple(ViewerMetadataField.TAGS,"Теги",tags),
+        Triple(ViewerMetadataField.PEOPLE,"Люди",people),
+        Triple(ViewerMetadataField.COLLECTIONS,"Коллекции",collections))
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+        tabs.forEach{(field,label,count)->
+            val selected=active==field
+            val tint=if(selected)colors.primary else colors.onSurfaceVariant
+            Surface(Modifier.weight(1f),shape=RoundedCornerShape(10.dp),
+                color=if(selected)colors.primary.copy(alpha=.12f) else colors.surfaceVariant.copy(alpha=.4f),
+                border=if(selected)BorderStroke(1.dp,colors.primary.copy(alpha=.45f))else null){
+                Column(Modifier.fillMaxWidth().heightIn(min=if(short)44.dp else 62.dp)
+                    .selectable(selected=selected,enabled=enabled,role=Role.Tab,onClick={onSelect(field)})
+                    .padding(horizontal=2.dp,vertical=4.dp),horizontalAlignment=Alignment.CenterHorizontally,
+                    verticalArrangement=Arrangement.Center){
+                    if(!short)Icon(when(field){
+                        ViewerMetadataField.CATEGORY->Icons.Outlined.Folder
+                        ViewerMetadataField.TAGS->ArcanumTagIcon
+                        ViewerMetadataField.PEOPLE->Icons.Outlined.People
+                        else->Icons.Outlined.Collections
+                    },null,Modifier.size(20.dp),tint=tint)
+                    Text(label,style=MaterialTheme.typography.labelSmall,color=tint,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    Text(if(count>0)count.toString() else "—",style=MaterialTheme.typography.labelSmall,color=tint)
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun MaterialLinkChoices(catalog: CatalogDatabase,kind: String,selected: Set<String>,authorized: ()->Boolean,
-    enabled: Boolean,allowCreate:Boolean=true,single:Boolean=false,dense:Boolean=false,onChange: (Set<String>)->Unit) {
+    enabled: Boolean,allowCreate:Boolean=true,single:Boolean=false,dense:Boolean=false,
+    expandedModifier:Modifier?=null,listHeader:(@Composable ()->Unit)?=null,onCreatingChanged:(Boolean)->Unit={},
+    onChange: (Set<String>)->Unit) {
     var term by remember(kind) {mutableStateOf("")}
-    var limit by remember(kind,term){mutableIntStateOf(if(term.isBlank())12 else 50)}
+    var limit by remember(kind,term){mutableIntStateOf(if(term.isBlank() && expandedModifier==null)12 else 50)}
     var rows by remember(kind,term){mutableStateOf(emptyList<DirectoryRow>())}
     var matches by remember(kind,term){mutableStateOf<List<String>?>(null)}
     val scope=rememberCoroutineScope()
@@ -219,7 +297,8 @@ internal fun MaterialLinkChoices(catalog: CatalogDatabase,kind: String,selected:
             onChange(if(single)setOf(id) else liveSelected+id);term=""
         }
     }
-    TagChips(selectedNames.filter{it.first in selected},enabled && !creating,authorized,kind,catalog){id->onChange(selected-id)}
+    val assigned=selectedNames.filter{it.first in selected && (term.isBlank() || catalogKey(it.second).contains(catalogKey(term)) || rows.any{row->row.id==it.first})}.sortedBy{catalogKey(it.second)}
+    if(expandedModifier==null)TagChips(selectedNames.filter{it.first in selected},enabled && !creating,authorized,kind,catalog){id->onChange(selected-id)}
     AssignmentSearchField(term,{term=it.take(120)},kind,enabled && !creating)
     val canCreate=allowCreate && loaded && !error && matches?.isEmpty()==true && catalogName(term).isNotBlank()
     AssignmentResults(kind,rows.filter{it.id !in selected && (kind!="COLLECTION" || it.kind=="PLAIN")},
@@ -227,7 +306,7 @@ internal fun MaterialLinkChoices(catalog: CatalogDatabase,kind: String,selected:
         createLabel=if(canCreate)"Создать «"+catalogName(term)+"»" else null,
         onCreate={
             if(enabled && !creating && authorized() && canCreate) {
-                creating=true
+                creating=true;onCreatingChanged(true)
                 val name=term
                 scope.launch {
                     try {
@@ -236,12 +315,13 @@ internal fun MaterialLinkChoices(catalog: CatalogDatabase,kind: String,selected:
                         onChange(if(single)setOf(id) else liveSelected+id);term=""
                     }catch(c:CancellationException){throw c}
                     catch(_:Exception){error=true}
-                    finally{creating=false}
+                    finally{creating=false;onCreatingChanged(false)}
                 }
             }
         },
         more=if(rows.size==limit && limit<Int.MAX_VALUE){{limit=(limit.toLong()+50).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()}} else null,
-        emptyLabel=if(loaded && term.isNotBlank())"Нет совпадений" else null,compact=true,loading=!loaded && !error,failed=error,dense=dense,portraitCatalog=catalog,authorized=authorized)
+        emptyLabel=if(loaded && term.isNotBlank())"Нет совпадений" else null,compact=true,loading=!loaded && !error,failed=error,dense=dense,portraitCatalog=catalog,authorized=authorized,expandedModifier=expandedModifier,
+        selectedRows=assigned,onRemove={id->if(enabled && !creating && authorized())onChange(liveSelected-id)},searchKey=term,listHeader=listHeader)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -264,10 +344,11 @@ private fun TagChips(entries:List<Pair<String,String>>,enabled:Boolean,authorize
 
 @Composable
 private fun TagNameChoices(catalog:CatalogDatabase,names:List<String>,term:String,onTerm:(String)->Unit,
-    enabled:Boolean,authorized:()->Boolean,dense:Boolean=false,onChange:(List<String>)->Unit) {
+    enabled:Boolean,authorized:()->Boolean,dense:Boolean=false,expandedModifier:Modifier?=null,
+    listHeader:(@Composable ()->Unit)?=null,onChange:(List<String>)->Unit) {
     data class TagSearchResult(val rows:List<DirectoryRow>,val exact:List<String>,val failed:Boolean=false)
     var result by remember(term){mutableStateOf<TagSearchResult?>(null)}
-    var limit by remember(term){mutableIntStateOf(if(term.isBlank())12 else 50)}
+    var limit by remember(term){mutableIntStateOf(if(term.isBlank() && expandedModifier==null)12 else 50)}
     LaunchedEffect(term,limit) {
         try {
             requireCatalogAccess(authorized)
@@ -286,12 +367,14 @@ private fun TagNameChoices(catalog:CatalogDatabase,names:List<String>,term:Strin
             onChange(names+name)
         onTerm("")
     }
-    TagChips(names.map {it to it},enabled,authorized){onChange(names-it)}
+    if(expandedModifier==null)TagChips(names.map {it to it},enabled,authorized){onChange(names-it)}
     AssignmentSearchField(term,{onTerm(it.take(120))},"TAG",enabled,"Найти или создать тег")
     val rows=result?.rows.orEmpty()
     val canCreate=term.isNotBlank() && result?.failed==false && result?.exact?.isEmpty()==true &&
         names.none {catalogKey(it)==catalogKey(term)} && names.size<100
     AssignmentResults("TAG",rows.filter{row->names.none{catalogKey(it)==catalogKey(row.name)}},
         enabled,{row->add(row.name)},if(canCreate)"Создать «"+catalogName(term)+"»" else null,{if(canCreate)add(term)},
-        more=if(rows.size==limit && limit<Int.MAX_VALUE){{limit=(limit.toLong()+50).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()}} else null,compact=true,loading=result==null,failed=result?.failed==true,dense=dense)
+        more=if(rows.size==limit && limit<Int.MAX_VALUE){{limit=(limit.toLong()+50).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()}} else null,compact=true,loading=result==null,failed=result?.failed==true,dense=dense,authorized=authorized,expandedModifier=expandedModifier,
+        selectedRows=names.filter{name->term.isBlank() || catalogKey(name).contains(catalogKey(term)) || rows.any{catalogKey(it.name)==catalogKey(name)}}.sortedBy(::catalogKey).map{it to it},
+        onRemove={name->if(enabled && authorized())onChange(names-name)},searchKey=term,listHeader=listHeader)
 }

@@ -1,6 +1,11 @@
 package com.domenota.arcanum
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -28,19 +33,22 @@ import com.domenota.arcanum.database.DirectoryRow
 @Composable
 internal fun AssignmentDialog(onDismissRequest:()->Unit,title:@Composable ()->Unit,
     text:@Composable ()->Unit,confirmButton:@Composable ()->Unit,
-    dismissButton:(@Composable ()->Unit)?=null, compact:Boolean=false) {
+    dismissButton:(@Composable ()->Unit)?=null, compact:Boolean=false,expanded:Boolean=false) {
     ProtectedFullscreenWindow(onDismissRequest=onDismissRequest) {
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(12.dp),
             contentAlignment=Alignment.Center) {
-            Surface(modifier=Modifier.width(minOf(maxWidth,420.dp)).then(if(compact) Modifier.heightIn(max=minOf(maxHeight,560.dp)) else Modifier.height(minOf(maxHeight,560.dp)))
+            Surface(modifier=Modifier.width(minOf(maxWidth,if(expanded)600.dp else 420.dp)).then(
+                if(expanded)Modifier.height(maxHeight)
+                else if(compact) Modifier.heightIn(max=minOf(maxHeight,560.dp)) else Modifier.height(minOf(maxHeight,560.dp)))
                 .testTag("assignment_dialog"),shape=RoundedCornerShape(20.dp),
                 color=MaterialTheme.colorScheme.surface,border=androidx.compose.foundation.BorderStroke(1.dp,MaterialTheme.colorScheme.outlineVariant)) {
-                Column((if(compact) Modifier.fillMaxWidth() else Modifier.fillMaxSize()).padding(horizontal=20.dp,vertical=12.dp),
+                Column((if(compact && !expanded) Modifier.fillMaxWidth() else Modifier.fillMaxSize()).padding(horizontal=if(expanded)12.dp else 20.dp,vertical=if(expanded)8.dp else 12.dp),
                     verticalArrangement=Arrangement.spacedBy(8.dp)) {
                     Box(Modifier.fillMaxWidth().testTag("assignment_title")) {
                         ProvideTextStyle(MaterialTheme.typography.titleLarge){title()}
                     }
-                    Column(Modifier.weight(1f,fill=!compact).fillMaxWidth().verticalScroll(rememberScrollState())){text()}
+                    if(expanded)Column(Modifier.weight(1f).fillMaxWidth()){text()}
+                    else Column(Modifier.weight(1f,fill=!compact).fillMaxWidth().verticalScroll(rememberScrollState())){text()}
                     HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
                     Row(Modifier.fillMaxWidth().testTag("assignment_footer"),
                         horizontalArrangement=Arrangement.spacedBy(8.dp,Alignment.End),verticalAlignment=Alignment.CenterVertically) {
@@ -67,7 +75,37 @@ internal fun AssignmentSearchField(term:String,onTerm:(String)->Unit,kind:String
 @Composable
 internal fun AssignmentResults(kind:String,rows:List<DirectoryRow>,enabled:Boolean,
     onSelect:(DirectoryRow)->Unit,createLabel:String?=null,onCreate:(()->Unit)?=null,
-    more:(()->Unit)?=null,emptyLabel:String?=null,compact:Boolean=false,loading:Boolean=false,failed:Boolean=false,dense:Boolean=false,portraitCatalog:com.domenota.arcanum.database.CatalogDatabase?=null,authorized:()->Boolean={false}) {
+    more:(()->Unit)?=null,emptyLabel:String?=null,compact:Boolean=false,loading:Boolean=false,failed:Boolean=false,dense:Boolean=false,portraitCatalog:com.domenota.arcanum.database.CatalogDatabase?=null,authorized:()->Boolean={false},
+    expandedModifier:Modifier?=null,selectedRows:List<Pair<String,String>> = emptyList(),
+    onRemove:((String)->Unit)?=null,searchKey:String="",listHeader:(@Composable ()->Unit)?=null) {
+    if(expandedModifier!=null){
+        val state=rememberLazyListState()
+        LaunchedEffect(searchKey){state.scrollToItem(0)}
+        LazyColumn(expandedModifier.fillMaxWidth().testTag("assignment_results"),state=state,
+            verticalArrangement=Arrangement.spacedBy(3.dp),contentPadding=PaddingValues(bottom=4.dp)){
+            if(listHeader!=null)item(key="header"){listHeader()}
+            items(selectedRows,key={"selected:"+it.first}){(id,name)->
+                ExpandedAssignmentRow(kind,id,name,true,enabled,portraitCatalog,authorized){onRemove?.invoke(id)}
+            }
+            if(createLabel!=null && onCreate!=null)item(key="create"){
+                Row(Modifier.fillMaxWidth().heightIn(min=48.dp).clickable(enabled=enabled && authorized(),onClick=onCreate).padding(horizontal=10.dp,vertical=6.dp),
+                    verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                    Icon(Icons.Default.Add,null,tint=MaterialTheme.colorScheme.primary)
+                    Text(createLabel,color=MaterialTheme.colorScheme.primary,maxLines=2,overflow=TextOverflow.Ellipsis)
+                }
+            }
+            items(rows,key={"row:"+it.id}){row->
+                ExpandedAssignmentRow(kind,row.id,row.name,false,enabled,portraitCatalog,authorized){onSelect(row)}
+            }
+            if(more!=null)item(key="more"){TextButton(enabled=enabled,onClick=more,modifier=Modifier.fillMaxWidth()){Text("Показать ещё")}}
+            if(failed)item(key="error"){ErrorNotice("Не удалось загрузить записи")}
+            else if(loading && rows.isEmpty())item(key="loading"){Text("Поиск…",style=MaterialTheme.typography.bodySmall,modifier=Modifier.padding(8.dp))}
+            else if(rows.isEmpty() && selectedRows.isEmpty() && createLabel==null)item(key="empty"){
+                Text(emptyLabel ?: "Нет доступных записей",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(8.dp))
+            }
+        }
+        return
+    }
     // Keep a small, constant results viewport across debounce, empty and create states.
     // In a short IME viewport the parent body scrolls; never resize the window per result.
     LazyColumn(Modifier.fillMaxWidth().height(if(dense)76.dp else if(compact)128.dp else 180.dp).testTag("assignment_results")) {
@@ -86,5 +124,28 @@ internal fun AssignmentResults(kind:String,rows:List<DirectoryRow>,enabled:Boole
         if(failed)item(key="error"){ErrorNotice("Не удалось загрузить записи")}
         else if(loading && rows.isEmpty())item(key="loading"){Text("Поиск…",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(8.dp))}
         else if(rows.isEmpty() && createLabel==null)item(key="empty"){Text(emptyLabel ?: "Нет доступных записей",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(8.dp))}
+    }
+}
+
+
+/** One compact, accessible row for both assigned and available records. */
+@Composable
+private fun ExpandedAssignmentRow(kind:String,id:String,name:String,selected:Boolean,enabled:Boolean,
+    catalog:com.domenota.arcanum.database.CatalogDatabase?,authorized:()->Boolean,onClick:()->Unit){
+    val colors=MaterialTheme.colorScheme
+    val accent=colors.primary
+    Surface(color=if(selected)accent.copy(alpha=.09f) else colors.surfaceVariant.copy(alpha=.42f),
+        shape=RoundedCornerShape(10.dp)){
+        Row(Modifier.fillMaxWidth().heightIn(min=48.dp)
+            .selectable(selected=selected,enabled=enabled && authorized(),role=Role.Checkbox,onClick={if(authorized())onClick()})
+            .padding(horizontal=10.dp,vertical=6.dp),
+            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+            if(kind=="PERSON" && catalog!=null)PersonPortrait(catalog,id,authorized,Modifier.size(32.dp))
+            else Icon(directoryIcon(kind),null,Modifier.size(22.dp),tint=if(selected || kind=="TAG")accent else colors.onSurfaceVariant)
+            Text(name,Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis,
+                style=MaterialTheme.typography.bodyMedium,color=if(selected)accent else colors.onSurface)
+            Icon(if(selected)Icons.Default.Check else Icons.Default.Add,
+                if(selected)"Убрать" else "Добавить",Modifier.size(20.dp),tint=if(selected)accent else colors.onSurfaceVariant)
+        }
     }
 }
