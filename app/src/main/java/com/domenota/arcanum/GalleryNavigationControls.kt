@@ -52,7 +52,7 @@ internal fun galleryDayBounds(day:LocalDate):Pair<Long,Long> {
     val latestCommit by rememberUpdatedState(onCommit)
     val latestLabel by rememberUpdatedState(labelFor)
     LaunchedEffect(scrolling,dragging){if(scrolling || dragging)visible=true else {delay(900);visible=false}}
-    LaunchedEffect(dragging,target){if(dragging){delay(100);label=latestLabel(target)}else label=null}
+    LaunchedEffect(dragging,target){if(dragging){delay(100);label=try{latestLabel(target)}catch(c:kotlinx.coroutines.CancellationException){throw c}catch(_:Exception){null}}else label=null}
     BoxWithConstraints(modifier.width(18.dp).fillMaxHeight().semantics {
         contentDescription="Быстрая прокрутка"
         progressBarRangeInfo=ProgressBarRangeInfo(rank.toFloat(),0f..(total-1).toFloat())
@@ -81,7 +81,7 @@ internal fun galleryDayBounds(day:LocalDate):Pair<Long,Long> {
             val travel=(maxHeight-thumb).coerceAtLeast(0.dp)
             Box(Modifier.width(3.dp).fillMaxHeight().background(MaterialTheme.colorScheme.primary.copy(alpha=.18f),RoundedCornerShape(3.dp)))
             Box(Modifier.offset(y=travel*fraction).width(8.dp).height(thumb).background(MaterialTheme.colorScheme.primary,RoundedCornerShape(5.dp)))
+            if(dragging && label!=null)Box(Modifier.align(Alignment.TopEnd).offset(x=(-26).dp,y=travel*fraction).wrapContentWidth(Alignment.End,unbounded=true).background(MaterialTheme.colorScheme.surfaceVariant,RoundedCornerShape(8.dp)).padding(8.dp)){Text(label.orEmpty(),color=MaterialTheme.colorScheme.primary,maxLines=1,style=MaterialTheme.typography.labelMedium)}
         }
     }
-    // label is rendered by the caller in an overlay via the actual target callback.
 }

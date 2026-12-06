@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
@@ -142,15 +143,35 @@ internal fun GalleryPickerScreen(
         catch (_: Exception) { error = true }
         finally { loading = false }
     }
-    val mediaFlow = remember(data, active, reload, permissionRevision, showAlbums,searchQuery) {
+    val navScope=active?.copy(nameQuery=searchQuery)
+    var navAnchor by remember(navScope,permissionRevision){mutableStateOf<Long?>(null)}
+    var navRevision by remember(navScope,permissionRevision){mutableIntStateOf(0)}
+    var navTotal by remember(navScope,permissionRevision){mutableIntStateOf(0)}
+    var navRank by remember(navScope,permissionRevision){mutableIntStateOf(0)}
+    var navBounds by remember(navScope,permissionRevision){mutableStateOf<Pair<java.time.LocalDate,java.time.LocalDate>?>(null)}
+    val gridState=rememberLazyGridState()
+    fun navigate(target:GalleryNavigation?){if(isAuthorized() && target?.id!=null && target.id<Long.MAX_VALUE){navAnchor=target.id;navRank=target.rank;navTotal=target.total;navRevision++}}
+    fun jumpRank(index:Int){val current=navScope ?: return;coroutineScope.launch{try{navigate(data.navigation(current,rank=index))}catch(c:CancellationException){throw c}catch(_:Exception){error=true}}}
+    fun openCalendar(){val current=navScope ?: return;coroutineScope.launch{try{val info=data.navigation(current,bounds=true);if(isAuthorized() && info?.firstMs!=null && info.lastMs!=null)navBounds=galleryDay(info.firstMs) to galleryDay(info.lastMs)}catch(c:CancellationException){throw c}catch(_:Exception){error=true}}}
+    val mediaFlow = remember(data, active, reload, permissionRevision, showAlbums,searchQuery,navRevision) {
         val chosen = active?.copy(nameQuery=searchQuery)
         if (chosen == null || showAlbums) flowOf(PagingData.empty<ImportSource>())
         else Pager(PagingConfig(pageSize = 100, initialLoadSize = 100,
-            prefetchDistance = 18, maxSize = 400, enablePlaceholders = false)) {
+            prefetchDistance = 18, maxSize = 400, enablePlaceholders = false),initialKey=navAnchor?.plus(1)) {
             GalleryPagingSource(data, chosen, isAuthorized)
         }.flow
     }
     val media = mediaFlow.collectAsLazyPagingItems()
+    LaunchedEffect(navScope,media.loadState.refresh,navRevision,showAlbums){
+        if(navScope==null || showAlbums || !data.supportsNavigation || !isAuthorized())return@LaunchedEffect
+        try{val info=data.navigation(navScope);if(isAuthorized())navTotal=info?.total ?: 0
+            if(media.loadState.refresh is LoadState.NotLoading){navAnchor?.let{id->val index=media.itemSnapshotList.items.indexOfFirst{galleryUriId(it.uri)==id};if(index>=0){gridState.scrollToItem(index);navAnchor=null}}}
+        }catch(c:CancellationException){throw c}catch(_:Exception){navTotal=0}
+    }
+    LaunchedEffect(navScope,media,gridState){if(navScope!=null && data.supportsNavigation)snapshotFlow{gridState.firstVisibleItemIndex}.collect{index->
+        kotlinx.coroutines.delay(100);val id=if(index in 0 until media.itemCount)media.peek(index)?.uri?.let(::galleryUriId)else null
+        if(id!=null && isAuthorized())try{data.navigation(navScope,id=id)?.let{navRank=it.rank;navTotal=it.total}}catch(c:CancellationException){throw c}catch(_:Exception){}
+    }}
     val refreshing = !showAlbums && media.loadState.refresh is LoadState.Loading
     val busy = loading || refreshing || bulkJob != null || submitting || term.trim()!=searchQuery
     fun cancelOrBack() {
@@ -163,6 +184,7 @@ internal fun GalleryPickerScreen(
         }
     }
     BackHandler { cancelOrBack() }
+    navBounds?.takeIf{isAuthorized()}?.let{(first,last)->GalleryCalendar(first,last,{navBounds=null}){day->navBounds=null;val current=navScope;if(current!=null)coroutineScope.launch{try{navigate(data.navigation(current,day=galleryDayBounds(day)))}catch(c:CancellationException){throw c}catch(_:Exception){error=true}}}}
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
     val compactHeader=if(maxHeight<480.dp) Modifier.heightIn(max=maxHeight*.44f).verticalScroll(rememberScrollState()) else Modifier
@@ -171,6 +193,7 @@ internal fun GalleryPickerScreen(
             CatalogAction(Icons.Outlined.Close,stringResource(R.string.import_cancel),enabled=!submitting,onClick=::cancelOrBack)
             Text(stringResource(R.string.import_gallery), style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.weight(1f))
+            CatalogAction(Icons.Outlined.CalendarToday,"Перейти к дате",enabled=!busy && !showAlbums && navTotal>0){openCalendar()}
             CatalogAction(Icons.Outlined.Search,"Поиск",enabled=!busy && active!=null && !showAlbums){searchOpen=!searchOpen}
             CatalogAction(Icons.Outlined.GridView,"Столбцов: $columns",enabled=!busy){columns=if(columns==4)2 else columns+1}
         }
@@ -264,7 +287,8 @@ internal fun GalleryPickerScreen(
                     Text(stringResource(R.string.import_retry))
                 }
                 media.itemCount == 0 -> Text(stringResource(R.string.import_no_items), Modifier.align(Alignment.Center))
-                else -> LazyVerticalGrid(columns = GridCells.Fixed(columns), modifier = Modifier.fillMaxSize(),
+                else -> Row(Modifier.fillMaxSize()) {
+                LazyVerticalGrid(columns = GridCells.Fixed(columns),state=gridState, modifier = Modifier.weight(1f).fillMaxHeight(),
                     horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     items(media.itemCount, key = media.itemKey { it.uri }) { index ->
                         val source = media[index]
@@ -272,6 +296,8 @@ internal fun GalleryPickerScreen(
                             selection.toggle(source)
                         }
                     }
+                }
+                GalleryFastScrollLane(navTotal,navRank,gridState.isScrollInProgress,!busy && isAuthorized(),labelFor={i->navScope?.let{data.navigation(it,rank=i)?.dateMs?.let(::galleryDateText)}},onCommit=::jumpRank)
                 }
             }
         }
@@ -330,7 +356,7 @@ private fun GalleryTile(source: ImportSource, selected: Boolean, enabled: Boolea
     var pixels by remember(source.uri){mutableStateOf(0)}
     val bucket=galleryThumbnailBucket(pixels)
     var bitmap by remember(source.uri, loader) { mutableStateOf<android.graphics.Bitmap?>(null) }
-    LaunchedEffect(source.uri, source.size, loader, bucket) {
+    LaunchedEffect(source.uri, source.size, loader, bucket,pixels>0) {
         if(pixels>0)bitmap = loader?.load(source,bucket)
     }
     Card(Modifier.fillMaxWidth().semantics { this.selected = selected; contentDescription = source.name }

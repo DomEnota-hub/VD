@@ -79,7 +79,11 @@ internal data class GalleryScope(val volume: String, val kind: SourceKind, val b
 internal data class GalleryAlbum(val scope: GalleryScope, val name: String?, val count: Long)
 internal data class GalleryPage(val items: List<ImportSource>, val nextBeforeId: Long?)
 
+internal data class GalleryNavigation(val total:Int,val id:Long?=null,val rank:Int=0,val dateMs:Long?=null,val firstMs:Long?=null,val lastMs:Long?=null)
 internal interface GalleryPickerData {
+    val supportsNavigation:Boolean get()=false
+    suspend fun navigation(scope:GalleryScope,rank:Int?=null,id:Long?=null,day:Pair<Long,Long>?=null,bounds:Boolean=false):GalleryNavigation?=null
+    suspend fun newerPage(scope:GalleryScope,afterId:Long,limit:Int=100):GalleryPage=GalleryPage(emptyList(),null)
     fun permissions(): GalleryPermissions
     suspend fun scopes(): List<GalleryScope>
     suspend fun page(scope: GalleryScope, beforeId: Long? = null, limit: Int = 100): GalleryPage
@@ -90,6 +94,7 @@ internal interface GalleryPickerData {
 internal class GallerySources(context: Context, private val isAuthorized: () -> Boolean) : GalleryPickerData {
     private val context = context.applicationContext
     private val resolver = this.context.contentResolver
+    override val supportsNavigation=true
 
     private suspend fun requireAccess() {
         currentCoroutineContext().ensureActive()
@@ -153,17 +158,58 @@ internal class GallerySources(context: Context, private val isAuthorized: () -> 
         if (grant == GalleryAccess.NONE) throw SecurityException("Gallery permission is absent")
     }
 
+    /** Metadata-only queries in the provider's authorized scope. No materialized catalog ID list. */
+    override suspend fun navigation(scope:GalleryScope,rank:Int?,id:Long?,day:Pair<Long,Long>?,bounds:Boolean):GalleryNavigation?=withContext(Dispatchers.IO) {
+        requireAccess();requireGalleryGrant(scope.kind)
+        val (base,baseArgs)=selection(scope,null)
+        val clauses=mutableListOf<String>();val args=baseArgs.toMutableList()
+        base?.let{clauses+=it}
+        clauses+="_display_name IS NOT NULL AND length(trim(_display_name))>0 AND mime_type LIKE ? AND length(trim(mime_type))>6 AND mime_type NOT LIKE '%/*'"
+        args+=if(scope.kind==SourceKind.IMAGE)"image/%" else "video/%"
+        if(scope.nameQuery.isNotBlank()){clauses+="_display_name GLOB ?";args+=galleryNameGlob(scope.nameQuery)}
+        val where=clauses.joinToString(" AND ")
+        val uri=collection(scope)
+        fun read(extra:String="",extraArgs:List<String> = emptyList(),order:String="_id DESC") = resolver.query(uri,arrayOf("_id","date_added","_display_name"),where+(if(extra.isBlank())"" else " AND ($extra)"),(args+extraArgs).toTypedArray(),order)
+            ?: throw IllegalStateException("Gallery navigation unavailable")
+        val total=read().use{it.count};requireAccess()
+        fun row(cursor:Cursor):Pair<Long,Long?>? {
+            if(cursor.isBeforeFirst || cursor.isAfterLast)return null
+            val value=cursor.getLong(0);val date=cursor.getLong(1).takeIf{it>0 && it<=Long.MAX_VALUE/1000L}?.times(1000L)
+            if(!cursor.getString(2).orEmpty().contains(scope.nameQuery,ignoreCase=true))return null
+            return value to date
+        }
+        fun edge(extra:String,values:List<String>,order:String):Pair<Long,Long?>?=read(extra,values,order).use{if(it.moveToFirst())row(it)else null}
+        val first=if(bounds)edge("date_added>0",emptyList(),"date_added ASC,_id ASC")?.second else null
+        val last=if(bounds)edge("date_added>0",emptyList(),"date_added DESC,_id DESC")?.second else null
+        val target=when {
+            day!=null->{val (from,to)=day;val low=from/1000L;val high=to/1000L
+                val same=edge("date_added>=? AND date_added<?",listOf(low.toString(),high.toString()),"date_added DESC,_id DESC")
+                same ?: listOfNotNull(edge("date_added>0 AND date_added<?",listOf(low.toString()),"date_added DESC,_id DESC"),edge("date_added>=?",listOf(high.toString()),"date_added ASC,_id DESC")).minWithOrNull(compareBy<Pair<Long,Long?>>{val d=it.second ?: Long.MAX_VALUE; if(d<from)from-d else d-to}.thenByDescending{it.second})
+            }
+            rank!=null && total>0->read().use{if(it.moveToPosition(rank.coerceIn(0,total-1)))row(it)else null}
+            id!=null->edge("_id=?",listOf(id.toString()),"_id DESC")
+            else->null
+        }
+        val actualRank=if(target!=null)read("_id>?",listOf(target.first.toString())).use{it.count} else 0
+        requireAccess();requireGalleryGrant(scope.kind)
+        GalleryNavigation(total,target?.first,actualRank,target?.second,first,last)
+    }
+
     /** Keyset pages bounded to at most 200 rows; no OFFSET scan or thumbnail decoding. */
     override suspend fun page(scope: GalleryScope, beforeId: Long?, limit: Int): GalleryPage =
-        withContext(Dispatchers.IO) {
+        pageDirection(scope,beforeId,null,limit)
+    override suspend fun newerPage(scope:GalleryScope,afterId:Long,limit:Int):GalleryPage=pageDirection(scope,null,afterId,limit)
+    private suspend fun pageDirection(scope:GalleryScope,beforeId:Long?,afterId:Long?,limit:Int):GalleryPage=withContext(Dispatchers.IO) {
             require(limit in 1..200)
             requireAccess()
             requireGalleryGrant(scope.kind)
-            val (where, args) = selection(scope, beforeId)
+            val (baseWhere, baseArgs) = selection(scope, beforeId)
+            val where=if(afterId==null)baseWhere else listOfNotNull(baseWhere,"_id > ?").joinToString(" AND ")
+            val args=if(afterId==null)baseArgs else baseArgs+afterId.toString()
             val queryArgs = Bundle().apply {
                 if (where != null) putString(ContentResolver.QUERY_ARG_SQL_SELECTION, where)
                 putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, args)
-                putString(ContentResolver.QUERY_ARG_SQL_SORT_ORDER, "_id DESC")
+                putString(ContentResolver.QUERY_ARG_SQL_SORT_ORDER, if(afterId==null)"_id DESC" else "_id ASC")
                 putInt(ContentResolver.QUERY_ARG_LIMIT, limit)
             }
             val uri = collection(scope)
@@ -175,8 +221,8 @@ internal class GallerySources(context: Context, private val isAuthorized: () -> 
                     while (scanned < limit && cursor.moveToNext()) {
                         requireAccess()
                         val id = cursor.getLong(0)
-                        check(id >= 0 && (last == null || id < last!!) &&
-                            (beforeId == null || id < beforeId)) { "MediaStore ordering not honored" }
+                        check(id >= 0 && (last == null || if(afterId==null)id < last!! else id > last!!) &&
+                            (beforeId == null || id < beforeId) && (afterId==null || id>afterId)) { "MediaStore ordering not honored" }
                         last = id
                         scanned++
                         val name = cursor.stringOrNull(1)
@@ -189,7 +235,7 @@ internal class GallerySources(context: Context, private val isAuthorized: () -> 
                     }
                 } ?: throw IllegalStateException("MediaStore query unavailable")
             requireAccess()
-            GalleryPage(items, if (scanned == limit) last else null)
+            GalleryPage(if(afterId==null)items else items.asReversed(), if (scanned == limit) last else null)
         }
 
     /** One streaming cursor per type/volume. Only aggregate album counts remain in memory. */
@@ -354,3 +400,15 @@ private fun Cursor.sizeOrNull(index: Int): Long? =
 
 internal fun orderedSeriesSources(sources: Collection<ImportSource>): List<ImportSource> =
     sources.sortedWith(compareBy<ImportSource> {naturalEpisodeKey(com.domenota.arcanum.database.catalogKey(it.name))}.thenBy {it.uri})
+
+/** GLOB uses literal character sets, retaining case alternatives even for Cyrillic. */
+internal fun galleryNameGlob(term:String):String=buildString {
+    append('*')
+    term.forEach{c->
+        when(c){'['->append("[[]");'*'->append("[*]");'?'->append("[?]");else->{
+            val variants=listOf(c,c.uppercaseChar(),c.lowercaseChar(),c.titlecaseChar()).distinct()
+            if(variants.size>1)append(variants.joinToString("","[","]")) else append(c)
+        }}
+    }
+    append('*')
+}
