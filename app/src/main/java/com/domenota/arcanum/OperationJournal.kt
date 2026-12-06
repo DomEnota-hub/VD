@@ -44,9 +44,9 @@ internal fun OperationJournal(catalog: CatalogDatabase,authorized: ()->Boolean,o
         count
     }
     var now by remember {mutableLongStateOf(System.currentTimeMillis())}
-    var kind by remember {mutableStateOf("ALL")}
-    var errors by remember {mutableStateOf(false)}
-    var limit by remember {mutableIntStateOf(50)}
+    var kind by rememberNavigationState("journal:kind"){"ALL"}
+    var errors by rememberNavigationState("journal:errors"){false}
+    var limit by rememberNavigationState("journal:limit"){50}
     var rows by remember {mutableStateOf(emptyList<OperationJournalRow>())}
     var ready by remember {mutableStateOf(false)}
     var failed by remember {mutableStateOf(false)}
@@ -92,7 +92,7 @@ internal fun OperationJournal(catalog: CatalogDatabase,authorized: ()->Boolean,o
         if(!ready && !failed)LinearProgressIndicator(Modifier.fillMaxWidth())
         if(failed)Text("Не удалось загрузить журнал",color=MaterialTheme.colorScheme.error)
         else if(ready && rows.isEmpty())Text("Нет операций по выбранным условиям")
-        LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+        if(ready)LazyColumn(Modifier.weight(1f),state=rememberedListPosition("journal:$kind:$errors",rows.isNotEmpty()),verticalArrangement=Arrangement.spacedBy(6.dp)) {
             val active=rows.filter{it.unfinished}
             val history=rows.filterNot{it.unfinished}
             if(ready && active.isNotEmpty())item {Text("Активные",style=MaterialTheme.typography.titleSmall)}

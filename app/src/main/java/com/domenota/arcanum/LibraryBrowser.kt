@@ -88,10 +88,10 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     val preferences = remember(context) { context.getSharedPreferences("library_display", android.content.Context.MODE_PRIVATE) }
     val retention=remember(context,section) {readTrashRetention(context)}
     val sessionStore: LibrarySessionStore = viewModel()
-    val session=remember(section,categoryId,tagId,collectionId,personId,withoutCategory,personLinks,seriesContext) {
+    val session=remember(section,categoryId,tagId,collectionId,personId,withoutCategory,personLinks,seriesContext,seriesSeason) {
         val saved=runCatching {LibrarySort.valueOf(preferences.getString("sort",LibrarySort.NEWEST.name)!!)}.getOrDefault(LibrarySort.NEWEST)
         val initial=if(seriesContext) LibrarySort.SEASON else if(collectionId==null && saved in setOf(LibrarySort.SEASON,LibrarySort.EPISODE))LibrarySort.NEWEST else saved
-        sessionStore.obtain(listOf(section.name,categoryId,tagId,collectionId,personId,withoutCategory,personLinks,seriesContext).joinToString(":"),
+        sessionStore.obtain(listOf(section.name,categoryId,tagId,collectionId,personId,withoutCategory,personLinks,seriesContext,seriesSeason).joinToString(":"),
             initial,if(seriesContext)true else if(preferences.contains("ascending")) preferences.getBoolean("ascending",false) else null)
     }
     var typed by session.typed;var applied by session.applied;var kind by session.kind;var sort by session.sort
@@ -99,23 +99,22 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     LaunchedEffect(visualOnly,seriesContext) {if(seriesContext)kind=LibraryKind.VIDEO else if(visualOnly && kind==LibraryKind.PDF)kind=LibraryKind.ALL}
     var ascending by session.ascending;var advanced by session.filters
     var showFilters by remember {mutableStateOf(false)}
-    var searchOpen by remember(session){mutableStateOf(typed.isNotBlank())}
+    var searchOpen by session.searchOpen
     var handledSearch by remember(session) {mutableIntStateOf(searchRequest)}
     LaunchedEffect(searchRequest,mainLibrary) {
         if(mainLibrary && handledSearch!=searchRequest) {handledSearch=searchRequest;searchOpen=!searchOpen}
     }
-    var annotationResults by remember {mutableStateOf(false)}
-    val gridState=rememberLazyGridState(session.firstIndex,session.firstOffset)
-    LaunchedEffect(gridState) {snapshotFlow {gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset}.collect {
-        session.firstIndex=it.first;session.firstOffset=it.second
-    }}
+    var annotationResults by session.annotationResults
+    val gridState=remember(session){androidx.compose.foundation.lazy.grid.LazyGridState()}
+    var restoring by remember(session){mutableStateOf(true)}
+    var restoreOffset by remember(session){mutableIntStateOf(0)}
     var columns by remember(preferences) { mutableIntStateOf(preferences.getInt("grid", 2).coerceIn(2, 4)) }
     var feed by remember(preferences) { mutableStateOf(preferences.getBoolean("feed", false)) }
     var labels by remember(preferences) { mutableStateOf(preferences.getBoolean("labels", true)) }
     var feedLabels by remember(preferences) { mutableStateOf(preferences.getBoolean("feedLabels", true)) }
-    var viewing by session.viewing
-    var autoPlay by session.autoPlay
-    var selecting by session.selecting
+    var viewing by remember(session){mutableStateOf<MediaEntity?>(null)}
+    var autoPlay by remember(session){mutableStateOf(false)}
+    var selecting by remember(session){mutableStateOf(false)}
     HideRootChrome(selecting, selection=true)
     HideRootChrome(viewing!=null && isAuthorized())
     var trashAction by remember(session){mutableStateOf<String?>(null)}
@@ -164,6 +163,25 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     fun navDate(row:MediaEntity):Long=if(query.sort==LibrarySort.CREATED)row.createdAt ?: row.addedAt else if(query.scope==LibraryScope.TRASH)row.trashedAt ?: row.addedAt else row.addedAt
     fun jumpRank(index:Int){scope.launch{try{requireCatalogAccess(isAuthorized);val target=gridNavigator.at(query,index) ?: return@launch;requireCatalogAccess(isAuthorized);if(latestQuery!=query)return@launch;anchor=index to target.id;jumpRevision++}catch(c:CancellationException){throw c}catch(_:Exception){error=true}}}
     fun openCalendar(){scope.launch{try{requireCatalogAccess(isAuthorized);val first=catalog.mediaDao().libraryRows(query.dateBoundary(true)).firstOrNull() ?: return@launch;val last=catalog.mediaDao().libraryRows(query.dateBoundary(false)).firstOrNull() ?: return@launch;requireCatalogAccess(isAuthorized);if(latestQuery!=query)return@launch;calendarBounds=galleryDay(navDate(first)) to galleryDay(navDate(last))}catch(c:CancellationException){throw c}catch(_:Exception){error=true}}}
+    LaunchedEffect(session,query){
+        restoring=true
+        try{
+            val same=session.lastQuery==query
+            val previousId=if(same)session.firstId else null
+            val oldIndex=if(same)session.firstIndex else 0
+            restoreOffset=if(same)session.firstOffset else 0
+            session.lastQuery=query
+            if(!same){session.firstId=null;session.firstIndex=0;session.firstOffset=0}
+            if(previousId!=null || oldIndex>0){
+                val total=catalog.mediaDao().libraryCount(query.build(count=true))
+                val previous=previousId?.let{catalog.mediaDao().find(it)}
+                val rank=previous?.let{gridNavigator.position(query,it).first} ?: 0
+                val index=if(rank>0)rank-1 else oldIndex.coerceIn(0,(total-1).coerceAtLeast(0))
+                val target=if(rank>0)previous else gridNavigator.at(query,index)
+                if(target!=null){anchor=index to target.id;jumpRevision++}else restoring=false
+            }else {gridState.scrollToItem(0);restoring=false}
+        }catch(e:CancellationException){throw e}catch(_:Exception){restoring=false}
+    }
     val flow = remember(catalog, query,jumpRevision) {
         Pager(PagingConfig(pageSize = 60, prefetchDistance = 12, enablePlaceholders = false,
             maxSize = 240),initialKey=anchor?.first) {
@@ -174,11 +192,19 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     LaunchedEffect(query,media.loadState.refresh,jumpRevision){
         if(!isAuthorized())return@LaunchedEffect
         try{val count=catalog.mediaDao().libraryCount(query.build(count=true));requireCatalogAccess(isAuthorized);navTotal=count}catch(c:CancellationException){throw c}catch(_:Exception){navTotal=0;return@LaunchedEffect}
-        if(media.loadState.refresh is LoadState.NotLoading){anchor?.let{target->val i=media.itemSnapshotList.items.indexOfFirst{it.id==target.second};if(i>=0){gridState.scrollToItem(i);navRank=target.first;anchor=null}}}
+        if(media.loadState.refresh is LoadState.NotLoading){anchor?.let{target->val i=media.itemSnapshotList.items.indexOfFirst{it.id==target.second};if(i>=0){gridState.scrollToItem(i,if(restoring)restoreOffset else 0);navRank=target.first;anchor=null;restoring=false}else if(restoring && media.itemCount==0){anchor=null;restoring=false}}}
+    }
+    LaunchedEffect(session,query,media,restoring){
+        if(!restoring)snapshotFlow{
+            if(media.loadState.refresh is LoadState.NotLoading && media.itemCount>0 && gridState.layoutInfo.totalItemsCount>0){
+                val i=gridState.firstVisibleItemIndex
+                if(i in 0 until media.itemCount)media.peek(i)?.let{it.id to gridState.firstVisibleItemScrollOffset}else null
+            }else null
+        }.collect{if(it!=null){session.firstId=it.first;session.firstOffset=it.second}}
     }
     LaunchedEffect(query,media,gridState){snapshotFlow{val i=gridState.firstVisibleItemIndex;if(i in 0 until media.itemCount)media.peek(i) else null}.collectLatest {row->
         delay(100)
-        if(row!=null && isAuthorized())try{val pos=gridNavigator.position(query,row);if(isAuthorized() && latestQuery==query){navRank=(pos.first-1).coerceAtLeast(0);navTotal=pos.second}}catch(c:CancellationException){throw c}catch(_:Exception){}
+        if(row!=null && isAuthorized())try{val pos=gridNavigator.position(query,row);if(isAuthorized() && latestQuery==query){navRank=(pos.first-1).coerceAtLeast(0);navTotal=pos.second;if(!restoring && pos.first>0 && session.firstId==row.id)session.firstIndex=pos.first-1}}catch(c:CancellationException){throw c}catch(_:Exception){}
     }}
     LaunchedEffect(query) {rangeMode=false;rangeAnchor=null;previewId=null}
     LaunchedEffect(selecting,viewing,selected,showFilters,editing,coverTarget,previewEnabled,annotationResults){if(selecting || viewing!=null || selected!=null || showFilters || editing!=null || coverTarget!=null || !previewEnabled || annotationResults)previewId=null}

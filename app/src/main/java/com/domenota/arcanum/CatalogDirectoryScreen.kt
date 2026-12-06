@@ -35,14 +35,15 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
     modifier: Modifier=Modifier,onExport: ((List<String>)->Unit)?=null,onShare: ((List<String>)->Unit)?=null,onExportSelection: ((String,Boolean)->Unit)?=null,
     mainCollections: Boolean=false,searchRequest: Int=0,createRequest: Int=0) {
     val dao=catalog.relationsDao()
-    var term by rememberSaveable(kind) { mutableStateOf("") }
-    var offset by rememberSaveable(kind) { mutableIntStateOf(0) }
+    var term by rememberNavigationState("directory:$kind:term"){""}
+    var offset by rememberNavigationState("directory:$kind:offset"){0}
     var rows by remember(kind) { mutableStateOf(emptyList<DirectoryRow>()) }
-    var selected by remember(kind) { mutableStateOf<DirectoryRow?>(null) }
+    var selected by rememberNavigationState<DirectoryRow?>("directory:$kind:selected"){null}
+    var selectionValidated by remember(kind){mutableStateOf(selected==null)}
     var editor by remember(kind) { mutableStateOf<String?>(null) }
     var adding by remember(kind) {mutableStateOf<DirectoryRow?>(null)}
     var choosingCover by remember(kind) {mutableStateOf<DirectoryRow?>(null)}
-    var collectionGrid by rememberSaveable {mutableStateOf(true)}
+    var collectionGrid by rememberNavigationState("directory:$kind:collectionGrid"){true}
     val context=androidx.compose.ui.platform.LocalContext.current
     val sortPrefs=remember(context){context.getSharedPreferences("tag_sort",android.content.Context.MODE_PRIVATE)}
     var tagSort by remember{mutableStateOf(sortPrefs.getString("key","NAME")?.takeIf{it in setOf("NAME","DATE","COUNT")} ?: "NAME")}
@@ -52,8 +53,8 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
     DisposableEffect(photos){onDispose{photos.clearMemory()}}
     var createType by remember(kind) {mutableStateOf(false)}
     var initialSeries by remember(kind) {mutableStateOf(false)}
-    var seasonNumber by remember(kind) {mutableStateOf<Int?>(null)}
-    var searchOpen by remember(kind) {mutableStateOf(!mainCollections || term.isNotBlank())}
+    var seasonNumber by rememberNavigationState<Int?>("directory:$kind:season"){null}
+    var searchOpen by rememberNavigationState("directory:$kind:searchOpen"){!mainCollections || term.isNotBlank()}
     var handledSearch by remember(kind) {mutableIntStateOf(searchRequest)}
     var handledCreate by remember(kind) {mutableIntStateOf(createRequest)}
     LaunchedEffect(searchRequest,mainCollections) {
@@ -66,8 +67,8 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
     var deletion by remember(kind) { mutableStateOf<DirectoryRow?>(null) }
     var failure by remember { mutableStateOf(false) }
     var revision by remember { mutableIntStateOf(0) }
-    var unused by rememberSaveable(kind) { mutableStateOf(false) }
-    var peopleGrid by rememberSaveable { mutableStateOf(false) }
+    var unused by rememberNavigationState("directory:$kind:unused"){false}
+    var peopleGrid by rememberNavigationState("directory:$kind:peopleGrid"){false}
     val scope=rememberCoroutineScope()
     fun action(block: suspend ()->Unit) {
         if(!authorized()) return
@@ -88,8 +89,27 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
             flow.collect { requireCatalogAccess(authorized);rows=it }
         } catch(c: CancellationException) {throw c} catch(_: Exception) {failure=true}
     }
-    val group=selected?.let {current->rows.firstOrNull{it.id==current.id} ?: current}
-    LaunchedEffect(group?.id){seasonNumber=null}
+    LaunchedEffect(kind){
+        val saved=selected
+        if(saved!=null)try{
+            requireCatalogAccess(authorized)
+            val name=when(kind){
+                "TAG"->dao.tag(saved.id)?.name
+                "PERSON"->dao.person(saved.id)?.name
+                "COLLECTION"->dao.collection(saved.id)?.name
+                else->if(saved.id=="__uncategorized")saved.name else dao.category(saved.id)?.name
+            }
+            requireCatalogAccess(authorized)
+            if(name==null){selected=null;seasonNumber=null}else selected=saved.copy(name=name)
+        }catch(e:CancellationException){throw e}catch(_:Exception){selected=null;seasonNumber=null}
+        selectionValidated=true
+    }
+    fun openGroup(row:DirectoryRow){if(authorized()){if(selected?.id!=row.id)seasonNumber=null;selected=row}}
+    val group=selected?.takeIf{selectionValidated}?.let {current->rows.firstOrNull{it.id==current.id} ?: current}
+    val viewportKey="$kind:$term:$offset:$unused:$tagSort:$tagReverse"
+    val tagScroll=rememberedScrollPosition(viewportKey,rows.isNotEmpty() && group==null)
+    val directoryList=rememberedListPosition(viewportKey,rows.isNotEmpty() && group==null)
+    val directoryGrid=rememberedGridPosition(viewportKey,rows.isNotEmpty() && group==null)
     HideRootChrome(group!=null)
     val selecting=LocalRootChrome.current?.selecting==true
     if(group!=null) {
@@ -167,7 +187,7 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
                 }
             }
         }
-        if(kind=="CATEGORY") OutlinedButton(onClick={selected=DirectoryRow("__uncategorized","Без категории",0)}) {Text("Без категории")}
+        if(kind=="CATEGORY") OutlinedButton(onClick={openGroup(DirectoryRow("__uncategorized","Без категории",0))}) {Text("Без категории")}
         if(failure) TextButton(onClick={revision++}) {Text("Не удалось загрузить. Повторить")}
         val visible=rows
         if(visible.isEmpty() && !failure) ArcanumEmptyState(
@@ -180,11 +200,11 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
                 "TAG" -> "Новый тег"; "PERSON" -> "Добавить человека"; "COLLECTION" -> "Новая коллекция"; else -> "Новая категория"
             } else null,
             onAction={if(authorized()){if(kind=="COLLECTION")createType=true else editor=""}})
-        if(kind=="TAG") Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+        if(kind=="TAG") Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(tagScroll)) {
             // The database page is capped at 200; wrapping never loads an unbounded directory.
             FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 visible.forEach {row->key(row.id) {
-                    Card(onClick={if(authorized())selected=row},shape=RoundedCornerShape(12.dp)) {
+                    Card(onClick={if(authorized())openGroup(row)},shape=RoundedCornerShape(12.dp)) {
                         Row(Modifier.widthIn(max=300.dp).padding(start=10.dp,top=4.dp,bottom=4.dp),
                             verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                             Icon(directoryIcon(kind),null,tint=MaterialTheme.colorScheme.primary)
@@ -206,10 +226,10 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
                     }
                 }}
             }
-        } else if(kind=="COLLECTION" && collectionGrid) LazyVerticalGrid(GridCells.Fixed(2),Modifier.weight(1f),
+        } else if(kind=="COLLECTION" && collectionGrid) LazyVerticalGrid(GridCells.Fixed(2),Modifier.weight(1f),state=directoryGrid,
             horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             items(visible,key={it.id}) {row ->
-                Card(onClick={if(authorized())selected=row},shape=RoundedCornerShape(14.dp)) {
+                Card(onClick={if(authorized())openGroup(row)},shape=RoundedCornerShape(14.dp)) {
                     Column {
                         Box(Modifier.fillMaxWidth().aspectRatio(.75f),contentAlignment=Alignment.Center) {
                             CollectionCover(catalog,row,photos,authorized)
@@ -235,10 +255,10 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
                     }
                 }
             }
-        } else if(kind=="PERSON" && peopleGrid) LazyVerticalGrid(GridCells.Adaptive(144.dp),Modifier.weight(1f),
+        } else if(kind=="PERSON" && peopleGrid) LazyVerticalGrid(GridCells.Adaptive(144.dp),Modifier.weight(1f),state=directoryGrid,
             horizontalArrangement=Arrangement.spacedBy(6.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
             items(visible,key={it.id}) {row ->
-                Card(onClick={if(authorized()) selected=row}) {
+                Card(onClick={if(authorized()) openGroup(row)}) {
                     Box(Modifier.fillMaxWidth()) {
                         Column(Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=14.dp),horizontalAlignment=Alignment.CenterHorizontally) {
                             PersonPortrait(catalog,row.id,authorized,Modifier.size(88.dp),revision)
@@ -259,9 +279,9 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
                     }
                 }
             }
-        } else LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+        } else LazyColumn(Modifier.weight(1f),state=directoryList,verticalArrangement=Arrangement.spacedBy(4.dp)) {
             items(visible,key={it.id}) {row ->
-                Card(onClick={if(authorized()) selected=row},shape=RoundedCornerShape(12.dp)) {
+                Card(onClick={if(authorized()) openGroup(row)},shape=RoundedCornerShape(12.dp)) {
                     Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically) {
                         if(kind=="PERSON")PersonPortrait(catalog,row.id,authorized,Modifier.size(52.dp),revision)
                         else if(kind=="COLLECTION")Box(Modifier.size(48.dp),contentAlignment=Alignment.Center){CollectionCover(catalog,row,photos,authorized)}

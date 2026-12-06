@@ -59,7 +59,10 @@ fun ArcanumRoot(
     onImportDocuments: (() -> Unit)? = null,
     onCatalogPermissions: (() -> Unit)? = null
 ) {
-    var destination by rememberSaveable { mutableStateOf(Destination.LIBRARY) }
+    val navMemory:NavigationMemory=androidx.lifecycle.viewmodel.compose.viewModel()
+    var destination by remember(navMemory){navMemory.state("root:destination"){Destination.LIBRARY}}
+    var mainTab by remember(navMemory){navMemory.state("root:mainTab"){Destination.LIBRARY}}
+    LaunchedEffect(destination){if(destination==Destination.LIBRARY || destination==Destination.COLLECTIONS)mainTab=destination}
     var importExpanded by remember { mutableStateOf(false) }
     LaunchedEffect(destination) { importExpanded=false }
     androidx.activity.compose.BackHandler(importExpanded) { importExpanded=false }
@@ -137,7 +140,7 @@ fun ArcanumRoot(
                         NavigationDrawerItem(
                             label = { Text(if(item == Destination.MARKERS) "Закладки PDF" else stringResource(item.title)) },
                             selected = destination == item || (item == Destination.LIBRARY && mainLibrary),
-                            onClick = { destination = item; scope.launch { drawer.close() } },
+                            onClick = { destination = if(item==Destination.LIBRARY)mainTab else item; scope.launch { drawer.close() } },
                             icon = { Icon(when (item) {
                                 Destination.LIBRARY -> Icons.Outlined.GridView
                                 Destination.FAVORITES -> Icons.Outlined.FavoriteBorder
@@ -215,7 +218,8 @@ fun ArcanumRoot(
                         Tab(selected=destination==Destination.COLLECTIONS,onClick={destination=Destination.COLLECTIONS},text={Text("Коллекции",maxLines=1)})
                     }
                 }
-                when (destination) {
+                CompositionLocalProvider(LocalNavigationMemory provides navMemory,LocalNavigationPrefix provides destination.name) {
+                key(destination) { when (destination) {
                     Destination.LIBRARY -> {
                         if(!chrome.selecting) {
                             importNotice?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }
@@ -272,6 +276,7 @@ fun ArcanumRoot(
                         if(gate!=null && gate())AboutScreen(gate,journal,onDiagnosticExport)
                         else EmptyState(stringResource(R.string.empty_section))
                     }
+                } }
                 }
             }
         }

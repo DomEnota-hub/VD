@@ -25,7 +25,7 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun CatalogSettings(catalog: CatalogDatabase,authorized: ()->Boolean,security: (@Composable ()->Unit)?,onRequestPermissions: (() -> Unit)?=null) {
-    var page by remember {mutableStateOf("MAIN")}
+    var page by rememberNavigationState("settings:page"){"MAIN"}
     HideRootChrome(page!="MAIN")
     if(page!="MAIN") androidx.activity.compose.BackHandler {page="MAIN"}
     Column(Modifier.fillMaxSize()) {
@@ -48,7 +48,7 @@ internal fun CatalogSettings(catalog: CatalogDatabase,authorized: ()->Boolean,se
             "PDF" -> PdfOptions(authorized)
             "PERMISSIONS" -> PermissionOptions(authorized,onRequestPermissions)
             "METADATA" -> MetadataOptions(catalog,authorized)
-            else -> Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+            else -> Column(Modifier.verticalScroll(rememberedScrollPosition("settings:main")),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 val application = buildList {
                     if(security!=null) add(SettingLink("SECURITY","Безопасность","Блокировка и доступ",Icons.Outlined.Lock))
                     add(SettingLink("DISPLAY","Отображение","Сетка и вид каталога",Icons.Outlined.GridView))
@@ -130,7 +130,7 @@ private data class SettingLink(val key: String,val title: String,val subtitle: S
     var previews by remember {mutableStateOf(prefs.getBoolean("video_previews",true))}
     var seek by remember {mutableIntStateOf(prefs.getInt("seek_seconds",10).let {if(it in listOf(5,10,15,30))it else 10})}
     var hide by remember {mutableIntStateOf(prefs.getInt("hide_seconds",3).let {if(it in listOf(3,5,10))it else 3})}
-    Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.verticalScroll(rememberedScrollPosition("settings:video")),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         OptionSwitch("Видеопревью",previews){if(authorized()){previews=it;prefs.edit().putBoolean("video_previews",it).apply()}}
         BulkPreviewOptions(catalog,authorized,previews)
         OptionSwitch("Автопереход",next) {if(authorized()){next=it;prefs.edit().putBoolean("series_auto_next",it).apply()}}
@@ -194,7 +194,7 @@ internal fun CatalogStorage(catalog: CatalogDatabase,authorized: ()->Boolean,mod
             catalog.trashDao().observeCatalogStorage().collect {requireCatalogAccess(authorized);rows=it}
         }catch(c: CancellationException){throw c}catch(_: Exception){failed=true}
     }
-    Column(modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+    Column(modifier.verticalScroll(rememberedScrollPosition("settings:storage",rows!=null)),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         val groups=rows
         if(failed)ErrorNotice("Не удалось получить статистику")
         else if(groups==null)Text("Загрузка…")

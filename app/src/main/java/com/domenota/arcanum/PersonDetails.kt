@@ -27,10 +27,10 @@ import kotlinx.coroutines.CancellationException
 internal fun PersonDetails(catalog: CatalogDatabase,person: DirectoryRow,authorized: ()->Boolean,
     modifier: Modifier=Modifier,onExport: ((List<String>)->Unit)?=null,onShare: ((List<String>)->Unit)?=null,
     onExportSelection: ((String,Boolean)->Unit)?=null) {
-    var tab by remember(person.id) {mutableStateOf("MEDIA")}
-    var links by remember(person.id) {mutableStateOf("ALL")}
-    var collection by remember(person.id) {mutableStateOf<DirectoryRow?>(null)}
-    var offset by remember(person.id) {mutableIntStateOf(0)}
+    var tab by rememberNavigationState("person:${person.id}:tab"){"MEDIA"}
+    var links by rememberNavigationState("person:${person.id}:links"){"ALL"}
+    var collection by rememberNavigationState<DirectoryRow?>("person:${person.id}:collection"){null}
+    var offset by rememberNavigationState("person:${person.id}:offset"){0}
     var rows by remember(person.id) {mutableStateOf(emptyList<DirectoryRow>())}
     var failed by remember(person.id) {mutableStateOf(false)}
     var aliases by remember(person.id) {mutableStateOf(emptyList<String>())}
@@ -51,6 +51,14 @@ internal fun PersonDetails(catalog: CatalogDatabase,person: DirectoryRow,authori
             }catch(c: CancellationException){throw c}catch(_: Exception){failed=true}
         }
     }
+    LaunchedEffect(person.id){
+        val saved=collection ?: return@LaunchedEffect
+        requireCatalogAccess(authorized)
+        val current=catalog.relationsDao().collection(saved.id)
+        requireCatalogAccess(authorized)
+        collection=if(current==null)null else saved.copy(name=current.name)
+    }
+    val listState=rememberedListPosition("person:${person.id}:collections:$offset",rows.isNotEmpty() && collection==null)
     val selecting=LocalRootChrome.current?.selecting==true
     Column(modifier,verticalArrangement=Arrangement.spacedBy(4.dp)) {
         if(!selecting) Row(verticalAlignment=Alignment.CenterVertically) {
@@ -97,7 +105,7 @@ internal fun PersonDetails(catalog: CatalogDatabase,person: DirectoryRow,authori
                 }else {
                     if(failed)ErrorNotice("Не удалось загрузить коллекции")
                     else if(rows.isEmpty())ArcanumEmptyState("Нет связанных коллекций","",Icons.Default.Collections)
-                    LazyColumn(Modifier.weight(1f)) {
+                    LazyColumn(Modifier.weight(1f),state=listState) {
                         items(rows,key={it.id}) {row->
                             OutlinedCard(onClick={if(authorized())collection=row},modifier=Modifier.fillMaxWidth().padding(vertical=3.dp)) {
                                 Column(Modifier.padding(12.dp)) {

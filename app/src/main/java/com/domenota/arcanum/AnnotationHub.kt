@@ -23,10 +23,11 @@ import kotlinx.coroutines.*
 internal fun AnnotationHub(catalog: CatalogDatabase,authorized: ()->Boolean,modifier: Modifier=Modifier,
     context: LibraryQuery?=null,externalText: String?=null,onShare: ((List<String>)->Unit)?=null,
     personId: String?=null) {
-    var typed by remember {mutableStateOf("")};var applied by remember {mutableStateOf("")}
-    var favorite by remember {mutableStateOf(false)}
-    var sort by remember {mutableStateOf("NEWEST")}
-    var offset by remember {mutableIntStateOf(0)};var rows by remember {mutableStateOf(emptyList<AnnotationRow>())}
+    val navKey="annotations:$context:$personId"
+    var typed by rememberNavigationState("$navKey:typed"){""};var applied by rememberNavigationState("$navKey:applied"){""}
+    var favorite by rememberNavigationState("$navKey:favorite"){false}
+    var sort by rememberNavigationState("$navKey:sort"){"NEWEST"}
+    var offset by rememberNavigationState("$navKey:offset"){0};var rows by remember {mutableStateOf(emptyList<AnnotationRow>())}
     var loading by remember {mutableStateOf(false)};var error by remember {mutableStateOf<String?>(null)}
     var current by remember {mutableStateOf<MediaEntity?>(null)}
     var bookmark by remember {mutableStateOf<PdfBookmarkEntity?>(null)}
@@ -37,7 +38,8 @@ internal fun AnnotationHub(catalog: CatalogDatabase,authorized: ()->Boolean,modi
     val query=remember(externalText,applied,favorite,sort,context,personId) {
         AnnotationQuery("PDF",externalText ?: applied,favorite,personId=personId,sort=sort,context=context)
     }
-    LaunchedEffect(query) {offset=0}
+    var previousQuery by rememberNavigationState<AnnotationQuery?>("$navKey:query"){null}
+    LaunchedEffect(query) {if(previousQuery!=null && previousQuery!=query)offset=0;previousQuery=query}
     LaunchedEffect(query,offset) {
         loading=true
         try {catalog.annotationDao().rows(query.page(100,offset)).collect {requireCatalogAccess(authorized);rows=it;loading=false}}
@@ -71,7 +73,7 @@ internal fun AnnotationHub(catalog: CatalogDatabase,authorized: ()->Boolean,modi
         }
         if(loading)LinearProgressIndicator(Modifier.fillMaxWidth())
         else if(rows.isEmpty())ArcanumEmptyState(title=if((externalText ?: applied).isBlank())"Нет закладок" else "Совпадений нет",description="",icon=Icons.Default.BookmarkBorder)
-        LazyColumn(Modifier.fillMaxWidth().weight(1f)) {items(rows,key={it.kind+":"+it.id}) {row->
+        if(rows.isNotEmpty())LazyColumn(Modifier.fillMaxWidth().weight(1f),state=rememberedListPosition("$navKey:$query:$offset",!loading)) {items(rows,key={it.kind+":"+it.id}) {row->
             Card(onClick={if(authorized())open(row)},modifier=Modifier.fillMaxWidth().padding(vertical=3.dp)) {
                 Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                     Surface(shape=MaterialTheme.shapes.small,color=MaterialTheme.colorScheme.surfaceVariant) {

@@ -26,4 +26,8 @@ internal class LibrarySession(initialSort: LibrarySort,initialAscending: Boolean
     val selectionId=java.util.UUID.randomUUID().toString()
     val navigation=kotlinx.coroutines.sync.Mutex()
     var firstIndex=0;var firstOffset=0
+    var firstId:String?=null
+    var lastQuery:LibraryQuery?=null
+    val searchOpen=mutableStateOf(false)
+    val annotationResults=mutableStateOf(false)
 }
