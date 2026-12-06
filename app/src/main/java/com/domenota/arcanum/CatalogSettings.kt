@@ -127,9 +127,11 @@ private data class SettingLink(val key: String,val title: String,val subtitle: S
     val context=LocalContext.current
     val prefs=remember(context) {context.getSharedPreferences("viewer_options",Context.MODE_PRIVATE)}
     var next by remember {mutableStateOf(prefs.getBoolean("series_auto_next",true))}
+    var previews by remember {mutableStateOf(prefs.getBoolean("video_previews",true))}
     var seek by remember {mutableIntStateOf(prefs.getInt("seek_seconds",10).let {if(it in listOf(5,10,15,30))it else 10})}
     var hide by remember {mutableIntStateOf(prefs.getInt("hide_seconds",3).let {if(it in listOf(3,5,10))it else 3})}
     Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        OptionSwitch("Видеопревью",previews){if(authorized()){previews=it;prefs.edit().putBoolean("video_previews",it).apply()}}
         OptionSwitch("Автопереход",next) {if(authorized()){next=it;prefs.edit().putBoolean("series_auto_next",it).apply()}}
         SettingsChoiceRow("Перемотка",seek.toString(),listOf(5,10,15,30).map{it.toString() to "$it сек."},authorized()) {
             if(authorized()){seek=it.toInt();prefs.edit().putInt("seek_seconds",seek).apply()}
@@ -161,7 +163,7 @@ internal fun CatalogStorage(catalog: CatalogDatabase,authorized: ()->Boolean,mod
     suspend fun refreshUsage() {
         requireCatalogAccess(authorized)
         usage=measureCatalogDiskUsage(context,authorized)
-        cache=photos.diskCacheBytes()
+        cache=photos.diskCacheBytes()+VideoPreviewStore.bytes(context,authorized)
     }
     fun refresh(clear: Boolean=false) {
         if(refreshing || !authorized())return
@@ -169,8 +171,8 @@ internal fun CatalogStorage(catalog: CatalogDatabase,authorized: ()->Boolean,mod
         scope.launch {
             try {
                 if(clear) {
-                    val removed=photos.clearDiskCache()
-                    message="Размер удалённых миниатюр: "+Formatter.formatFileSize(context,removed)
+                    val removed=photos.clearDiskCache()+VideoPreviewStore.clear(context,authorized)
+                    message="Размер удалённых миниатюр и видеопревью: "+Formatter.formatFileSize(context,removed)
                 }
                 refreshUsage()
             }catch(c: CancellationException){throw c}

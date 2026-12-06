@@ -2,6 +2,9 @@ package com.domenota.arcanum
 
 import android.text.format.Formatter
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.foundation.layout.*
@@ -119,6 +122,11 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     var rangeAnchor by remember(session){mutableStateOf<MediaEntity?>(null)}
     var selectedVisible by remember(session) {mutableStateOf(emptySet<String>())}
     var selected by remember(section) { mutableStateOf<MediaEntity?>(null) }
+    var previewId by remember(section){mutableStateOf<String?>(null)}
+    var previewRevision by remember(section){mutableIntStateOf(0)}
+    val previewPrefs=remember(context){context.getSharedPreferences("viewer_options",android.content.Context.MODE_PRIVATE)}
+    var previewEnabled by remember(previewPrefs){mutableStateOf(previewPrefs.getBoolean("video_previews",true))}
+    DisposableEffect(previewPrefs){val listener=android.content.SharedPreferences.OnSharedPreferenceChangeListener{_,key->if(key=="video_previews")previewEnabled=previewPrefs.getBoolean(key,true)};previewPrefs.registerOnSharedPreferenceChangeListener(listener);onDispose{previewPrefs.unregisterOnSharedPreferenceChangeListener(listener)}}
     var coverTarget by remember(section){mutableStateOf<Pair<MediaEntity,Long?>?>(null)}
     var editing by remember(section) { mutableStateOf<MediaEntity?>(null) }
     var editingField by remember(section) { mutableStateOf(ViewerMetadataField.ALL) }
@@ -167,7 +175,11 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
         delay(100);val row=if(index in 0 until media.itemCount)media.peek(index) else null
         if(row!=null && isAuthorized()){val pos=gridNavigator.position(query,row);navRank=(pos.first-1).coerceAtLeast(0);navTotal=pos.second}
     }}
-    LaunchedEffect(query) {rangeMode=false;rangeAnchor=null}
+    LaunchedEffect(query) {rangeMode=false;rangeAnchor=null;previewId=null}
+    LaunchedEffect(selecting,viewing,selected,showFilters,editing,coverTarget,previewEnabled,annotationResults){if(selecting || viewing!=null || selected!=null || showFilters || editing!=null || coverTarget!=null || !previewEnabled || annotationResults)previewId=null}
+    LaunchedEffect(gridState,previewId){snapshotFlow{gridState.isScrollInProgress to gridState.layoutInfo.visibleItemsInfo.map{it.key}}.collect{(moving,keys)->if(moving || (previewId!=null && previewId !in keys))previewId=null}}
+    fun canPreview(item:MediaEntity)=previewEnabled && !selecting && !busy && section!=LibraryScope.TRASH && item.kind=="VIDEO" && item.trashedAt==null && item.sha256!=null && isAuthorized()
+    fun startPreview(item:MediaEntity){if(canPreview(item)){previewId=item.id;previewRevision++}}
     LaunchedEffect(sessionStore) {
         try {
             requireCatalogAccess(isAuthorized)
@@ -367,7 +379,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                     else->Icons.Outlined.GridView
                 }) }
         }
-        if(media.itemCount>0) Row(Modifier.fillMaxWidth().weight(1f)) {
+        if(media.itemCount>0) Row(Modifier.fillMaxWidth().weight(1f).pointerInput(Unit){awaitEachGesture {awaitFirstDown(requireUnconsumed=false,pass=androidx.compose.ui.input.pointer.PointerEventPass.Initial);previewId=null}}) {
         LazyVerticalGrid(columns = GridCells.Fixed(if (feed || seriesContext) 1 else columns), state=gridState, modifier = Modifier.weight(1f).fillMaxHeight(),
             verticalArrangement = Arrangement.spacedBy(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(media.itemCount, key = media.itemKey { it.id }) { index ->
@@ -381,8 +393,9 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                         else if(item.kind in setOf("IMAGE","VIDEO","PDF")){autoPlay=false;viewing=item} else selected=item
                     }},onLongClick={if(isAuthorized()) {selecting=true;selectItem(item)}})) {
                         if(seriesContext && collectionId!=null) Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically) {
-                            Box(Modifier.width(112.dp).aspectRatio(16f/9f).clip(RoundedCornerShape(8.dp)),contentAlignment=Alignment.Center) {
+                            Box(Modifier.width(112.dp).aspectRatio(16f/9f).clip(RoundedCornerShape(8.dp)).videoPreviewGesture(canPreview(item)){startPreview(item)},contentAlignment=Alignment.Center) {
                                 PrivateMediaThumbnail(item,photos,ContentScale.Crop){}
+                                if(previewId==item.id && canPreview(item))key(previewRevision){VideoPreviewTile(item,catalog,isAuthorized,false){if(previewId==item.id)previewId=null}}
                                 item.durationMs?.let {duration->
                                     Text(galleryVideoClock(duration),color=Color.White,style=MaterialTheme.typography.labelSmall,
                                         modifier=Modifier.align(Alignment.BottomEnd).padding(4.dp)
@@ -412,9 +425,10 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                             if(!selecting) IconButton(onClick={if(isAuthorized())selected=item}) {Icon(Icons.Default.MoreVert,"Действия")}
                         } else Column(Modifier.fillMaxWidth()) {
                             var aspect by remember(item.id, item.sha256) { mutableFloatStateOf(1f) }
-                            Box(Modifier.fillMaxWidth().aspectRatio(if (feed) aspect.coerceIn(.35f, 4f) else 1.6f),
+                            Box(Modifier.fillMaxWidth().aspectRatio(if (feed) aspect.coerceIn(.35f, 4f) else 1.6f).videoPreviewGesture(canPreview(item)){startPreview(item)},
                                 contentAlignment = Alignment.Center) {
                                 PrivateMediaThumbnail(item, photos, if (feed) ContentScale.Fit else ContentScale.Crop) { aspect = it }
+                                if(previewId==item.id && canPreview(item))key(previewRevision){VideoPreviewTile(item,catalog,isAuthorized,feed){if(previewId==item.id)previewId=null}}
                                 if(item.favorite && !selecting) Icon(Icons.Default.Favorite,null,tint=MaterialTheme.colorScheme.primary,
                                     modifier=Modifier.align(Alignment.TopStart).padding(6.dp).background(androidx.compose.ui.graphics.Color.Black.copy(alpha=.65f),CircleShape).padding(4.dp).size(16.dp))
                                 if (item.kind == "VIDEO") {

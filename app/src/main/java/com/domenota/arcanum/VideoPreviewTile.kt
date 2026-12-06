@@ -1,0 +1,106 @@
+package com.domenota.arcanum
+
+import android.net.Uri
+import androidx.annotation.OptIn
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.FileDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.ui.AspectRatioFrameLayout
+import com.domenota.arcanum.database.*
+import kotlinx.coroutines.*
+import java.io.File
+import kotlin.math.abs
+
+internal fun videoPreviewSwipe(dx:Float,dy:Float,width:Float,threshold:Float):Boolean=
+    dx.isFinite() && dy.isFinite() && width>0 && abs(dx)>=maxOf(threshold,width*.12f) && abs(dx)>=abs(dy)*1.5f
+
+internal fun Modifier.videoPreviewGesture(enabled:Boolean,onSwipe:()->Unit):Modifier=composed {
+    if(!enabled)return@composed this
+    val threshold=with(LocalDensity.current){24.dp.toPx()}
+    val latest by rememberUpdatedState(onSwipe)
+    pointerInput(enabled,threshold){
+        awaitEachGesture {
+            val down=awaitFirstDown(requireUnconsumed=true)
+            var accepted=false
+            var finalX=0f;var finalY=0f
+            while(true){
+                val event=awaitPointerEvent()
+                val change=event.changes.firstOrNull{it.id==down.id} ?: break
+                if(event.changes.any{it.id!=down.id && it.pressed})break
+                if(change.isConsumed && !accepted)break
+                finalX=change.position.x-down.position.x;finalY=change.position.y-down.position.y
+                if(!accepted && abs(finalY)>viewConfiguration.touchSlop && abs(finalY)>abs(finalX))break
+                if(!accepted && videoPreviewSwipe(finalX,finalY,size.width.toFloat(),threshold))accepted=true
+                if(accepted)change.consume()
+                if(!change.pressed){
+                    if(accepted && videoPreviewSwipe(finalX,finalY,size.width.toFloat(),threshold))latest()
+                    break
+                }
+            }
+        }
+    }
+}
+
+@OptIn(UnstableApi::class)
+@Composable internal fun BoxScope.VideoPreviewTile(item:MediaEntity,catalog:CatalogDatabase,authorized:()->Boolean,fit:Boolean,onFinish:()->Unit) {
+    if(!authorized())return
+    val context=LocalContext.current
+    val lifecycle=LocalLifecycleOwner.current.lifecycle
+    val finish by rememberUpdatedState(onFinish)
+    var ready by remember(item.id,item.sha256){mutableStateOf<File?>(null)}
+    val notices=LocalArcanumNotices.current
+    DisposableEffect(lifecycle){val observer=LifecycleEventObserver{_,event->if(event==Lifecycle.Event.ON_PAUSE || event==Lifecycle.Event.ON_STOP)finish()}
+        lifecycle.addObserver(observer);onDispose{lifecycle.removeObserver(observer)}}
+    LaunchedEffect(item.id,item.sha256){
+        try {
+            if(!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)){finish();return@LaunchedEffect}
+            ready=VideoPreviewStore.prepare(context,catalog,item,authorized)
+            requireCatalogAccess(authorized)
+        }catch(c:CancellationException){throw c}catch(_:Exception){if(authorized())notices?.show("Не удалось подготовить видеопревью",true);finish()}
+    }
+    val file=ready
+    if(file==null){CircularProgressIndicator(Modifier.align(Alignment.Center).size(28.dp));return}
+    val player=remember(file){
+        ExoPlayer.Builder(context).build().apply{
+            setMediaSource(ProgressiveMediaSource.Factory(FileDataSource.Factory()).createMediaSource(MediaItem.fromUri(Uri.fromFile(file))))
+            volume=0f;trackSelectionParameters=trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO,true).build()
+            repeatMode=Player.REPEAT_MODE_OFF;playWhenReady=true
+        }
+    }
+    val host=remember(player){arrayOfNulls<NativeVideoHost>(1)}
+    var progress by remember(player){mutableFloatStateOf(0f)}
+    DisposableEffect(player){onDispose{host[0]?.dispose();host[0]=null;player.release()}}
+    AndroidView(factory={NativeVideoHost(it,true,authorized,null).also{host[0]=it}},modifier=Modifier.matchParentSize(),
+        update={view->host[0]=view;view.configure(player,if(fit)AspectRatioFrameLayout.RESIZE_MODE_FIT else AspectRatioFrameLayout.RESIZE_MODE_ZOOM,0f)},
+        onReset=null,onRelease={view->view.dispose();if(host[0]===view)host[0]=null})
+    LaunchedEffect(player){
+        val started=android.os.SystemClock.elapsedRealtime()
+        while(authorized() && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && !TransferCoordinator.consumer.isLocked) {
+            if(player.playerError!=null || player.playbackState==Player.STATE_ENDED || android.os.SystemClock.elapsedRealtime()-started>30000L)break
+            if(player.duration>0)progress=(player.currentPosition.toDouble()/player.duration).toFloat().coerceIn(0f,1f)
+            delay(100)
+        }
+        player.pause();finish()
+    }
+    LinearProgressIndicator(progress={progress},modifier=Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(2.dp))
+}
