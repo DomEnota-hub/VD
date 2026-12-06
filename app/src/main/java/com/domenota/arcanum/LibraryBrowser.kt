@@ -119,6 +119,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     var rangeAnchor by remember(session){mutableStateOf<MediaEntity?>(null)}
     var selectedVisible by remember(session) {mutableStateOf(emptySet<String>())}
     var selected by remember(section) { mutableStateOf<MediaEntity?>(null) }
+    var coverTarget by remember(section){mutableStateOf<Pair<MediaEntity,Long?>?>(null)}
     var editing by remember(section) { mutableStateOf<MediaEntity?>(null) }
     var editingField by remember(section) { mutableStateOf(ViewerMetadataField.ALL) }
     var trashTarget by remember(section) { mutableStateOf<MediaEntity?>(null) }
@@ -525,6 +526,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                     onBack = { viewing = null },
                     onShare = if(onShare!=null && active) ({onShare(listOf(item.id))}) else null,
                     onFavorite = onFavorite, onTrash = onTrash, onMetadata = onMetadata,
+                    onCover=if(active && item.kind=="VIDEO"){{time->coverTarget=item to time}}else null,
                     onSelect = { target -> if(isAuthorized()) {autoPlay=false;viewing=target} },
                     onPosition = { position, duration ->
                         if (section != LibraryScope.TRASH && isAuthorized()) {
@@ -567,6 +569,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
             }) {Text("Удалить",color=MaterialTheme.colorScheme.error)}},
             dismissButton={TextButton(enabled=!busy,onClick={purgeTarget=null}) {Text("Отмена")}})
     }
+    coverTarget?.takeIf{isAuthorized()}?.let{(target,time)->VideoCoverEditor(target,time,catalog,isAuthorized,onClose={coverTarget=null},onSaved={updated->if(viewing?.id==updated.id)viewing=updated;coverTarget=null})}
     editing?.takeIf { isAuthorized() }?.let { target ->
         MetadataEditor(target, catalog, isAuthorized, onClose = { editing = null }, onSaved = { updated ->
             if (viewing?.id == updated.id) viewing = updated
@@ -605,6 +608,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                         MaterialAction(Icons.Outlined.Folder,"Категория",enabled=!busy,onClick={selected=null;editingField=ViewerMetadataField.CATEGORY;editing=item})
                         MaterialAction(Icons.Outlined.Collections,"Коллекции",enabled=!busy,onClick={selected=null;editingField=ViewerMetadataField.COLLECTIONS;editing=item})
                     }
+                    if(item.kind=="VIDEO")MaterialAction(Icons.Outlined.Image,"Изменить миниатюру",enabled=!busy,onClick={selected=null;coverTarget=item to null})
                     MaterialAction(Icons.Outlined.Edit,"Изменить сведения",enabled=!busy,onClick={selected=null;editingField=ViewerMetadataField.ALL;editing=item})
                     MaterialAction(Icons.Outlined.FavoriteBorder,stringResource(if(item.favorite)R.string.library_unfavorite else R.string.library_favorite),enabled=!busy,onClick={
                         action {
@@ -676,10 +680,10 @@ private fun sortLabel(sort: LibrarySort): Int = when (sort) {
 internal fun PrivateMediaThumbnail(item: MediaEntity, photos: PrivatePhotos, scale: ContentScale,
                                   onAspect: (Float) -> Unit) {
     var measured by remember { mutableStateOf(IntSize.Zero) }
-    var bitmap by remember(item.id, item.sha256, photos) { mutableStateOf<android.graphics.Bitmap?>(null) }
-    var failed by remember(item.id, item.sha256, photos) { mutableStateOf(false) }
+    var bitmap by remember(item.id, item.sha256,item.coverRevision, photos) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var failed by remember(item.id, item.sha256,item.coverRevision, photos) { mutableStateOf(false) }
     val maxSide = thumbnailBucket(measured.width, measured.height, item.width, item.height, scale == ContentScale.Crop)
-    LaunchedEffect(item.id, item.sha256, photos, maxSide) {
+    LaunchedEffect(item.id, item.sha256,item.coverRevision, photos, maxSide) {
         if (maxSide == 0) return@LaunchedEffect
         failed = false
         try { bitmap = photos.thumbnail(item, maxSide) }

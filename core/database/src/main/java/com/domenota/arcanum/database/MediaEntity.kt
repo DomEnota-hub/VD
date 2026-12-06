@@ -28,5 +28,8 @@ data class MediaEntity(
     val pageCount: Int? = null,
     val favorite: Boolean = false,
     val trashedAt: Long? = null,
-    val positionMs: Long = 0L
+    val positionMs: Long = 0L,
+    val coverTimeMs:Long?=null,
+    @androidx.room.ColumnInfo(defaultValue="0") val coverRevision:Long=0L,
+    val previewPlan:String?=null
 )

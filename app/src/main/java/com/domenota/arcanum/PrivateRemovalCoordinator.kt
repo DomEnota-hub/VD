@@ -12,6 +12,7 @@ import java.nio.file.LinkOption.NOFOLLOW_LINKS
 /** Explicit, journaled private removal. No external delete or background purge. */
 internal class PrivateRemovalCoordinator(context: Context,private val db: CatalogDatabase,
     private val authorized: ()->Boolean) {
+    private val app=context.applicationContext
     private val diagnostics=(context.applicationContext as? ArcanumApplication)?.diagnostics
     private val files=PrivateFileStore(context.applicationContext)
     private val dao=db.privateRemovalDao()
@@ -94,6 +95,7 @@ internal class PrivateRemovalCoordinator(context: Context,private val db: Catalo
         if(record.purpose=="EXPORT")
             check(requireNotNull(verifyDestination).invoke()) {"EXPORT_PUBLICATION_UNVERIFIED"}
         access()
+        VideoPresentationStore.remove(app,record.mediaId,authorized)
         check(files.remove(Uri.fromFile(path).toString())) {"PRIVATE_REMOVAL_FAILED"}
         return dao.finish(record,authorized)
     }

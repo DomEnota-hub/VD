@@ -65,6 +65,7 @@ internal fun ArcanumMediaViewer(
     onVideoNeighbor: ((Int,Boolean)->Unit)? = null,
     hasPreviousVideo: Boolean = false, hasNextVideo: Boolean = false,
     mediaReady:Boolean=true,
+    onCover:((Long)->Unit)?=null,
 ) {
     if (!authorized()) return
     val queue = remember(media, item.id) {
@@ -105,6 +106,7 @@ internal fun ArcanumMediaViewer(
     var audioTrackCount by remember(item.id){mutableStateOf(0)}
     var command by remember(item.id){mutableStateOf<Pair<Int,String>?>(null)}
     var commandSeq by remember(item.id){mutableStateOf(0)}
+    var coverRequest by remember(item.id){mutableStateOf<Pair<Int,String>?>(null)}
     val diagnostics=(prefetchContext.applicationContext as? ArcanumApplication)?.diagnostics
     DisposableEffect(item.id) { diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIEWER_MOUNT); onDispose { diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIEWER_UNMOUNT) } }
     LaunchedEffect(chrome,locked,fullscreen){if(!chrome || locked || fullscreen)menu=false}
@@ -232,7 +234,7 @@ internal fun ArcanumMediaViewer(
                             onNextVideo=if(hasNextVideo && onVideoNeighbor!=null){{playing->if(authorized())onVideoNeighbor(1,playing)}} else null,
                             repeatOne=repeatOne,requestedSpeed=speed,onAudioTrackCountChanged={audioTrackCount=it},
                             galleryCommand=command,menuOpen=menu,galleryChromeState=chromeState,galleryChromeOpacity={chromeOpacity.value},
-                            onPlaybackGestureOwnershipChanged={playbackOwnsPager=it},
+                            onPlaybackGestureOwnershipChanged={playbackOwnsPager=it},coverRequest=coverRequest,onCoverPosition={time->if(authorized())onCover?.invoke(time)},
                             onGallerySwipe={delta-> if(authorized() && !locked && pagerReady && !pager.isScrollInProgress) queue.getOrNull(pager.settledPage+delta)?.let(onSelect) })
                         else Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
                             if(failed)TextButton(onClick={failed=false;revision++}) {Text("Не удалось открыть. Повторить")}
@@ -261,11 +263,12 @@ internal fun ArcanumMediaViewer(
                     )
                 }
                 if(menu && chrome && !locked && !fullscreen && authorized())Box(Modifier.matchParentSize().zIndex(2f)) { GalleryV10Popup(isPhoto=item.kind=="IMAGE",repeatOne=repeatOne,speed=speed,
-                    allowCollection=onMetadata!=null,audioTrackCount=audioTrackCount,onDismiss={menu=false},
+                    allowCollection=onMetadata!=null,allowCover=onCover!=null,audioTrackCount=audioTrackCount,onDismiss={menu=false},
                     onSpeed={if(authorized()){speed=it;menu=false}},onAction={action->
                         if(authorized())when(action) {
                             "loop" -> repeatOne=!repeatOne
                             "info" -> {menu=false;info=true}
+                            "cover" -> {menu=false;commandSeq++;coverRequest=commandSeq to "cover"}
                             "album" -> {menu=false;onMetadata?.invoke(ViewerMetadataField.COLLECTIONS)}
                             "aspect","time","tracks" -> {menu=false;commandSeq++;command=commandSeq to action}
                             else -> Unit

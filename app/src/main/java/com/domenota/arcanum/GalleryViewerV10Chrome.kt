@@ -8,6 +8,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -192,6 +193,7 @@ internal fun galleryVideoMenuGlyph(id: String): ImageVector? = when (id) {
     "speed" -> Icons.Rounded.Speed
     "aspect" -> Icons.Rounded.AspectRatio
     "time" -> Icons.Rounded.AccessTime
+    "cover" -> Icons.Rounded.Image
     "notes" -> Icons.Rounded.EditNote
     else -> null
 }
@@ -259,6 +261,7 @@ internal fun GalleryV10Popup(
     onSpeed: (Float) -> Unit,
     allowNotes: Boolean = false,
     showNotes: Boolean = allowNotes,
+    allowCover:Boolean=false,
 ) {
     val trackAvailable = audioTrackCount >= 2
     val notesVisual = rememberGalleryMenuVisualAvailability(allowNotes && showNotes)
@@ -280,7 +283,7 @@ internal fun GalleryV10Popup(
         val landscapeVideo=!isPhoto && maxWidth>maxHeight
         val menuBottom = if(landscapeVideo)56.dp else viewerActionBarHeight + 8.dp
         val bodyHeight = minOf(maxHeight * .65f,(maxHeight-menuBottom-8.dp).coerceAtLeast(1.dp))
-        val menuRows = (if (isPhoto) v10PhotoRows else v10VideoRows).filter { (allowCollection || it.id != "album") && (showNotes || it.id != "notes") }
+        val menuRows = (if (isPhoto) v10PhotoRows else v10VideoRows + if(allowCover)listOf(V10MenuRow("cover","Изменить миниатюру","cover"))else emptyList()).filter { (allowCollection || it.id != "album") && (showNotes || it.id != "notes") }
         Column(
             modifier = Modifier.align(Alignment.BottomEnd).padding(end=16.dp,bottom=menuBottom)
                 .width(menuWidth).heightIn(max = bodyHeight).clip(RoundedCornerShape(17.dp))
