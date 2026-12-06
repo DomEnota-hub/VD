@@ -336,7 +336,7 @@ class MainActivity : FragmentActivity() {
                                 moveOwner.prepared = null; moveOwner.preparedBatch = emptyList()
                                 moveOwner.resultCode = null; moveOwner.target = null
                                 moveOwner.messageBatch=prepared.item.batchId
-                                moveOwner.message = "Перемещено за этот запрос: $removed. В очереди переноса: ${remaining?.moveWaitingCount ?: 0}."
+                                moveOwner.message = "Перемещено за этот запрос: $removed · В очереди переноса: ${remaining?.moveWaitingCount ?: 0}"
                             } catch (cancelled: CancellationException) { throw cancelled }
                             catch (_: Exception) {
                                 // The OS result is already consumed; unknown attempts must not replay.
@@ -451,7 +451,11 @@ class MainActivity : FragmentActivity() {
                                     moveNotice=moveOwner.message.takeIf {moveOwner.target==null},
                                     moveNoticeBatch=moveOwner.messageBatch,
                                     onDismissMoveNotice={moveOwner.message=null;moveOwner.messageBatch=null},
-                                    onBatchSelected={queueBatch=it})
+                                    onBatchSelected={queueBatch=it},onContinueImport={
+                                        if(canUseImportUi() && !importInbox.hasPending && !moveOwner.busy && moveOwner.prepared==null){
+                                            moveOwner.message=null;moveOwner.messageBatch=null;queueOpen=false;queueBatch=null;chooseSource=true
+                                        }
+                                    })
                             }
                         } else {
                             ArcanumRoot(arcanum.catalog,
@@ -612,7 +616,7 @@ class MainActivity : FragmentActivity() {
                         moveOwner.target=null
                         arcanum.diagnostics.record(DiagnosticArea.MOVE,DiagnosticEvent.MOVE_RESULT,row.batchId,removed.toLong(),total.toLong())
                         moveOwner.messageBatch=row.batchId
-                        moveOwner.message=if(removed==total)"Перемещено: $removed из $total." else "Перемещено: $removed из $total. При неподтверждённом результате проверьте исходник в провайдере. Копии в Аркануме сохранены."
+                        moveOwner.message=if(removed==total)"Перемещено: $removed из $total" else "Перемещено: $removed из $total. При неподтверждённом результате проверьте исходник в провайдере. Копии в Аркануме сохранены."
                     }
                     else -> {
                         arcanum.diagnostics.record(DiagnosticArea.MOVE,DiagnosticEvent.MOVE_ROUTE_UNSUPPORTED,row.batchId)
@@ -897,8 +901,10 @@ class MainActivity : FragmentActivity() {
 
     private fun startImport(batch: String, temporaryReadUris: Set<String> = emptySet()) {
         val app = arcanum
+        if(!app.importRuntime.beginStart(batch))return
         val permit = if (canUseImportUi()) security.authorizeImport(batch, app.importPermits) else null
         if (permit == null) {
+            app.importRuntime.report(batch,"IMPORT_AUTH_REQUIRED")
             importNotice = R.string.import_queue_saved_not_started
             return
         }

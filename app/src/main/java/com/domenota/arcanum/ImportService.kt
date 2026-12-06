@@ -71,6 +71,7 @@ class ImportService : Service() {
         val permit = intent?.getStringExtra(EXTRA_PERMIT)
         if (closing || intent?.action != ACTION_RUN || batch == null || permit == null ||
             !app.importPermits.take(batch, permit)) {
+            if(batch!=null && batch in app.importRuntime.execution.value.starting)app.importRuntime.report(batch,"IMPORT_START_REJECTED")
             stopIfIdle()
             return START_NOT_STICKY
         }
@@ -79,6 +80,7 @@ class ImportService : Service() {
             ensureForeground() // Before Room or any provider/private-file access.
             val command = Command(UUID.randomUUID().toString(), batch)
             if (!app.importRuntime.register(command.runId, batch)) {
+                if(batch in app.importRuntime.execution.value.starting)app.importRuntime.report(batch,"IMPORT_START_REJECTED")
                 stopIfIdle()
                 return START_NOT_STICKY
             }

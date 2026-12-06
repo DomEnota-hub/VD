@@ -113,7 +113,8 @@ internal fun ImportQueueScreen(
     moveProgress: MoveProgress?=null,
     moveNotice:String?=null,moveNoticeBatch:String?=null,onDismissMoveNotice:()->Unit={},
     onRemainingDuplicates:(suspend (ImportItemEntity,ImportDuplicatePolicy)->Unit)?=null,
-    onBatchSelected:((String?)->Unit)?=null
+    onBatchSelected:((String?)->Unit)?=null,
+    onContinueImport:(()->Unit)?=null
 ) {
     var selected by remember(initialBatch) { mutableStateOf(initialBatch) }
     fun select(value:String?) {selected=value;onBatchSelected?.invoke(value)}
@@ -137,6 +138,8 @@ internal fun ImportQueueScreen(
     var busy by remember { mutableStateOf(false) }
     val runs by runtime.runs.collectAsState()
     val serviceError by runtime.error.collectAsState()
+    val execution by runtime.execution.collectAsState()
+    var summaryGeneration by remember(selected){mutableLongStateOf(-1L)}
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
@@ -176,21 +179,25 @@ internal fun ImportQueueScreen(
         }catch(c:CancellationException){throw c}
         catch(_:Exception){error=true}
     }
-    LaunchedEffect(dao, selected, revision) {
+    LaunchedEffect(dao, selected, revision, execution.generation) {
         val id = selected ?: return@LaunchedEffect
-        summary = null
+        val generation=execution.generation
         try {
             // Coalesce Room invalidations by polling bounded projections; progress
             // bytes are already throttled in the process-local service registry.
             while (true) {
                 requireAccess()
+                runtime.expireStarts()
                 val value = dao.observeProgress(id).first()
                 val pending = if (value?.mode == "MOVE" && onFinishMove != null) dao.nextMoveConfirmation(id) else null
                 val keep = if (value?.mode == "MOVE" && onSkipMove != null) dao.nextMoveRetainable(id) else null
                 requireAccess()
-                summary = value
-                nextMove = pending
-                retainable = keep
+                if(runtime.execution.value.generation==generation){
+                    summary = value
+                    nextMove = pending
+                    retainable = keep
+                    summaryGeneration=generation
+                }
                 delay(1000)
             }
         } catch (c: CancellationException) { throw c }
@@ -247,6 +254,8 @@ internal fun ImportQueueScreen(
         } else {
             val active = runs.firstOrNull { it.batchId == id }
             val value = summary
+            val settled=summaryGeneration==execution.generation && execution.idle(id) && active==null && !moveBusy
+            val starting=id in execution.starting
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
             Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -272,9 +281,11 @@ internal fun ImportQueueScreen(
                         val completed=value.totalCount>0 && value.completedCount==value.totalCount
                         val fraction=if(value.unknownSizeCount==0 && total>0)(copied.toDouble()/total.toDouble()).toFloat() else if(value.totalCount>0) handled.toFloat()/value.totalCount else null
                         TransferSummaryRing(fraction,completed,when {
-                            completed -> if(value.mode=="MOVE")"Перенос завершён" else "Импорт завершён"
+                            completed && settled -> if(value.mode=="MOVE")"Перенос завершён" else "Импорт завершён"
                             moveBusy -> "Перемещение"
                             active!=null -> "Копирование"
+                            starting -> "Подготовка импорта"
+                            !settled -> "Обновление состояния"
                             value.moveWaitingCount>0 -> "Требуется завершение переноса"
                             value.duplicateCount>0 -> "Ожидает решения"
                             handled==value.totalCount && value.totalCount>0 -> "Обработка завершена"
@@ -318,8 +329,12 @@ internal fun ImportQueueScreen(
                         TransferProgressBar((progress.done.toFloat()/progress.total).coerceIn(0f,1f))
                     }
                 }
-                if(active==null && work==0 && value.moveWaitingCount==0 && value.duplicateCount==0 && handled==value.totalCount && value.totalCount>0) Button(onClick=onClose,modifier=Modifier.fillMaxWidth()){Text("В медиатеку")}
-                if (active == null && work == 0 && value.runState == "READY" && !moveBusy) {
+                if(settled && work==0 && value.moveWaitingCount==0 && value.duplicateCount==0 && handled==value.totalCount && value.totalCount>0){
+                    if(onContinueImport!=null)Button(onClick={if(isAuthorized())onContinueImport()},modifier=Modifier.fillMaxWidth(),enabled=!busy){Icon(Icons.Outlined.Add,null);Spacer(Modifier.width(6.dp));Text("Продолжить импорт")}
+                    if(onContinueImport!=null)OutlinedButton(onClick=onClose,modifier=Modifier.fillMaxWidth(),enabled=!busy){Text("В медиатеку")}
+                    else Button(onClick=onClose,modifier=Modifier.fillMaxWidth()){Text("В медиатеку")}
+                }
+                if (settled && work == 0 && value.runState == "READY") {
                     nextMove?.let { row ->
                         val mediaSource=row.sourceUri.startsWith("content://media/") && android.os.Build.VERSION.SDK_INT>=30
                         val documentSource=supportedMoveDocument(context,android.net.Uri.parse(row.sourceUri))
@@ -344,9 +359,9 @@ internal fun ImportQueueScreen(
                     if(active!=null)Button(onClick=onClose,modifier=Modifier.weight(1f),shape=RoundedCornerShape(12.dp)){Text("Продолжить в фоне")}
                     if (value.runState == "READY" && active != null)
                         FilledTonalIconButton(onClick={action {onPause(id)}},enabled=!busy){Icon(Icons.Outlined.Pause,stringResource(R.string.import_pause))}
-                    if(onCancelQueued!=null && active==null && value.queuedCount>0)
+                    if(onCancelQueued!=null && settled && value.queuedCount>0)
                         TextButton(enabled=!busy,onClick={cancelRemainder=true}) {Text("Отменить остаток")}
-                    if (active == null && work > 0)
+                    if (settled && work > 0)
                         Button(onClick = { action { onResume(id) } }, enabled = !busy) {
                             Text(stringResource(R.string.import_resume))
                         }
