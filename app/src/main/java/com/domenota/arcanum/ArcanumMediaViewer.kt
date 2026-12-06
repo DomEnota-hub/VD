@@ -84,6 +84,7 @@ internal fun ArcanumMediaViewer(
         }
     }
     var pagerReady by remember(ids) { mutableStateOf(false) }
+    var playbackOwnsPager by remember(item.id){mutableStateOf(false)}
     val chromeState=rememberSaveable { mutableStateOf(true) }
     var chrome by chromeState
     val chromeOpacity=remember { Animatable(1f) }
@@ -194,7 +195,7 @@ internal fun ArcanumMediaViewer(
             diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIEWER_BOUNDS,value=size.width.toLong(),total=size.height.toLong(),verbose=true)
         }) {
                 HorizontalPager(state = pager, key = { page -> queue.getOrNull(page)?.id ?: "pending-gallery-page:$page" },
-                    beyondViewportPageCount = 0, userScrollEnabled = pagerReady && !zoomed && !fullscreen && !locked,
+                    beyondViewportPageCount = 0, userScrollEnabled = VideoGesturePolicy.galleryCanPage(pagerReady,zoomed,locked,playbackOwnsPager) && !fullscreen,
                     modifier = Modifier.fillMaxSize()) { page ->
                     val queued = queue.getOrNull(page) ?: return@HorizontalPager
                     val row=if(queued.id==item.id)item else queued
@@ -231,7 +232,8 @@ internal fun ArcanumMediaViewer(
                             onNextVideo=if(hasNextVideo && onVideoNeighbor!=null){{playing->if(authorized())onVideoNeighbor(1,playing)}} else null,
                             repeatOne=repeatOne,requestedSpeed=speed,onAudioTrackCountChanged={audioTrackCount=it},
                             galleryCommand=command,menuOpen=menu,galleryChromeState=chromeState,galleryChromeOpacity={chromeOpacity.value},
-                            onGallerySwipe={delta-> if(authorized() && !locked && !fullscreen) queue.getOrNull(pager.settledPage+delta)?.let(onSelect) })
+                            onPlaybackGestureOwnershipChanged={playbackOwnsPager=it},
+                            onGallerySwipe={delta-> if(authorized() && !locked && pagerReady && !pager.isScrollInProgress) queue.getOrNull(pager.settledPage+delta)?.let(onSelect) })
                         else Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
                             if(failed)TextButton(onClick={failed=false;revision++}) {Text("Не удалось открыть. Повторить")}
                             else CircularProgressIndicator()

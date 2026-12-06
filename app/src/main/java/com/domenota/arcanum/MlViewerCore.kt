@@ -176,6 +176,9 @@ internal fun LocalVideoPlayer(
     galleryChromeState:MutableState<Boolean>?=null,
     galleryChromeOpacity:()->Float={1f},
     onGallerySwipe:((Int)->Unit)?=null,
+    onPlaybackGestureOwnershipChanged:(Boolean)->Unit={},
+    coverRequest:Pair<Int,String>?=null,
+    onCoverPosition:(Long)->Unit={}
 ) {
     val context = LocalContext.current
     val diagnostics=(context.applicationContext as? ArcanumApplication)?.diagnostics
@@ -274,6 +277,20 @@ internal fun LocalVideoPlayer(
             // NativeVideoHost prepares only after the actual surface has been laid out.
         }
     }
+    fun playbackOwnsGestures()=VideoGesturePolicy.playbackOwnsGestures(player.playWhenReady,player.playbackState in setOf(Player.STATE_READY,Player.STATE_BUFFERING),player.playerError!=null)
+    var playbackGestureActive by remember(player){mutableStateOf(playbackOwnsGestures())}
+    val ownershipCallback by rememberUpdatedState(onPlaybackGestureOwnershipChanged)
+    val coverCallback by rememberUpdatedState(onCoverPosition)
+    val holdSpeed=remember(player){VideoHoldSpeedSession()}
+    var holdSpeedVisible by remember(player){mutableStateOf(false)}
+    fun endHoldSpeed(){try{holdSpeed.end(player::setPlaybackSpeed)}finally{holdSpeedVisible=false}}
+    fun beginHoldSpeed():Boolean {
+        if(!authorized() || controlsLocked || playbackError!=null || playbackEnded || !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || !player.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH))return false
+        return runCatching{holdSpeed.begin(player.playbackParameters.speed,player.isPlaying,player::setPlaybackSpeed).also{holdSpeedVisible=it}}.getOrDefault(false)
+    }
+    LaunchedEffect(player,controlsLocked,fullscreen,videoViewportSize,aspectPanelOpen,showTimePicker,showTracks){endHoldSpeed()}
+    LaunchedEffect(player,playbackGestureActive){ownershipCallback(playbackGestureActive);if(!playbackGestureActive){scrubPositionMs=null;endHoldSpeed()}}
+    LaunchedEffect(coverRequest){if(coverRequest!=null && authorized()){endHoldSpeed();player.pause();coverCallback(player.currentPosition.coerceAtLeast(0L))}}
     LaunchedEffect(player,repeatOne) { player.repeatMode=if(repeatOne)Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF }
     LaunchedEffect(player,requestedSpeed) { if(authorized())player.setPlaybackSpeed(requestedSpeed) }
     LaunchedEffect(galleryCommand) {
@@ -293,6 +310,7 @@ internal fun LocalVideoPlayer(
         }
         updateTracks(player.currentTracks)
         val listener = object : Player.Listener {
+            override fun onEvents(player:Player,events:Player.Events){playbackGestureActive=playbackOwnsGestures()}
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) { updateTracks(tracks) }
             override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
                 discontinuity++
@@ -344,6 +362,7 @@ internal fun LocalVideoPlayer(
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
+                    endHoldSpeed()
                     savePosition()
                     player.pause()
                 }
@@ -354,6 +373,8 @@ internal fun LocalVideoPlayer(
         lifecycleOwner.lifecycle.addObserver(observer)
 
         onDispose {
+            endHoldSpeed()
+            ownershipCallback(false)
             savePosition()
             lifecycleOwner.lifecycle.removeObserver(observer)
             player.removeListener(listener)
@@ -507,27 +528,55 @@ internal fun LocalVideoPlayer(
                         }
                     }
                 }
-                .pointerInput(galleryPagingEnabled,fullscreen,gestureThresholdPx) {
-                    if(galleryPagingEnabled && !fullscreen && liveGallerySwipe!=null) {
-                        var horizontal=0f
+                .pointerInput(player,galleryPagingEnabled,playbackGestureActive,playableDurationMs,gestureThresholdPx,fullscreen) {
+                    if(galleryPagingEnabled) {
+                        var mode=GalleryHorizontalMode.NONE
+                        var distanceX=0f
+                        var distanceY=0f
+                        var startPosition=0L
                         detectHorizontalDragGestures(
-                            onDragStart={horizontal=0f},
-                            onHorizontalDrag={change,delta->horizontal+=delta;change.consume()},
-                            onDragEnd={if(kotlin.math.abs(horizontal)>gestureThresholdPx*2 && authorized())liveGallerySwipe?.invoke(if(horizontal<0)1 else -1)},
-                            onDragCancel={horizontal=0f}
+                            onDragStart={
+                                distanceX=0f;distanceY=0f
+                                startPosition=player.currentPosition.coerceAtLeast(0L)
+                                mode=if(holdSpeed.active)GalleryHorizontalMode.NONE
+                                    else if(playbackOwnsGestures()) VideoGesturePolicy.galleryHorizontalMode(gestureOrigin.y,size.height.toFloat(),liveGallerySwipe!=null)
+                                    else if(liveGallerySwipe!=null)GalleryHorizontalMode.SWITCH_VIDEO else GalleryHorizontalMode.NONE
+                                if(mode==GalleryHorizontalMode.SEEK && playableDurationMs<=0L)mode=GalleryHorizontalMode.NONE
+                                if(mode==GalleryHorizontalMode.SEEK){scrubPositionMs=startPosition;chromeVisible=true}
+                            },
+                            onHorizontalDrag={change,_->
+                                if(holdSpeed.active)change.consume()
+                                else if(authorized() && mode!=GalleryHorizontalMode.NONE) {
+                                    distanceX=change.position.x-gestureOrigin.x
+                                    distanceY=change.position.y-gestureOrigin.y
+                                    if(mode==GalleryHorizontalMode.SEEK && playbackOwnsGestures())
+                                        scrubPositionMs=VideoScrubPolicy.target(startPosition,distanceX,size.width,playableDurationMs)
+                                    change.consume()
+                                }
+                            },
+                            onDragEnd={
+                                if(authorized() && !holdSpeed.active)when(mode){
+                                    GalleryHorizontalMode.SEEK->if(playbackOwnsGestures())scrubPositionMs?.let(player::seekTo)
+                                    GalleryHorizontalMode.SWITCH_VIDEO->VideoGesturePolicy.gallerySwipeDirection(distanceX,size.width.toFloat(),gestureThresholdPx,distanceY)?.let{player.pause();liveGallerySwipe?.invoke(it)}
+                                    else->Unit
+                                }
+                                mode=GalleryHorizontalMode.NONE;scrubPositionMs=null
+                            },
+                            onDragCancel={mode=GalleryHorizontalMode.NONE;scrubPositionMs=null}
                         )
                     }
                 }
                 .pointerInput(player, playableDurationMs, activity, audioManager, gestureThresholdPx, videoViewportSize, galleryPagingEnabled, fullscreen) {
                     // Inline gallery horizontal swipes change files. Fullscreen retains player gestures.
-                    if (galleryPagingEnabled && !fullscreen) {
+                    if (galleryPagingEnabled) {
                         var mode = VideoGestureMode.NONE
                         var distance = 0f
                         var levelAtStart = 0f
                         detectVerticalDragGestures(
                             onDragStart = { mode = VideoGestureMode.NONE; distance = 0f },
                             onVerticalDrag = { change, amount ->
-                                distance += amount
+                                if(holdSpeed.active || !authorized()){change.consume();return@detectVerticalDragGestures}
+                                distance = change.position.y-gestureOrigin.y
                                 if (mode == VideoGestureMode.NONE) {
                                     mode = VideoGesturePolicy.intentionalMode(gestureOrigin.x, 0f, distance,
                                         size.width.toFloat(), gestureThresholdPx, gestureOrigin.y, videoViewportSize.height.toFloat())
@@ -577,6 +626,7 @@ internal fun LocalVideoPlayer(
                             totalY = 0f
                         },
                         onDrag = { change, dragAmount ->
+                            if(holdSpeed.active || !authorized()){change.consume();return@detectDragGestures}
                             totalX += dragAmount.x
                             totalY += dragAmount.y
                             if (gestureMode == VideoGestureMode.NONE) {
@@ -657,24 +707,27 @@ internal fun LocalVideoPlayer(
                     )
                 }
                 .pointerInput(player) {
-                    detectTapGestures(
-                        onTap = { toggleChrome() },
+                    detectVideoCanvasTaps(
+                        onTap = { if(authorized())toggleChrome() },
                         onDoubleTap = { tap ->
                             when {
+                                !authorized()->Unit
                                 tap.x < size.width * .42f -> seekBy(-seekIncrementMs)
                                 tap.x > size.width * .58f -> seekBy(seekIncrementMs)
                                 else -> toggleChrome()
                             }
                         },
+                        onHoldStart={beginHoldSpeed()},onHoldEnd={endHoldSpeed()}
                     )
                 })
         }
+        if(holdSpeedVisible && !controlsLocked)Text("2×",modifier=Modifier.align(Alignment.TopCenter).padding(top=84.dp).background(Color.Black.copy(alpha=.65f),MaterialTheme.shapes.medium).padding(10.dp),color=Color.White)
         GalleryVideoChrome(visible=chromeVisible,locked=controlsLocked,unlockVisible=false,
-            playing=isPlaying,positionMs=scrubPositionMs ?: timelinePosition,durationMs=playableDurationMs,
+            playing=playbackGestureActive,positionMs=scrubPositionMs ?: timelinePosition,durationMs=playableDurationMs,
             hasPrevious=onPreviousVideo!=null,hasNext=onNextVideo!=null,
             onPlayPause={
                 if(authorized()) {
-                    if(player.isPlaying)player.pause() else {
+                    if(playbackOwnsGestures())player.pause() else {
                         if(playbackEnded){player.seekTo(0);playbackEnded=false}
                         player.play()
                     }
@@ -683,10 +736,10 @@ internal fun LocalVideoPlayer(
             },onPrevious={
                 if(authorized()) {
                     if(player.currentPosition>3000L || onPreviousVideo==null)player.seekTo(0)
-                    else onPreviousVideo(player.isPlaying)
+                    else onPreviousVideo(playbackOwnsGestures())
                     controlRevision++
                 }
-            },onNext={if(authorized())onNextVideo?.invoke(player.isPlaying)},
+            },onNext={if(authorized())onNextVideo?.invoke(playbackOwnsGestures())},
             onSeekTo={if(authorized()){player.seekTo(it);controlRevision++}},
             onScrubState={timelineDragging=it;controlRevision++},
             onLockChange={if(authorized())onControlsLockedChange(it)},
