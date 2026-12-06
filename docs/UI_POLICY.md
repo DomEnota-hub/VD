@@ -10,3 +10,5 @@
 
 ## 06.12.2026 — UI-REV-094
 Approved shared Canvas owns both tracks and circular thumb, 4dp/12dp, common centerY, direction-aware endpoints. Material input/range semantics use explicitly empty visual slots. Exact-source allowlist and negative tests remain fail-closed; added rendered pixel-center regression in ArcanumControlsTest. Source identity checked against allowlist. Actual rendered regression and physical acceptance remain pending; no raw control exception added.
+
+UI-REV-113 (06.12.2026): opt-in player band 48dp, radius-aware absolute position mapping, initial-down gesture ownership, single Canvas geometry unchanged. Exact-source guard updated to approved source, no additional raw-control allowances. Other AppSlider callers retain prior Material input. Build-only per owner; runtime gesture regression not yet executed.

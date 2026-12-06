@@ -1,3 +1,11 @@
+# Preview.14 — final timeline adjustment, build-only
+
+
+## Preview.14 final touch-area adjustment — UI-REV-113
+CI239 (47633663768), SHA 136132c28a8b5ae3a7d75d8d28ac3136706a3ffe, completed SUCCESS: plan, shared SDK, Build, Lint, Core, App. Owner explicitly approved UI-REV-113 and requested build-only after the adjustment, no repeated tests. Keep version 0.1.0-preview.14/code15 (not yet delivered). Shared AppSlider adds opt-in 48dp explicit input band used only by GalleryVideoChrome. Same 4dp stroke and 12dp circle, unchanged center/row/insets and existing default input for all other callers. Consume first down inside band, track same pointer to release even outside bounds, use radius-aware X and RTL mapping, cancellation clears transient scrubbing and timeline ownership. Accessibility setProgress and disabled duration state preserved; actual seek still protected by existing authorization callback. Hidden/locked chrome has no timeline. Existing VideoGesturePolicy and native player untouched. Updated UI-001 exact approved source, no raw slider exceptions. Build-only workflow requested [ci build]; current workflow skips UI-001 and repeated host/Android tests for build tier. Prior CI applies to prior SHA, not this new input path. Manual device check required for tap/drag near edges, crossing band from video, cancellation/lock, portrait/landscape, and unchanged video gestures. No signing yet.
+
+---
+
 # Preview.14 — candidate (06.12.2026)
 
 

@@ -111,7 +111,7 @@ internal fun GalleryVideoChrome(
             }
 
             // One slim, contiguous timeline; no Material3 track gap or thick pill.
-            // Keep a 40dp scrubbing target, independent of its 4dp visual stroke.
+            // The complete 48dp timeline band handles scrubbing, not just its 4dp stroke.
             Row(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().alpha(opacity)
                     .then(if (landscape) Modifier.background(viewerOverlayColor) else Modifier)
@@ -132,8 +132,9 @@ internal fun GalleryVideoChrome(
                     value = if(durationKnown) ((scrubbing ?: positionMs.toFloat()) / length).coerceIn(0f,1f) else 0f,
                     onValueChange = { scrubbing = it * length;onScrubState(true) },
                     onValueChangeFinished = { scrubbing?.let {onSeekTo(it.toLong())}; scrubbing=null;onScrubState(false) },
-                    enabled=durationKnown,modifier=Modifier.weight(1f),
-                    activeColor=Color.White,inactiveColor=Color.White.copy(alpha=.35f)
+                    enabled=durationKnown,modifier=Modifier.weight(1f).semantics{contentDescription="Положение воспроизведения"},
+                    activeColor=Color.White,inactiveColor=Color.White.copy(alpha=.35f),
+                    fullBandInput=true,onValueChangeCancelled={scrubbing=null;onScrubState(false)}
                 )
                 Text(if (durationKnown) galleryVideoClock(durationMs) else "--:--",
                     color = Color.White, fontSize = 12.sp,
