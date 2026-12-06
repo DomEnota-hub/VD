@@ -1,3 +1,11 @@
+# Preview.16 — expanded group assignment candidate
+
+
+## Preview.16 — UI-REV-115 implementation (06.12.2026)
+Owner accepted interactive mockup and requested the existing build-only workflow without tests. ImportAssignmentPicker and BulkActions PERSON/TAG/COLLECTION links now opt into AssignmentDialog expanded=true and shared weighted MaterialLinkChoices list. New GroupAssignmentBody and GroupAssignmentTitle: selected count, search, one list with selected-first gold rows and portraits, 48dp minimum targets, fixed existing footer; safe measured screen/IME height, short/landscape single-scroll mode using accepted Preview.15 components. No new tabs in group picker. Import still allows existing records only, max100 people/tags, one PLAIN collection, existing PDF restrictions; bulk retains add/remove and create policy, disables mode/exit/apply while creating a directory entry, retains original transaction and selection semantics. The approved full MetadataEditor, shared AssignmentDialog implementation and other pickers are unchanged. No database migration or security/permission changes. VersionCode17, versionName 0.1.0-preview.16. [ci build] only; no repeated tests. Handset acceptance pending for group import copy/move and bulk add/remove, large selections, avatars, search, IME/rotation, cancel/apply and existing editor regression. No signing yet.
+
+---
+
 # Preview.15 — signed
 
 

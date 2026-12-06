@@ -61,11 +61,12 @@ internal fun ImportAssignmentSummary(catalog:CatalogDatabase,assignments:ImportA
 internal fun ImportAssignmentPicker(catalog:CatalogDatabase,kind:String,assignments:ImportAssignments,authorized:()->Boolean,
     onClose:()->Unit,onApply:(ImportAssignments)->Unit) {
     var selected by remember(kind,assignments){mutableStateOf(assignments.ids(kind))}
-    AssignmentDialog(onDismissRequest=onClose, compact=true, title={Text(assignmentTitle(kind))},
-        text={Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
-            MaterialLinkChoices(catalog,kind,selected,authorized,authorized(),allowCreate=false,single=kind=="COLLECTION"){ids->
-                if(ids.size<=100)selected=ids
-            }
-        }},confirmButton={PrimaryAction(enabled=authorized(),onClick={if(authorized())onApply(assignments.withIds(kind,selected))}){Text("Готово")}},
+    AssignmentDialog(onDismissRequest=onClose,expanded=true,title={
+        GroupAssignmentTitle(assignmentTitle(kind),selected.size)
+    },text={
+        GroupAssignmentBody(catalog,kind,selected,authorized,authorized(),allowCreate=false,single=kind=="COLLECTION"){ids->
+            if(ids.size<=100)selected=ids
+        }
+    },confirmButton={PrimaryAction(enabled=authorized(),onClick={if(authorized())onApply(assignments.withIds(kind,selected))}){Text("Готово")}},
         dismissButton={SecondaryAction(onClick=onClose){Text("Отмена")}})
 }

@@ -34,6 +34,7 @@ internal fun BulkActions(catalog: CatalogDatabase,session: String,query: Library
     var busy by remember {mutableStateOf(false)};var error by remember {mutableStateOf(false)}
     var confirmation by remember {mutableStateOf<String?>(null)};var links by remember {mutableStateOf<String?>(null)}
     var chosen by remember {mutableStateOf(emptySet<String>())};var removing by remember {mutableStateOf(false)}
+    var creatingGroupLink by remember {mutableStateOf(false)}
     var menu by remember {mutableStateOf(false)}
     var categoryPicker by remember {mutableStateOf(false)};var categoryId by remember {mutableStateOf<String?>(null)}
     LaunchedEffect(trashAction) { if(trashAction!=null) { if(!busy && totals.count>0 && query.scope==LibraryScope.TRASH && authorized())confirmation=trashAction;onTrashActionConsumed() } }
@@ -142,10 +143,26 @@ internal fun BulkActions(catalog: CatalogDatabase,session: String,query: Library
                 onSelectionProcessed(remaining==0L,message)
             }
         }}) {Text("Применить")}},dismissButton={SecondaryAction(enabled=!busy,onClick={confirmation=null}) {Text("Отмена")}})}
-    links?.let {kind->AssignmentDialog(onDismissRequest={if(!busy)links=null},title={Text(when(kind){"TAG"->"Теги";"PERSON"->"Люди";else->"Коллекции"})},text={Column {
-        Text("${totals.count} материалов",style=MaterialTheme.typography.bodySmall)
-        Row {FilterChip(!removing,{removing=false;chosen=emptySet()},{Text("Добавить")});Spacer(Modifier.width(8.dp));FilterChip(removing,{removing=true;chosen=emptySet()},{Text("Убрать")})}
-        key(kind,removing) {MaterialLinkChoices(catalog,kind,chosen,authorized,!busy,allowCreate=!removing) {chosen=it}}
-    }},confirmButton={PrimaryAction(enabled=!busy && chosen.isNotEmpty(),onClick={action {bulk.links(session,kind,chosen,removing);links=null}}) {Text("Применить")}},
-        dismissButton={SecondaryAction(enabled=!busy,onClick={links=null}) {Text("Отмена")}})}
+    links?.let {kind->
+        val linkEnabled=!busy && !creatingGroupLink && authorized()
+        AssignmentDialog(onDismissRequest={if(!busy && !creatingGroupLink)links=null},expanded=true,
+            title={GroupAssignmentTitle(when(kind){"TAG"->"Теги";"PERSON"->"Люди";else->"Коллекции"},chosen.size)},
+            text={
+                val controls:@Composable ()->Unit={
+                    Column(verticalArrangement=Arrangement.spacedBy(2.dp)){
+                        Text("${totals.count} материалов",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                            FilterChip(!removing,{if(removing && linkEnabled){removing=false;chosen=emptySet()}},{Text("Добавить")},enabled=linkEnabled)
+                            FilterChip(removing,{if(!removing && linkEnabled){removing=true;chosen=emptySet()}},{Text("Убрать")},enabled=linkEnabled)
+                        }
+                    }
+                }
+                key(kind,removing){
+                    GroupAssignmentBody(catalog,kind,chosen,authorized,!busy,allowCreate=!removing,
+                        header=controls,onCreatingChanged={creatingGroupLink=it}){chosen=it}
+                }
+            },confirmButton={PrimaryAction(enabled=linkEnabled && chosen.isNotEmpty(),onClick={
+                if(linkEnabled)action {bulk.links(session,kind,chosen,removing);links=null}
+            }){Text("Применить")}},dismissButton={SecondaryAction(enabled=!busy && !creatingGroupLink,onClick={links=null}){Text("Отмена")}})
+    }
 }
