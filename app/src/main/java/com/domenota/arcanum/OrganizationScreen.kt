@@ -131,22 +131,22 @@ internal fun MetadataEditor(item: MediaEntity, catalog: CatalogDatabase, authori
         ViewerMetadataField.TAGS->"Теги";ViewerMetadataField.COLLECTIONS->"Коллекции";ViewerMetadataField.PEOPLE->"Люди"
     })},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
         if(!ready && failure==null) Text("Загрузка…")
-        if(field==ViewerMetadataField.ALL) OutlinedTextField(title,{title=it.take(250);dirty=true},label={Text("Название")},enabled=ready && !saving,singleLine=true)
+        if(field==ViewerMetadataField.ALL) OutlinedTextField(title,{title=it.take(250);dirty=true},label={Text("Название")},enabled=ready && !saving,singleLine=true,modifier=Modifier.fillMaxWidth())
         // Existing descriptions remain in DB/search. No separate notes/passport workflow for photos/videos.
         if(field==ViewerMetadataField.ALL && item.kind=="PDF") OutlinedTextField(description,{description=it.take(8000);dirty=true},label={Text("Описание")},minLines=2,maxLines=5,enabled=ready && !saving)
         if(item.kind!="PDF" && field in setOf(ViewerMetadataField.ALL,ViewerMetadataField.CATEGORY)) {
-            MaterialLinkChoices(catalog,"CATEGORY",setOfNotNull(categoryId),authorized,ready && !saving,single=true){
+            MaterialLinkChoices(catalog,"CATEGORY",setOfNotNull(categoryId),authorized,ready && !saving,single=true,dense=field==ViewerMetadataField.ALL){
                 categoryId=it.firstOrNull();dirty=true
             }
         }
         if(field in setOf(ViewerMetadataField.ALL,ViewerMetadataField.TAGS)) {
             if(field==ViewerMetadataField.ALL)Text("Теги",style=MaterialTheme.typography.labelLarge)
-            TagNameChoices(catalog,names,tagInput,{tagInput=it},ready && !saving,authorized) {updated->
+            TagNameChoices(catalog,names,tagInput,{tagInput=it},ready && !saving,authorized,dense=field==ViewerMetadataField.ALL) {updated->
                 tags=updated.joinToString("\n");dirty=true
             }
         }
-        if(item.kind!="PDF" && field in setOf(ViewerMetadataField.ALL,ViewerMetadataField.COLLECTIONS)) MaterialLinkChoices(catalog,"COLLECTION",collections,authorized,ready && !saving) {collections=it;dirty=true}
-        if(item.kind!="PDF" && field in setOf(ViewerMetadataField.ALL,ViewerMetadataField.PEOPLE)) MaterialLinkChoices(catalog,"PERSON",people,authorized,ready && !saving) {people=it;dirty=true}
+        if(item.kind!="PDF" && field in setOf(ViewerMetadataField.ALL,ViewerMetadataField.COLLECTIONS)) MaterialLinkChoices(catalog,"COLLECTION",collections,authorized,ready && !saving,dense=field==ViewerMetadataField.ALL) {collections=it;dirty=true}
+        if(item.kind!="PDF" && field in setOf(ViewerMetadataField.ALL,ViewerMetadataField.PEOPLE)) MaterialLinkChoices(catalog,"PERSON",people,authorized,ready && !saving,dense=field==ViewerMetadataField.ALL) {people=it;dirty=true}
         failure?.let {ErrorNotice(it)}
     }},confirmButton={PrimaryAction(enabled=ready && !saving && tagInput.isBlank() && names.size<=100 && names.all {it.length<=120},onClick={
         if(!authorized()) return@PrimaryAction
@@ -169,7 +169,7 @@ internal fun MetadataEditor(item: MediaEntity, catalog: CatalogDatabase, authori
 
 @Composable
 internal fun MaterialLinkChoices(catalog: CatalogDatabase,kind: String,selected: Set<String>,authorized: ()->Boolean,
-    enabled: Boolean,allowCreate:Boolean=true,single:Boolean=false,onChange: (Set<String>)->Unit) {
+    enabled: Boolean,allowCreate:Boolean=true,single:Boolean=false,dense:Boolean=false,onChange: (Set<String>)->Unit) {
     var term by remember(kind) {mutableStateOf("")}
     var limit by remember(kind,term){mutableIntStateOf(if(term.isBlank())12 else 50)}
     var rows by remember(kind,term){mutableStateOf(emptyList<DirectoryRow>())}
@@ -241,7 +241,7 @@ internal fun MaterialLinkChoices(catalog: CatalogDatabase,kind: String,selected:
             }
         },
         more=if(rows.size==limit && limit<Int.MAX_VALUE){{limit=(limit.toLong()+50).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()}} else null,
-        emptyLabel=if(loaded && term.isNotBlank())"Нет совпадений" else null,compact=true,loading=!loaded && !error,failed=error)
+        emptyLabel=if(loaded && term.isNotBlank())"Нет совпадений" else null,compact=true,loading=!loaded && !error,failed=error,dense=dense)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -264,7 +264,7 @@ private fun TagChips(entries:List<Pair<String,String>>,enabled:Boolean,authorize
 
 @Composable
 private fun TagNameChoices(catalog:CatalogDatabase,names:List<String>,term:String,onTerm:(String)->Unit,
-    enabled:Boolean,authorized:()->Boolean,onChange:(List<String>)->Unit) {
+    enabled:Boolean,authorized:()->Boolean,dense:Boolean=false,onChange:(List<String>)->Unit) {
     data class TagSearchResult(val rows:List<DirectoryRow>,val exact:List<String>,val failed:Boolean=false)
     var result by remember(term){mutableStateOf<TagSearchResult?>(null)}
     var limit by remember(term){mutableIntStateOf(if(term.isBlank())12 else 50)}
@@ -293,5 +293,5 @@ private fun TagNameChoices(catalog:CatalogDatabase,names:List<String>,term:Strin
         names.none {catalogKey(it)==catalogKey(term)} && names.size<100
     AssignmentResults("TAG",rows.filter{row->names.none{catalogKey(it)==catalogKey(row.name)}},
         enabled,{row->add(row.name)},if(canCreate)"Создать «"+catalogName(term)+"»" else null,{if(canCreate)add(term)},
-        more=if(rows.size==limit && limit<Int.MAX_VALUE){{limit=(limit.toLong()+50).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()}} else null,compact=true,loading=result==null,failed=result?.failed==true)
+        more=if(rows.size==limit && limit<Int.MAX_VALUE){{limit=(limit.toLong()+50).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()}} else null,compact=true,loading=result==null,failed=result?.failed==true,dense=dense)
 }

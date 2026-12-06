@@ -34,6 +34,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.currentCoroutineContext
 import com.domenota.arcanum.database.SourceRemovalRoute
+import com.domenota.arcanum.database.ImportAssignments
 import com.domenota.arcanum.storage.PrivateFileStore
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
@@ -394,7 +395,7 @@ class MainActivity : FragmentActivity() {
                                     onCancel = { importInbox.consume(request.id) },
                                     onConfirm = { sources, mode, temporaryUris -> confirmDocumentImport(request, sources, mode, temporaryUris) },
                                     catalog=arcanum.catalog,onConfirmSeries={sources,mode,uris,plan->confirmDocumentImport(request,sources,mode,uris,plan)},
-                                    onBatchConfirm={sources,mode,uris,plan,policy->confirmDocumentImport(request,sources,mode,uris,plan,policy)})
+                                    onAssignedBatchConfirm={sources,mode,uris,plan,policy,assignments->confirmDocumentImport(request,sources,mode,uris,plan,policy,assignments)})
                             }
                         } else if (canUseImportUi() && regrantInbox.ready != null) {
                             val pending = requireNotNull(regrantInbox.ready)
@@ -414,7 +415,7 @@ class MainActivity : FragmentActivity() {
                                     thumbnailLoader = thumbnails, permissionRevision = galleryPermissionRevision,
                                     catalog=arcanum.catalog,onConfirmSeries={sources,mode,plan->confirmGalleryImport(session,sources,mode,plan)},
                                     onRequestOriginal=::requestOriginalMedia,
-                                    onBatchConfirm={sources,mode,plan,policy->confirmGalleryImport(session,sources,mode,plan,policy)})
+                                    onAssignedBatchConfirm={sources,mode,plan,policy,assignments->confirmGalleryImport(session,sources,mode,plan,policy,assignments)})
                             }
                         } else if (canUseImportUi() && exportInbox.draft != null) {
                             ExportScreen(requireNotNull(exportInbox.draft), arcanum.catalog, ::canUseImportUi,
@@ -743,7 +744,7 @@ class MainActivity : FragmentActivity() {
     private suspend fun confirmDocumentImport(request: IncomingImport, sources: List<ImportSource>,
                                                mode: com.domenota.arcanum.database.ImportMode, temporaryUris: Set<String>,
                                                series: com.domenota.arcanum.database.ImportSeriesPlan?=null,
-                                               policy:ImportDuplicatePolicy=ImportDuplicatePolicy.ASK) {
+                                               policy:ImportDuplicatePolicy=ImportDuplicatePolicy.ASK,assignments:ImportAssignments=ImportAssignments()) {
         val selectedUris = sources.mapTo(hashSetOf()) { it.uri }
         require(selectedUris.containsAll(temporaryUris))
         if (importInbox.authorizedRequest(::canUseImportUi)?.id != request.id) throw ImportAccessDenied()
@@ -753,7 +754,7 @@ class MainActivity : FragmentActivity() {
         if(!canUseImportUi())throw ImportAccessDenied()
         ImportPolicyStore(app).record(request.id,policy)
         val batch = ImportSelectionQueue(app.catalog.importDao(), ::canUseImportUi)
-            .enqueue(sources, mode, requestId = request.id,series=series)
+            .enqueue(sources, mode, requestId = request.id,series=series,assignments=assignments)
         // No suspension between consuming the durable request and issuing the run.
         // On cancellation during the transaction the request can replay idempotently.
         if (!importInbox.consume(request.id)) return
@@ -765,11 +766,11 @@ class MainActivity : FragmentActivity() {
 
     private suspend fun confirmGalleryImport(session: String, sources: List<ImportSource>,
                                               mode: com.domenota.arcanum.database.ImportMode,series: com.domenota.arcanum.database.ImportSeriesPlan?=null,
-                                               policy:ImportDuplicatePolicy=ImportDuplicatePolicy.ASK) {
+                                               policy:ImportDuplicatePolicy=ImportDuplicatePolicy.ASK,assignments:ImportAssignments=ImportAssignments()) {
         if (!canUseImportUi() || gallerySession != session || importInbox.hasPending) throw ImportAccessDenied()
         ImportPolicyStore(arcanum).record(session,policy)
         val batch = ImportSelectionQueue(arcanum.catalog.importDao(), ::canUseImportUi)
-            .enqueue(sources.sortedBy { it.uri }, mode, requestId = session,series=series)
+            .enqueue(sources.sortedBy { it.uri }, mode, requestId = session,series=series,assignments=assignments)
         if (gallerySession != session) return
         gallerySession = null
         queueBatch = batch

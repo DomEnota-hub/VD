@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import com.domenota.arcanum.database.ImportMode
 import com.domenota.arcanum.database.CatalogDatabase
 import com.domenota.arcanum.database.ImportSeriesPlan
+import com.domenota.arcanum.database.ImportAssignments
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -30,7 +31,8 @@ internal fun IncomingImportScreen(
     onConfirm: suspend (List<ImportSource>, ImportMode, Set<String>) -> Unit,
     catalog: CatalogDatabase?=null,
     onConfirmSeries: (suspend (List<ImportSource>,ImportMode,Set<String>,ImportSeriesPlan)->Unit)?=null,
-    onBatchConfirm: (suspend (List<ImportSource>,ImportMode,Set<String>,ImportSeriesPlan?,ImportDuplicatePolicy)->Unit)?=null
+    onBatchConfirm: (suspend (List<ImportSource>,ImportMode,Set<String>,ImportSeriesPlan?,ImportDuplicatePolicy)->Unit)?=null,
+    onAssignedBatchConfirm:(suspend (List<ImportSource>,ImportMode,Set<String>,ImportSeriesPlan?,ImportDuplicatePolicy,ImportAssignments)->Unit)?=null
 ) {
     var selection by remember(request.id) { mutableStateOf<DocumentSelection?>(null) }
     var loading by remember(request.id) { mutableStateOf(true) }
@@ -104,14 +106,15 @@ internal fun IncomingImportScreen(
     }
 
     if (confirming && result != null) {
-        fun submit(mode: ImportMode,plan: ImportSeriesPlan?,policy:ImportDuplicatePolicy=ImportDuplicatePolicy.ASK) {
+        fun submit(mode: ImportMode,plan: ImportSeriesPlan?,policy:ImportDuplicatePolicy=ImportDuplicatePolicy.ASK,assignments:ImportAssignments=ImportAssignments()) {
             if (!busy && !submitted) {
                 busy = true
                 scope.launch {
                     try {
                         if (!isAuthorized()) throw ImportAccessDenied()
                         // The caller must consume request.id only after durable enqueue succeeds.
-                        if(onBatchConfirm!=null)onBatchConfirm(result.accepted,mode,result.temporaryUris,plan,policy)
+                        if(onAssignedBatchConfirm!=null)onAssignedBatchConfirm(result.accepted,mode,result.temporaryUris,plan,policy,assignments)
+                        else if(onBatchConfirm!=null)onBatchConfirm(result.accepted,mode,result.temporaryUris,plan,policy)
                         else if(plan!=null)requireNotNull(onConfirmSeries).invoke(result.accepted,mode,result.temporaryUris,plan)
                         else onConfirm(result.accepted, mode, result.temporaryUris)
                         submitted = true
@@ -126,6 +129,7 @@ internal fun IncomingImportScreen(
             if (!busy) confirming = false
         }, onConfirm = {mode->submit(mode,null)},catalog=catalog,sources=result.accepted,
             authorized=isAuthorized,offeredMoveWrites=request.offeredMoveWrites(isAuthorized),onPlanConfirm=if(onConfirmSeries!=null){{mode,plan->submit(mode,plan)}} else null,
-            onBatchConfirm=if(onBatchConfirm!=null){{mode,plan,policy->submit(mode,plan,policy)}} else null)
+            onBatchConfirm=if(onBatchConfirm!=null){{mode,plan,policy->submit(mode,plan,policy)}} else null,
+            onAssignedBatchConfirm=if(onAssignedBatchConfirm!=null){{mode,plan,policy,assignments->submit(mode,plan,policy,assignments)}} else null)
     }
 }
