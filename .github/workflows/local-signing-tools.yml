@@ -1,0 +1,35 @@
+name: Retrieve official signing tools
+on:
+  push:
+    branches: [work/signing-tools-preview13]
+    paths: [.github/workflows/local-signing-tools.yml]
+permissions:
+  contents: read
+jobs:
+  tools:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fetch and verify official Android Build Tools 35.0.0
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 2 -o "$RUNNER_TEMP/build-tools.zip" https://dl.google.com/android/repository/build-tools_r35_linux.zip
+          echo "bd3a4966912eb8b30ed0d00b0cda6b6543b949d5ffe00bea54c04c81e1561d88  $RUNNER_TEMP/build-tools.zip" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/tools-unpacked" "$RUNNER_TEMP/signing-tools"
+          unzip -q "$RUNNER_TEMP/build-tools.zip" -d "$RUNNER_TEMP/tools-unpacked"
+          jar=$(find "$RUNNER_TEMP/tools-unpacked" -name apksigner.jar -print -quit)
+          root=$(dirname "$(dirname "$jar")")
+          cp "$jar" "$root/zipalign" "$root/aapt" "$RUNNER_TEMP/signing-tools/"
+          for lib in "$root/lib" "$root/lib64"; do
+            if [ -d "$lib" ]; then mkdir -p "$RUNNER_TEMP/signing-tools/$(basename "$lib")"; cp -a "$lib/"*.so* "$RUNNER_TEMP/signing-tools/$(basename "$lib")/" 2>/dev/null || true; fi
+          done
+          cd "$RUNNER_TEMP/signing-tools"
+          find . -type f -print0 | sort -z | xargs -0 sha256sum > "$RUNNER_TEMP/tools-sha256.txt"
+          cp "$RUNNER_TEMP/tools-sha256.txt" SHA256SUMS
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: official-local-signing-tools-r35
+          path: ${{ runner.temp }}/signing-tools/
+          retention-days: 1
+          if-no-files-found: error
