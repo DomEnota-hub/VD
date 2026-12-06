@@ -14,7 +14,7 @@ data class ImportAssignments(val tagIds:Set<String> = emptySet(),val personIds:S
     fun isEmpty()=tagIds.isEmpty() && personIds.isEmpty() && collectionId==null
     fun validate() {
         require(tagIds.size<=100 && personIds.size<=100)
-        require((tagIds+personIds+listOfNotNull(collectionId)).all{it.isNotBlank() && it.length<=200 && '\\u0000' !in it})
+        require((tagIds+personIds+listOfNotNull(collectionId)).all{it.isNotBlank() && it.length<=200 && it.none{ch->ch.code==0}})
     }
     companion object {
         // Length-prefixed values, so arbitrary stable IDs cannot collide with a separator.

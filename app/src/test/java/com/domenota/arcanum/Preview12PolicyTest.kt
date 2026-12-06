@@ -6,6 +6,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class Preview12PolicyTest {
+    @Test fun randomCoverPositionsStayWithinFullSourceAndDifferFromCurrent(){
+        assertNull(randomCoverPosition(0,0,Random(1)))
+        assertEquals(0L,requireNotNull(randomCoverPosition(1,0,Random(1))))
+        val random=Random(7)
+        val samples=(1..1000).map{requireNotNull(randomCoverPosition(60000,30000,random))}
+        assertTrue(samples.all{it in 0L..59999L && it!=30000L})
+        assertTrue(samples.min()<1000 && samples.max()>59000)
+        assertEquals(1L,requireNotNull(randomCoverPosition(2,0,Random(2))))
+        assertEquals(0L,requireNotNull(randomCoverPosition(2,1,Random(2))))
+    }
+    @Test fun previewDiagnosticStageCodesRemainUnique(){
+        val codes=VideoPreviewStage.entries.map{it.code}
+        assertEquals(codes.size,codes.distinct().size)
+        assertEquals(10L,VideoPreviewStage.ENCODE.code)
+        assertEquals(12L,VideoPreviewStage.PUBLISH.code)
+    }
     @Test fun fragmentLengthsAndBounds(){
         for((duration,count,length) in listOf(
             Triple(4000L,1,4000L),Triple(4001L,2,2000L),Triple(15000L,2,2000L),

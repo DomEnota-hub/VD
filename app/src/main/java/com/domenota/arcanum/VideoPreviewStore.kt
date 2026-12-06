@@ -27,6 +27,7 @@ private const val MAX_PREVIEW_BYTES=16L*1024*1024
 internal enum class VideoPreviewStage(val code:Long) {
     ACCESS(1),TRANSFER(2),SOURCE(3),CACHE(4),PROBE(5),PLAN(6),POWER(7),SPACE(8),TEMP(9),ENCODE(10),VERIFY(11),PUBLISH(12)
 }
+internal class VideoPreviewPreparationFailure(val stage:VideoPreviewStage,cause:Exception):Exception(cause)
 private data class VideoProbe(val duration:Long,val width:Int,val height:Int,val audio:Boolean)
 private fun probe(file:File):VideoProbe {
     val retriever=MediaMetadataRetriever()
@@ -152,7 +153,7 @@ internal object VideoPreviewStore {
         }catch(e:CancellationException){
             journal?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIDEO_PREVIEW_CANCELLED,value=stage.code);throw e
         }catch(e:Exception){
-            journal?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIDEO_PREVIEW_FAILED,value=stage.code,total=(e as? ExportException)?.errorCode?.toLong(),durationMs=android.os.SystemClock.elapsedRealtime()-started);throw e
+            journal?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIDEO_PREVIEW_FAILED,value=stage.code,total=(e as? ExportException)?.errorCode?.toLong(),durationMs=android.os.SystemClock.elapsedRealtime()-started);throw VideoPreviewPreparationFailure(stage,e)
         }finally{if(transferLocked)TransferCoordinator.consumer.unlock()}
     }
 }
