@@ -13,7 +13,8 @@ data class CategoryEntity(@PrimaryKey val id: String, val name: String,
     @ColumnInfo(defaultValue = "0") val sortOrder: Long = 0)
 
 @Entity(tableName = "tags", indices = [Index(value = ["normalizedName"], unique = true)])
-data class TagEntity(@PrimaryKey val id: String, val name: String, val normalizedName: String)
+data class TagEntity(@PrimaryKey val id: String, val name: String, val normalizedName: String,
+    val createdAt:Long?=System.currentTimeMillis())
 
 @Entity(tableName = "media_tags", primaryKeys = ["mediaId", "tagId"],
     foreignKeys = [

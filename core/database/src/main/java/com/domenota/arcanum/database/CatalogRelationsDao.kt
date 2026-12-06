@@ -158,8 +158,15 @@ abstract class CatalogRelationsDao {
         LEFT JOIN (SELECT tagId,mediaId FROM media_tags UNION SELECT l.tagId,v.mediaId FROM marker_tags l JOIN video_markers v ON v.id=l.markerId UNION SELECT l.tagId,b.mediaId FROM bookmark_tags l JOIN pdf_bookmarks b ON b.id=l.bookmarkId) l ON l.tagId=t.id LEFT JOIN media m ON m.id=l.mediaId AND m.trashedAt IS NULL
         WHERE (:term='' OR instr(replace(t.normalizedName,'ё','е'),:term)>0 OR EXISTS(SELECT 1 FROM tag_aliases a WHERE a.tagId=t.id AND instr(a.normalizedName,:term)>0))
         AND (:unused=0 OR (NOT EXISTS(SELECT 1 FROM media_tags WHERE tagId=t.id) AND NOT EXISTS(SELECT 1 FROM marker_tags WHERE tagId=t.id) AND NOT EXISTS(SELECT 1 FROM bookmark_tags WHERE tagId=t.id)))
-        GROUP BY t.id ORDER BY t.normalizedName,t.id LIMIT :limit OFFSET :offset""")
-    abstract fun tagDirectory(term: String,limit: Int=200,offset: Int=0,unused:Boolean=false): Flow<List<DirectoryRow>>
+        GROUP BY t.id ORDER BY
+        CASE WHEN :sort='DATE' THEN t.createdAt IS NULL ELSE 0 END,
+        CASE WHEN :sort='DATE' AND :reverse=0 THEN t.createdAt END DESC,
+        CASE WHEN :sort='DATE' AND :reverse=1 THEN t.createdAt END ASC,
+        CASE WHEN :sort='COUNT' AND :reverse=0 THEN COUNT(DISTINCT m.id) END DESC,
+        CASE WHEN :sort='COUNT' AND :reverse=1 THEN COUNT(DISTINCT m.id) END ASC,
+        CASE WHEN :sort='NAME' AND :reverse=1 THEN t.normalizedName END DESC,
+        t.normalizedName,t.id LIMIT :limit OFFSET :offset""")
+    abstract fun tagDirectory(term: String,limit: Int=200,offset: Int=0,unused:Boolean=false,sort:String="NAME",reverse:Boolean=false): Flow<List<DirectoryRow>>
     @Query("SELECT MIN(sortOrder) FROM categories") protected abstract suspend fun categoryFirst(): Long?
     @Query("SELECT MIN(sortOrder) FROM collections") protected abstract suspend fun collectionFirst(): Long?
     @Transaction
@@ -217,8 +224,9 @@ abstract class CatalogRelationsDao {
         requireCatalogAccess(authorized)
         val value = catalogName(name); require(value.length in 1..120)
         require(addAliases.size <= 300 && addAliases.all { catalogName(it).length in 1..120 })
-        val clean = TagEntity(id,value,catalogKey(value))
-        if (tag(id)==null) insertTag(clean) else check(updateTag(clean)==1)
+        val previous=tag(id)
+        val clean = previous?.copy(name=value,normalizedName=catalogKey(value)) ?: TagEntity(id,value,catalogKey(value))
+        if (previous==null) insertTag(clean) else check(updateTag(clean)==1)
         addAliases.forEach { insertTagAlias(TagAliasEntity(id,catalogKey(it),catalogName(it))) }
         removeAliases.forEach { removeTagAlias(id,catalogKey(it)) }
         requireCatalogAccess(authorized)

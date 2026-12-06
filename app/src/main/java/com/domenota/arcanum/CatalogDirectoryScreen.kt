@@ -44,6 +44,10 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
     var choosingCover by remember(kind) {mutableStateOf<DirectoryRow?>(null)}
     var collectionGrid by rememberSaveable {mutableStateOf(true)}
     val context=androidx.compose.ui.platform.LocalContext.current
+    val sortPrefs=remember(context){context.getSharedPreferences("tag_sort",android.content.Context.MODE_PRIVATE)}
+    var tagSort by remember{mutableStateOf(sortPrefs.getString("key","NAME")?.takeIf{it in setOf("NAME","DATE","COUNT")} ?: "NAME")}
+    var tagReverse by remember{mutableStateOf(sortPrefs.getBoolean("reverse",false))}
+    var sortMenu by remember{mutableStateOf(false)}
     val photos=remember(catalog,context){PrivatePhotos(context,authorized)}
     DisposableEffect(photos){onDispose{photos.clearMemory()}}
     var createType by remember(kind) {mutableStateOf(false)}
@@ -71,13 +75,13 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
             catch(c: CancellationException) { throw c }
             catch(_: Exception) { failure=true } }
     }
-    LaunchedEffect(kind,term,offset,revision,unused) {
+    LaunchedEffect(kind,term,offset,revision,unused,tagSort,tagReverse) {
         failure=false
         try {
             requireCatalogAccess(authorized)
             val flow=when(kind) {
                 "CATEGORY"->dao.categoryDirectory(catalogKey(term),200,offset)
-                "TAG"->dao.tagDirectory(catalogKey(term),200,offset,unused)
+                "TAG"->dao.tagDirectory(catalogKey(term),200,offset,unused,tagSort,tagReverse)
                 "PERSON"->dao.people(catalogKey(term),200,offset,unused)
                 else->dao.collections(catalogKey(term),200,offset)
             }
@@ -133,10 +137,36 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
             Text("${rows.size} коллекций",style=MaterialTheme.typography.bodySmall,modifier=Modifier.weight(1f))
             IconButton(onClick={collectionGrid=!collectionGrid}){Icon(if(collectionGrid)Icons.Default.ViewList else Icons.Default.GridView,"Вид")}
         }
-        if(kind in setOf("TAG","PERSON")) FilterChip(unused,{unused=!unused;offset=0;rows=emptyList()},{Text("Неиспользуемые")},
-            leadingIcon={Icon(if(unused)Icons.Default.Check else Icons.Outlined.FilterList,null,Modifier.size(18.dp))},
-            colors=FilterChipDefaults.filterChipColors(selectedContainerColor=Color(0xFF39331F),
-                selectedLabelColor=MaterialTheme.colorScheme.primary,selectedLeadingIconColor=MaterialTheme.colorScheme.primary))
+
+        if(kind in setOf("TAG","PERSON")) Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+            FilterChip(unused,{unused=!unused;offset=0;rows=emptyList()},{Text("Неиспользуемые")},
+                leadingIcon={Icon(if(unused)Icons.Default.Check else Icons.Outlined.FilterList,null,Modifier.size(18.dp))},
+                colors=FilterChipDefaults.filterChipColors(selectedContainerColor=Color(0xFF39331F),
+                    selectedLabelColor=MaterialTheme.colorScheme.primary,selectedLeadingIconColor=MaterialTheme.colorScheme.primary))
+            if(kind=="TAG"){
+                Spacer(Modifier.weight(1f))
+                fun updateSort(value:String,reverse:Boolean){
+                    if(!authorized())return
+                    if(tagSort!=value || tagReverse!=reverse){tagSort=value;tagReverse=reverse;offset=0;rows=emptyList()}
+                    sortPrefs.edit().putString("key",value).putBoolean("reverse",reverse).apply()
+                }
+                Box {
+                    OutlinedButton(onClick={sortMenu=true},contentPadding=PaddingValues(horizontal=12.dp),
+                        shape=RoundedCornerShape(12.dp)) {
+                        Icon(Icons.Outlined.Sort,"Сортировка тегов",tint=MaterialTheme.colorScheme.primary)
+                        Icon(if(tagReverse)Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,null)
+                    }
+                    ArcanumMenu(sortMenu,{sortMenu=false}){
+                        listOf("NAME" to "По алфавиту","DATE" to "По дате добавления","COUNT" to "По количеству файлов").forEach{(value,label)->
+                            ArcanumMenuRow(label,tagSort==value,{updateSort(value,if(tagSort==value)tagReverse else false)},{Icon(Icons.Outlined.Sort,null)})
+                        }
+                        HorizontalDivider()
+                        ArcanumMenuAction(when(tagSort){"DATE"->if(tagReverse)"Сначала старые" else "Сначала новые";"COUNT"->if(tagReverse)"Сначала меньше" else "Сначала больше";else->if(tagReverse)"Я → А" else "А → Я"},
+                            {updateSort(tagSort,!tagReverse);sortMenu=false},{Icon(Icons.Default.SwapVert,null)})
+                    }
+                }
+            }
+        }
         if(kind=="CATEGORY") OutlinedButton(onClick={selected=DirectoryRow("__uncategorized","Без категории",0)}) {Text("Без категории")}
         if(failure) TextButton(onClick={revision++}) {Text("Не удалось загрузить. Повторить")}
         val visible=rows
