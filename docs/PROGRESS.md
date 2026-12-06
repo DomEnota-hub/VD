@@ -1,3 +1,16 @@
+# Preview.14 — candidate (06.12.2026)
+
+
+## Preview.14 implementation candidate — UI-REV-107–112 (06.12.2026)
+Owner resumed full agreed package, added 112 during implementation: show existing profile portraits everywhere people are assigned to materials. Reuse PersonPortrait in common AssignmentResults, selected chips and people filters; fallback person glyph, no new portrait file or permissions. Includes metadata, bulk assignment, import and series cast through MaterialLinkChoices.
+107: explicit settings action prepares eligible active verified videos in sequential pages; existing plans/encoding reused. Prepared files in private filesDir/prepared-video-previews, separate from ordinary 128 MiB cache, valid cache entry promoted by rename, no auto eviction of prepared files. Show progress, cancellation, resume scan, worst-case storage estimate, separate storage usage/clear, deletion cleanup. Stop on leaving settings, pause/lock, disable previews, power saver/thermal, low space or transfer contention. No original modifications; unverified and trash entries excluded.
+108: three sort keys, both directions, stored non-private preference, SQL ordering before pagination. Room 8→9 nullable tag createdAt; existing dates unknown (last in date sort); new tags timestamped and rename preserves identity/date. Added database tests.
+109–110: shared three-second circular undo notice (accessibility recommended timeout respected) with undo/close, per-operation generation; expiry dismisses receipt only, not trash item; bulk notice after actual move. Permanent-delete icon and label both error red, disabled neutral. Existing restoration and purge guards retained.
+111: process-local NavigationMemory ViewModel, separate section/list/grid/scroll/filter/detail states; directory and person selection revalidated on entry; main tab remembered; library query and season-specific sessions, stable item anchor + rank fallback resolved before Paging loads. Tag wrapping list uses pixel scroll, lazy directories use IDs/index/offset. No private navigation content written to preferences or saved-instance Bundle; no automatic playback restoration. Existing selection mode retained alongside its DB selection so it cannot silently select old items; destructive confirmations never retained. Bounded memory; cold process restart not promised. Annotation and journal positions retained. Existing root Back/chrome model maintained.
+112: portraits as above. Tests added for timestamp and sort/eligibility, old migration NULL, isolated navigation anchors and separate prepared preview cleanup. All results pending. Preview.14 code15. One [ci preview] Build/Lint/Core/App/UI-001, full host UI/emulator intentionally deferred. Physical acceptance pending, including series autoplay and restoration of real paging positions. No signing/release yet.
+
+---
+
 # Preview.13 — signed, 06.12.2026
 
 

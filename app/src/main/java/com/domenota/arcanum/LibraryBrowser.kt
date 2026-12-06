@@ -111,7 +111,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     var feedLabels by remember(preferences) { mutableStateOf(preferences.getBoolean("feedLabels", true)) }
     var viewing by remember(session){mutableStateOf<MediaEntity?>(null)}
     var autoPlay by remember(session){mutableStateOf(false)}
-    var selecting by remember(session){mutableStateOf(false)}
+    var selecting by session.selecting
     HideRootChrome(selecting, selection=true)
     HideRootChrome(viewing!=null && isAuthorized())
     var trashAction by remember(session){mutableStateOf<String?>(null)}
