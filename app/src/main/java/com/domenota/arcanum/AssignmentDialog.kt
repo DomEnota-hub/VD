@@ -105,8 +105,7 @@ internal fun AssignmentResults(kind:String,rows:List<DirectoryRow>,enabled:Boole
             }
 
             if(more!=null && !failed)item(key="loading_tail"){Spacer(Modifier.height(1.dp))}
-            if(more!=null && !failed)item(key="loading_tail"){Spacer(Modifier.height(1.dp))}
-        if(failed)item(key="error"){ErrorNotice("Не удалось загрузить записи")}
+            if(failed)item(key="error"){ErrorNotice("Не удалось загрузить записи")}
             else if(loading && rows.isEmpty())item(key="loading"){Text("Поиск…",style=MaterialTheme.typography.bodySmall,modifier=Modifier.padding(8.dp))}
             else if(rows.isEmpty() && selectedRows.isEmpty() && createLabel==null)item(key="empty"){
                 Text(emptyLabel ?: "Нет доступных записей",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(8.dp))
@@ -131,6 +130,7 @@ internal fun AssignmentResults(kind:String,rows:List<DirectoryRow>,enabled:Boole
                 modifier=Modifier.clickable(enabled=enabled){onSelect(row)})
         }
 
+        if(more!=null && !failed)item(key="loading_tail"){Spacer(Modifier.height(1.dp))}
         if(failed)item(key="error"){ErrorNotice("Не удалось загрузить записи")}
         else if(loading && rows.isEmpty())item(key="loading"){Text("Поиск…",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(8.dp))}
         else if(rows.isEmpty() && createLabel==null)item(key="empty"){Text(emptyLabel ?: "Нет доступных записей",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(8.dp))}

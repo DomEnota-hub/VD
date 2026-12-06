@@ -90,6 +90,10 @@ internal fun GalleryPickerScreen(
     var term by remember { mutableStateOf("") }
     var searchQuery by remember { mutableStateOf("") }
     var columns by remember { mutableIntStateOf(3) }
+    val sortPrefs=androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("gallery_sort",android.content.Context.MODE_PRIVATE)
+    var sort by remember(data){mutableStateOf(GallerySort.entries.firstOrNull{it.name==sortPrefs.getString("key","DATE")} ?: GallerySort.DATE)}
+    var reverse by remember(data){mutableStateOf(sortPrefs.getBoolean("reverse",false))}
+    var sortMenu by remember{mutableStateOf(false)}
     LaunchedEffect(term) { kotlinx.coroutines.delay(220); searchQuery=term.trim() }
     var reload by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(true) }
@@ -156,23 +160,24 @@ internal fun GalleryPickerScreen(
         catch (_: Exception) { error = true }
         finally { loading = false }
     }
-    val navScope=active?.copy(nameQuery=searchQuery)
+    val navScope=active?.copy(nameQuery=searchQuery,sort=if(data.supportsSorting)sort else null,reverse=reverse)
     val latestNavigationScope by rememberUpdatedState(navScope to permissionRevision)
     var navAnchor by remember(navScope,permissionRevision){mutableStateOf<Long?>(null)}
     var navRevision by remember(navScope,permissionRevision){mutableIntStateOf(0)}
+    var sortedStart by remember(navScope,permissionRevision){mutableStateOf<Long?>(null)}
     var navTotal by remember(navScope,permissionRevision){mutableIntStateOf(0)}
     var navRank by remember(navScope,permissionRevision){mutableIntStateOf(0)}
     var navBounds by remember(navScope,permissionRevision){mutableStateOf<Pair<java.time.LocalDate,java.time.LocalDate>?>(null)}
-    val gridState=rememberLazyGridState()
-    fun navigate(target:GalleryNavigation?){if(latestNavigationScope==(navScope to permissionRevision) && isAuthorized() && target?.id!=null && target.id<Long.MAX_VALUE){navAnchor=target.id;navRank=target.rank;navTotal=target.total;navRevision++}}
+    val gridState=remember(navScope){androidx.compose.foundation.lazy.grid.LazyGridState()}
+    fun navigate(target:GalleryNavigation?){if(latestNavigationScope==(navScope to permissionRevision) && isAuthorized() && target?.id!=null && target.id<Long.MAX_VALUE){navAnchor=target.id;navRank=target.rank;navTotal=target.total;sortedStart=(target.rank/100*100).toLong();navRevision++}}
     fun jumpRank(index:Int){val current=navScope ?: return;coroutineScope.launch{try{navigate(data.navigation(current,rank=index))}catch(c:CancellationException){throw c}catch(_:Exception){error=true}}}
     fun openCalendar(){val current=navScope ?: return;coroutineScope.launch{try{val info=data.navigation(current,bounds=true);if(latestNavigationScope==(navScope to permissionRevision) && isAuthorized() && info?.firstMs!=null && info.lastMs!=null)navBounds=galleryDay(info.firstMs) to galleryDay(info.lastMs)}catch(c:CancellationException){throw c}catch(_:Exception){error=true}}}
-    val mediaFlow = remember(data, active, reload, permissionRevision, showAlbums,searchQuery,navRevision) {
-        val chosen = active?.copy(nameQuery=searchQuery)
+    val mediaFlow = remember(data, navScope, reload, permissionRevision, showAlbums,navRevision) {
+        val chosen = navScope
         if (chosen == null || showAlbums) flowOf(PagingData.empty<ImportSource>())
         else Pager(PagingConfig(pageSize = 100, initialLoadSize = 100,
-            prefetchDistance = 18, maxSize = 400, enablePlaceholders = false),initialKey=navAnchor?.plus(1)) {
-            GalleryPagingSource(data, chosen, isAuthorized)
+            prefetchDistance = 18, maxSize = 400, enablePlaceholders = false),initialKey=if(chosen.sort!=null)sortedStart else navAnchor?.plus(1)) {
+            if(chosen.sort!=null)GallerySortedPagingSource(data,chosen,isAuthorized) else GalleryPagingSource(data, chosen, isAuthorized)
         }.flow
     }
     val media = mediaFlow.collectAsLazyPagingItems()
@@ -247,6 +252,15 @@ internal fun GalleryPickerScreen(
                 }
                 CatalogAction(Icons.Outlined.Collections,stringResource(R.string.import_all_type),
                     enabled=!busy && active?.bucket!=null){active?.let {chooseScope(it.copy(bucket=null))}}
+                if(data.supportsSorting && !showAlbums)Box{
+                    CatalogAction(Icons.Outlined.Sort,"Сортировка",enabled=!busy && active!=null){sortMenu=true}
+                    ArcanumMenu(sortMenu,{sortMenu=false}){
+                        fun update(value:GallerySort,flipped:Boolean){sort=value;reverse=flipped;sortPrefs.edit().putString("key",value.name).putBoolean("reverse",flipped).apply();sortMenu=false}
+                        GallerySort.entries.forEach{value->ArcanumMenuRow(value.label,sort==value,{update(value,if(sort==value)reverse else false)},{Icon(Icons.Outlined.Sort,null)})}
+                        HorizontalDivider()
+                        ArcanumMenuAction(when(sort){GallerySort.DATE->if(reverse)"Сначала старые" else "Сначала новые";GallerySort.SIZE->if(reverse)"Сначала меньшие" else "Сначала большие";GallerySort.NAME->if(reverse)"Я → А" else "А → Я"},{update(sort,!reverse)},{Icon(Icons.Outlined.SwapVert,null)})
+                    }
+                }
                 CatalogAction(Icons.Outlined.Clear,stringResource(R.string.import_clear),enabled=!busy && selection.count>0,onClick=selection::clear)
             }
         }
@@ -311,7 +325,7 @@ internal fun GalleryPickerScreen(
                         }
                     }
                 }
-                GalleryFastScrollLane(navTotal,navRank,gridState.isScrollInProgress,!busy && isAuthorized(),labelFor={i->navScope?.let{data.navigation(it,rank=i)?.dateMs?.let(::galleryDateText)}},onCommit=::jumpRank)
+                GalleryFastScrollLane(navTotal,navRank,gridState.isScrollInProgress,!busy && isAuthorized(),labelFor={i->if(sort==GallerySort.DATE)navScope?.let{data.navigation(it,rank=i)?.dateMs?.let(::galleryDateText)} else "${i+1} / $navTotal"},onCommit=::jumpRank)
                 }
             }
         }

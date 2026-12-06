@@ -73,7 +73,13 @@ internal fun summarizeSources(sources: Collection<ImportSource>): SourceSummary 
 internal enum class GalleryAccess { NONE, SELECTED, FULL }
 internal data class GalleryPermissions(val images: GalleryAccess, val videos: GalleryAccess)
 
-internal data class GalleryScope(val volume: String, val kind: SourceKind, val bucket: String? = null, val nameQuery: String = "") {
+internal enum class GallerySort(val label:String,val column:String,val descending:Boolean){
+    DATE("По дате добавления","date_added",true),
+    NAME("По названию","_display_name",false),
+    SIZE("По размеру","_size",true)
+}
+internal data class GalleryScope(val volume: String, val kind: SourceKind, val bucket: String? = null, val nameQuery: String = "",
+    val sort:GallerySort?=null,val reverse:Boolean=false) {
     init { require(volume.isNotBlank() && kind != SourceKind.PDF) }
 }
 internal data class GalleryAlbum(val scope: GalleryScope, val name: String?, val count: Long)
@@ -82,6 +88,8 @@ internal data class GalleryPage(val items: List<ImportSource>, val nextBeforeId:
 internal data class GalleryNavigation(val total:Int,val id:Long?=null,val rank:Int=0,val dateMs:Long?=null,val firstMs:Long?=null,val lastMs:Long?=null)
 internal interface GalleryPickerData {
     val supportsNavigation:Boolean get()=false
+    val supportsSorting:Boolean get()=false
+    suspend fun sortedPage(scope:GalleryScope,offset:Int,limit:Int):GallerySortedPage=error("Sorting unavailable")
     suspend fun navigation(scope:GalleryScope,rank:Int?=null,id:Long?=null,day:Pair<Long,Long>?=null,bounds:Boolean=false):GalleryNavigation?=null
     suspend fun newerPage(scope:GalleryScope,afterId:Long,limit:Int=100):GalleryPage=GalleryPage(emptyList(),null)
     fun permissions(): GalleryPermissions
@@ -95,6 +103,7 @@ internal class GallerySources(context: Context, private val isAuthorized: () -> 
     private val context = context.applicationContext
     private val resolver = this.context.contentResolver
     override val supportsNavigation=true
+    override val supportsSorting=true
 
     private suspend fun requireAccess() {
         currentCoroutineContext().ensureActive()
@@ -183,6 +192,7 @@ internal class GallerySources(context: Context, private val isAuthorized: () -> 
     /** Metadata-only queries in the provider's authorized scope. No materialized catalog ID list. */
     override suspend fun navigation(scope:GalleryScope,rank:Int?,id:Long?,day:Pair<Long,Long>?,bounds:Boolean):GalleryNavigation?=withContext(Dispatchers.IO) {
         requireAccess();requireGalleryGrant(scope.kind)
+        if(scope.sort!=null)return@withContext sortedNavigation(scope,rank,id,day,bounds)
         val (base,baseArgs)=selection(scope,null)
         val clauses=mutableListOf<String>();val args=baseArgs.toMutableList()
         base?.let{clauses+=it}
@@ -215,6 +225,96 @@ internal class GallerySources(context: Context, private val isAuthorized: () -> 
         val actualRank=if(target!=null)read("_id>?",listOf(target.first.toString())).use{it.count} else 0
         requireAccess();requireGalleryGrant(scope.kind)
         GalleryNavigation(total,target?.first,actualRank,target?.second,first,last)
+    }
+
+    /** Ordered provider cursors, with only a bounded window of metadata materialized.
+     * Unknown dates/sizes form a separate last partition in both directions. */
+    private data class SortedQuery(val scope:GalleryScope,val where:String,val args:List<String>,val order:String,val known:String?,val unknown:String?)
+    private fun sortedQuery(scope:GalleryScope):SortedQuery {
+        val sort=requireNotNull(scope.sort)
+        val (base,baseArgs)=selection(scope,null)
+        val clauses=mutableListOf<String>();val args=baseArgs.toMutableList()
+        base?.let{clauses+=it}
+        clauses+="_display_name IS NOT NULL AND length(trim(_display_name))>0 AND mime_type LIKE ? AND length(trim(mime_type))>6 AND mime_type NOT LIKE '%/*'"
+        args+=if(scope.kind==SourceKind.IMAGE)"image/%" else "video/%"
+        if(scope.nameQuery.isNotBlank()){clauses+="_display_name GLOB ?";args+=galleryNameGlob(scope.nameQuery)}
+        val desc=sort.descending.xor(scope.reverse)
+        val direction=if(desc)"DESC" else "ASC"
+        val known=when(sort){GallerySort.DATE->"date_added>0";GallerySort.SIZE->"_size>=0";else->null}
+        val unknown=known?.let{"NOT ($it) OR ${sort.column} IS NULL"}
+        val column=if(sort==GallerySort.NAME)"_display_name COLLATE NOCASE" else sort.column
+        return SortedQuery(scope,clauses.joinToString(" AND "),args,"$column $direction,_id $direction",known,unknown)
+    }
+    private fun sortedCursor(q:SortedQuery,partition:String?,extra:String?=null,extraArgs:List<String> = emptyList(),
+        order:String=q.order):Cursor {
+        val where=listOfNotNull(q.where,partition?.let{"($it)"},extra?.let{"($it)"}).joinToString(" AND ")
+        return resolver.query(collection(q.scope),arrayOf("_id","_display_name","mime_type","_size","date_added"),
+            where,(q.args+extraArgs).toTypedArray(),order) ?: error("Gallery sort unavailable")
+    }
+    private fun partitions(q:SortedQuery):List<String?> = if(q.known==null)listOf(null) else listOf(q.known,q.unknown)
+    private fun validSortedRow(cursor:Cursor,scope:GalleryScope):ImportSource?{
+        val name=cursor.stringOrNull(1);val mime=cursor.stringOrNull(2)
+        if(name.isNullOrBlank() || mime==null || sourceKind(mime)!=scope.kind || !name.contains(scope.nameQuery,ignoreCase=true))return null
+        return ImportSource(ContentUris.withAppendedId(collection(scope),cursor.getLong(0)).toString(),name,mime,cursor.sizeOrNull(3),scope.kind)
+    }
+    override suspend fun sortedPage(scope:GalleryScope,offset:Int,limit:Int):GallerySortedPage=withContext(Dispatchers.IO){
+        require(offset>=0 && limit in 1..200);requireAccess();requireGalleryGrant(scope.kind)
+        val q=sortedQuery(scope)
+        val items=ArrayList<ImportSource>(limit)
+        var skipped=offset;var total=0L;var remaining=limit
+        for(partition in partitions(q)){
+            sortedCursor(q,partition).use{cursor->
+                total+=cursor.count.toLong()
+                if(skipped>=cursor.count){skipped-=cursor.count;return@use}
+                if(remaining>0 && cursor.moveToPosition(skipped)){
+                    var scanned=0
+                    do{
+                        requireAccess()
+                        // The SQL predicate and returned metadata must agree.
+                        val row=validSortedRow(cursor,scope)
+                        if(row!=null)items+=row
+                        scanned++;remaining--
+                    }while(remaining>0 && cursor.moveToNext())
+                }
+                skipped=0
+            }
+        }
+        requireAccess();requireGalleryGrant(scope.kind)
+        GallerySortedPage(items,total.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+    }
+    private suspend fun sortedNavigation(scope:GalleryScope,rank:Int?,id:Long?,day:Pair<Long,Long>?,bounds:Boolean):GalleryNavigation{
+        val q=sortedQuery(scope)
+        var total=0L;var foundId:Long?=null;var foundDate:Long?=null;var foundRank=0
+        fun date(c:Cursor)=c.getLong(4).takeIf{it>0 && it<=Long.MAX_VALUE/1000L}?.times(1000L)
+        fun edge(extra:String,values:List<String>,order:String):Pair<Long,Long?>? =
+            sortedCursor(q,null,extra,values,order).use{if(it.moveToFirst())it.getLong(0) to date(it) else null}
+        val first=if(bounds)edge("date_added>0",emptyList(),"date_added ASC,_id ASC")?.second else null
+        val last=if(bounds)edge("date_added>0",emptyList(),"date_added DESC,_id DESC")?.second else null
+        val targetId=if(day!=null){
+            val (from,to)=day
+            edge("date_added>=? AND date_added<?",listOf((from/1000L).toString(),(to/1000L).toString()),q.order)?.first
+                ?: listOfNotNull(edge("date_added>0 AND date_added<?",listOf((from/1000L).toString()),"date_added DESC,_id DESC"),
+                    edge("date_added>=?",listOf((to/1000L).toString()),"date_added ASC,_id ASC"))
+                    .minByOrNull{val d=it.second ?: Long.MAX_VALUE;if(d<from)from-d else d-to}?.first
+        }else id
+        for(partition in partitions(q)){
+            sortedCursor(q,partition).use{cursor->
+                val base=total;total+=cursor.count
+                if(foundId==null){
+                    if(rank!=null && rank>=base && rank<total && cursor.moveToPosition((rank-base).toInt())){
+                        foundId=cursor.getLong(0);foundDate=date(cursor);foundRank=rank
+                    }else if(targetId!=null){
+                        // Stream metadata only, without collecting all IDs.
+                        while(cursor.moveToNext()){
+                            requireAccess()
+                            if(cursor.getLong(0)==targetId){foundId=targetId;foundDate=date(cursor);foundRank=(base+cursor.position).coerceAtMost(Int.MAX_VALUE.toLong()).toInt();break}
+                        }
+                    }
+                }
+            }
+        }
+        requireAccess();requireGalleryGrant(scope.kind)
+        return GalleryNavigation(total.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),foundId,foundRank,foundDate,first,last)
     }
 
     /** Keyset pages bounded to at most 200 rows; no OFFSET scan or thumbnail decoding. */
