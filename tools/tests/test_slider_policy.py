@@ -40,10 +40,12 @@ class SliderPolicyTest(unittest.TestCase):
         for changed in [
             APPROVED_SOURCE.replace("CircleShape))", "androidx.compose.foundation.shape.RectangleShape))"),
             APPROVED_SOURCE.replace("size(12.dp)", "size(2.dp, 28.dp)"),
-            APPROVED_SOURCE.replace("height(4.dp)", "height(16.dp)"),
+            APPROVED_SOURCE.replace("height(12.dp)", "height(16.dp)"),
+            APPROVED_SOURCE.replace("strokeWidth = 4.dp.toPx()", "strokeWidth = 16.dp.toPx()"),
             APPROVED_SOURCE.replace("thumb = { Box(Modifier.size(12.dp).background(color, CircleShape)) },", ""),
         ]:
             with self.subTest(changed=changed):
+                self.assertNotEqual(APPROVED_SOURCE, changed)
                 self.write(COMPONENT, changed)
                 self.assertTrue(violations(self.root))
 
