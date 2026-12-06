@@ -69,6 +69,7 @@ internal fun Modifier.videoPreviewGesture(enabled:Boolean,onSwipe:()->Unit):Modi
     val finish by rememberUpdatedState(onFinish)
     var ready by remember(item.id,item.sha256){mutableStateOf<File?>(null)}
     val notices=LocalArcanumNotices.current
+    val journal=(context.applicationContext as? ArcanumApplication)?.diagnostics
     DisposableEffect(lifecycle){val observer=LifecycleEventObserver{_,event->if(event==Lifecycle.Event.ON_PAUSE || event==Lifecycle.Event.ON_STOP)finish()}
         lifecycle.addObserver(observer);onDispose{lifecycle.removeObserver(observer)}}
     LaunchedEffect(item.id,item.sha256){
@@ -96,7 +97,8 @@ internal fun Modifier.videoPreviewGesture(enabled:Boolean,onSwipe:()->Unit):Modi
     LaunchedEffect(player){
         val started=android.os.SystemClock.elapsedRealtime()
         while(authorized() && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && !TransferCoordinator.consumer.isLocked) {
-            if(player.playerError!=null || player.playbackState==Player.STATE_ENDED || android.os.SystemClock.elapsedRealtime()-started>30000L)break
+            if(player.playerError!=null){journal?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIDEO_PREVIEW_FAILED,value=13,total=player.playerError?.errorCode?.toLong());if(authorized())notices?.show("Не удалось воспроизвести видеопревью",true);break}
+            if(player.playbackState==Player.STATE_ENDED || android.os.SystemClock.elapsedRealtime()-started>30000L)break
             if(player.duration>0)progress=(player.currentPosition.toDouble()/player.duration).toFloat().coerceIn(0f,1f)
             delay(100)
         }

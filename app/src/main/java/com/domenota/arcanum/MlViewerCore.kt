@@ -179,7 +179,8 @@ internal fun LocalVideoPlayer(
     onGallerySwipe:((Int)->Unit)?=null,
     onPlaybackGestureOwnershipChanged:(Boolean)->Unit={},
     coverRequest:Pair<Int,String>?=null,
-    onCoverPosition:(Long)->Unit={}
+    onCoverPosition:(Long)->Unit={},
+    onFirstFrameReady:(Boolean)->Unit={}
 ) {
     val context = LocalContext.current
     val diagnostics=(context.applicationContext as? ArcanumApplication)?.diagnostics
@@ -281,6 +282,15 @@ internal fun LocalVideoPlayer(
     fun playbackOwnsGestures()=VideoGesturePolicy.playbackOwnsGestures(player.playWhenReady,player.playbackState in setOf(Player.STATE_READY,Player.STATE_BUFFERING),player.playerError!=null)
     var playbackGestureActive by remember(player){mutableStateOf(playbackOwnsGestures())}
     val ownershipCallback by rememberUpdatedState(onPlaybackGestureOwnershipChanged)
+    val frameCallback by rememberUpdatedState(onFirstFrameReady)
+    var firstFrameRendered by remember(player){mutableStateOf(false)}
+    var openingTimedOut by remember(player){mutableStateOf(false)}
+    LaunchedEffect(player,firstFrameRendered,playbackError){
+        if(!firstFrameRendered && playbackError==null){
+            delay(20000L)
+            if(authorized() && !firstFrameRendered && playbackError==null){openingTimedOut=true;player.pause();diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIDEO_OPEN_TIMEOUT)}
+        }
+    }
     val coverCallback by rememberUpdatedState(onCoverPosition)
     val holdSpeed=remember(player){VideoHoldSpeedSession()}
     var holdSpeedVisible by remember(player){mutableStateOf(false)}
@@ -304,6 +314,7 @@ internal fun LocalVideoPlayer(
     }
     var discontinuity by remember(player) { mutableStateOf(0) }
     DisposableEffect(player, lifecycleOwner, itemId) {
+        frameCallback(false)
         fun updateTracks(tracks: androidx.media3.common.Tracks) {
             trackCount=tracks.groups.filter {it.type==C.TRACK_TYPE_AUDIO}.sumOf {group -> (0 until group.length).count {group.isTrackSupported(it)}}
             liveTrackCount(trackCount)
@@ -311,6 +322,7 @@ internal fun LocalVideoPlayer(
         }
         updateTracks(player.currentTracks)
         val listener = object : Player.Listener {
+            override fun onRenderedFirstFrame(){if(authorized()){firstFrameRendered=true;openingTimedOut=false;frameCallback(true)}}
             override fun onEvents(player:Player,events:Player.Events){playbackGestureActive=playbackOwnsGestures()}
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) { updateTracks(tracks) }
             override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
@@ -515,7 +527,7 @@ internal fun LocalVideoPlayer(
         }
 
         // Touches above the timeline control chrome; the timeline remains native and draggable.
-        if (!controlsLocked) {
+        if (firstFrameRendered && !controlsLocked) {
             Box(Modifier.align(Alignment.TopCenter).fillMaxWidth()
 .fillMaxHeight()
                 .pointerInput(Unit) {
@@ -723,7 +735,7 @@ internal fun LocalVideoPlayer(
                 })
         }
         if(holdSpeedVisible && !controlsLocked)Text("2×",modifier=Modifier.align(Alignment.TopCenter).padding(top=84.dp).background(Color.Black.copy(alpha=.65f),MaterialTheme.shapes.medium).padding(10.dp),color=Color.White)
-        GalleryVideoChrome(visible=chromeVisible,locked=controlsLocked,unlockVisible=false,
+        if(firstFrameRendered)GalleryVideoChrome(visible=chromeVisible,locked=controlsLocked,unlockVisible=false,
             playing=playbackGestureActive,positionMs=scrubPositionMs ?: timelinePosition,durationMs=playableDurationMs,
             hasPrevious=onPreviousVideo!=null,hasNext=onNextVideo!=null,
             onPlayPause={
@@ -770,7 +782,7 @@ internal fun LocalVideoPlayer(
 
         if (!controlsLocked) VideoFormatNotice(aspectFeedback, aspectFeedbackRequest,
             Modifier.align(Alignment.Center).offset(y = (-64).dp))
-        if(controlsLocked) {
+        if(firstFrameRendered && controlsLocked) {
             Box(Modifier.fillMaxSize().pointerInput(Unit) {
                 detectTapGestures(onTap={unlockVisible=!unlockVisible})
             })
@@ -820,6 +832,11 @@ internal fun LocalVideoPlayer(
             }
         }
 
+        if(!firstFrameRendered)Box(Modifier.matchParentSize().background(Color.Black))
+        if(openingTimedOut && playbackError==null)Column(Modifier.align(Alignment.Center).padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally){
+            ErrorNotice("Не удалось дождаться первого кадра")
+            TextButton(onClick={if(authorized()){frameCallback(false);retryGeneration++}}){Text("Повторить")}
+        }
         playbackError?.let { error ->
             Column(
                 modifier = Modifier
@@ -832,14 +849,10 @@ internal fun LocalVideoPlayer(
                     .padding(22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text(
-                    playbackErrorText(error),
-                    style = MaterialTheme.typography.titleMedium,
-                )
+                ErrorNotice(playbackErrorText(error))
                 TextButton(
                     onClick = {
-                        playbackError = null
-                        retryGeneration++
+                        if(authorized()){frameCallback(false);playbackError = null;retryGeneration++}
                     },
                     modifier = Modifier.padding(top = 4.dp),
                 ) {

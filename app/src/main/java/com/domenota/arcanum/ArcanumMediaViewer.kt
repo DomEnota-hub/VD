@@ -86,6 +86,7 @@ internal fun ArcanumMediaViewer(
     }
     var pagerReady by remember(ids) { mutableStateOf(false) }
     var playbackOwnsPager by remember(item.id){mutableStateOf(false)}
+    var videoFrameReady by remember(item.id){mutableStateOf(false)}
     val chromeState=rememberSaveable { mutableStateOf(true) }
     var chrome by chromeState
     val chromeOpacity=remember { Animatable(1f) }
@@ -197,7 +198,7 @@ internal fun ArcanumMediaViewer(
             diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIEWER_BOUNDS,value=size.width.toLong(),total=size.height.toLong(),verbose=true)
         }) {
                 HorizontalPager(state = pager, key = { page -> queue.getOrNull(page)?.id ?: "pending-gallery-page:$page" },
-                    beyondViewportPageCount = 0, userScrollEnabled = VideoGesturePolicy.galleryCanPage(pagerReady,zoomed,locked,playbackOwnsPager) && !fullscreen,
+                    beyondViewportPageCount = 0, userScrollEnabled = VideoGesturePolicy.galleryCanPage(pagerReady,zoomed,locked,playbackOwnsPager) && !fullscreen && (item.kind!="VIDEO" || videoFrameReady),
                     modifier = Modifier.fillMaxSize()) { page ->
                     val queued = queue.getOrNull(page) ?: return@HorizontalPager
                     val row=if(queued.id==item.id)item else queued
@@ -206,9 +207,8 @@ internal fun ArcanumMediaViewer(
                         ZoomablePhoto(row, photos, page+1, queue.size,
                             onZoomedChanged = { if(page==pager.currentPage)zoomed=it },
                             modifier = Modifier.fillMaxSize(), showMetadata = false, onTap = { if(authorized() && row.id==item.id)chrome = !chrome },rotationDegrees=if(row.id==item.id)photoRotation else 0)
-                    } else Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
-                        PrivateMediaThumbnail(row,photos,ContentScale.Fit){}
-                        Icon(Icons.Rounded.PlayArrow,null,Modifier.size(48.dp),Color.White)
+                    } else Box(Modifier.fillMaxSize().background(Color.Black),contentAlignment=Alignment.Center) {
+                        if(row.id!=item.id && (item.kind!="VIDEO" || videoFrameReady))PrivateMediaThumbnail(row,photos,ContentScale.Fit){}
                     }
                 }
                 if(item.kind=="VIDEO" && mediaReady && authorized()) key(item.id) {
@@ -234,14 +234,16 @@ internal fun ArcanumMediaViewer(
                             onNextVideo=if(hasNextVideo && onVideoNeighbor!=null){{playing->if(authorized())onVideoNeighbor(1,playing)}} else null,
                             repeatOne=repeatOne,requestedSpeed=speed,onAudioTrackCountChanged={audioTrackCount=it},
                             galleryCommand=command,menuOpen=menu,galleryChromeState=chromeState,galleryChromeOpacity={chromeOpacity.value},
-                            onPlaybackGestureOwnershipChanged={playbackOwnsPager=it},coverRequest=coverRequest,onCoverPosition={time->coverRequest=null;if(authorized())onCover?.invoke(time)},
+                            onPlaybackGestureOwnershipChanged={playbackOwnsPager=it},onFirstFrameReady={videoFrameReady=it},coverRequest=coverRequest,onCoverPosition={time->coverRequest=null;if(authorized())onCover?.invoke(time)},
                             onGallerySwipe=if(pagerReady && !locked && !fullscreen && queue.size>1){{delta-> if(authorized() && !pager.isScrollInProgress) queue.getOrNull(pager.settledPage+delta)?.let(onSelect) }}else null)
                         else Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
-                            if(failed)TextButton(onClick={failed=false;revision++}) {Text("Не удалось открыть. Повторить")}
-                            else CircularProgressIndicator()
+                            if(failed)Column(Modifier.padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+                                ErrorNotice("Не удалось открыть видео")
+                                TextButton(onClick={if(authorized()){failed=false;revision++}}){Text("Повторить")}
+                            }
                         }
                 }
-                if(authorized()) {
+                if(authorized() && (item.kind!="VIDEO" || videoFrameReady)) {
                     val date=Instant.ofEpochMilli(item.createdAt ?: item.addedAt).atZone(ZoneId.systemDefault())
                     ViewerActionOverlay(
                         visible=chrome && !locked && !fullscreen,
@@ -262,7 +264,7 @@ internal fun ArcanumMediaViewer(
                         onMenu={if(authorized())menu=true},opacity=chromeOpacity.value
                     )
                 }
-                if(menu && chrome && !locked && !fullscreen && authorized())Box(Modifier.matchParentSize().zIndex(2f)) { GalleryV10Popup(isPhoto=item.kind=="IMAGE",repeatOne=repeatOne,speed=speed,
+                if(menu && chrome && !locked && !fullscreen && authorized() && (item.kind!="VIDEO" || videoFrameReady))Box(Modifier.matchParentSize().zIndex(2f)) { GalleryV10Popup(isPhoto=item.kind=="IMAGE",repeatOne=repeatOne,speed=speed,
                     allowCollection=onMetadata!=null,allowCover=onCover!=null,audioTrackCount=audioTrackCount,onDismiss={menu=false},
                     onSpeed={if(authorized()){speed=it;menu=false}},onAction={action->
                         if(authorized())when(action) {

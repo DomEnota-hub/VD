@@ -23,6 +23,10 @@ import java.nio.file.LinkOption.NOFOLLOW_LINKS
 
 private const val PREVIEW_CACHE_LIMIT=128L*1024*1024
 private const val MAX_PREVIEW_BYTES=16L*1024*1024
+// Stable diagnostic stage numbers; never log source paths or exception messages.
+internal enum class VideoPreviewStage(val code:Long) {
+    ACCESS(1),TRANSFER(2),SOURCE(3),CACHE(4),PROBE(5),PLAN(6),POWER(7),SPACE(8),TEMP(9),ENCODE(10),VERIFY(11),PUBLISH(12)
+}
 private data class VideoProbe(val duration:Long,val width:Int,val height:Int,val audio:Boolean)
 private fun probe(file:File):VideoProbe {
     val retriever=MediaMetadataRetriever()
@@ -54,12 +58,21 @@ internal object VideoPreviewStore {
         bytes
     }}
     suspend fun prepare(context:Context,catalog:CatalogDatabase,item:MediaEntity,authorized:()->Boolean):File=worker.withLock {
-        requireCatalogAccess(authorized)
-        check(TransferCoordinator.consumer.tryLock()){"TRANSFER_BUSY"}
+        val journal=(context.applicationContext as? ArcanumApplication)?.diagnostics
+        val started=android.os.SystemClock.elapsedRealtime()
+        var stage=VideoPreviewStage.ACCESS
+        var transferLocked=false
+        journal?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIDEO_PREVIEW_STARTED)
         try {
+            requireCatalogAccess(authorized)
+            stage=VideoPreviewStage.TRANSFER
+            check(TransferCoordinator.consumer.tryLock()){"TRANSFER_BUSY"}
+            transferLocked=true
+            stage=VideoPreviewStage.SOURCE
             val current=withContext(Dispatchers.IO){requireCatalogAccess(authorized);requireNotNull(catalog.mediaDao().find(item.id))}
             check(current.trashedAt==null && videoIdentity(current)==videoIdentity(item))
             val source=withContext(Dispatchers.IO){ownedViewerFile(context,current,"VIDEO")}
+            stage=VideoPreviewStage.CACHE
             val root=withContext(Dispatchers.IO){videoDerivedDirectory(context,true).also{dir->
                 dir.listFiles()?.filter{it.name.startsWith("preview-") && it.name.endsWith(".part.mp4") && Files.isRegularFile(it.toPath(),NOFOLLOW_LINKS)}?.forEach{it.delete()}
             }}
@@ -68,10 +81,12 @@ internal object VideoPreviewStore {
             if(storedDuration!=null && decodeVideoPlan(current,storedDuration,oldPlan)!=null){
                 val cached=File(root,"${videoDigest(current.id)}-${videoDigest(requireNotNull(oldPlan))}.mp4")
                 if(withContext(Dispatchers.IO){Files.isRegularFile(cached.toPath(),NOFOLLOW_LINKS) && cached.length() in 1..MAX_PREVIEW_BYTES}){
-                    requireCatalogAccess(authorized);withContext(Dispatchers.IO){cached.setLastModified(System.currentTimeMillis())};return@withLock cached
+                    requireCatalogAccess(authorized);withContext(Dispatchers.IO){cached.setLastModified(System.currentTimeMillis())};journal?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIDEO_PREVIEW_READY,value=1,durationMs=android.os.SystemClock.elapsedRealtime()-started);return@withLock cached
                 }
             }
+            stage=VideoPreviewStage.PROBE
             val metadata=withContext(Dispatchers.IO){probe(source)}
+            stage=VideoPreviewStage.PLAN
             val existing=decodeVideoPlan(current,metadata.duration,current.previewPlan)
             val intervals=existing ?: sampleVideoIntervals(metadata.duration)
             val encoded=encodeVideoPlan(current,metadata.duration,intervals)
@@ -84,12 +99,17 @@ internal object VideoPreviewStore {
             if(withContext(Dispatchers.IO){Files.isRegularFile(file.toPath(),NOFOLLOW_LINKS) && file.length() in 1..MAX_PREVIEW_BYTES}) {
                 requireCatalogAccess(authorized)
                 withContext(Dispatchers.IO){file.setLastModified(System.currentTimeMillis())}
+                journal?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIDEO_PREVIEW_READY,value=1,durationMs=android.os.SystemClock.elapsedRealtime()-started)
                 return@withLock file
             }
+            stage=VideoPreviewStage.POWER
             check(context.getSystemService(PowerManager::class.java)?.isPowerSaveMode!=true){"POWER_SAVER"}
-            check(root.usableSpace>32L*1024*1024){"PREVIEW_STORAGE_LOW"}
+            stage=VideoPreviewStage.SPACE
+            check(withContext(Dispatchers.IO){root.usableSpace}>32L*1024*1024){"PREVIEW_STORAGE_LOW"}
+            stage=VideoPreviewStage.TEMP
             val temp=withContext(Dispatchers.IO){File.createTempFile("preview-", ".part.mp4",root).also{check(it.delete())}}
             try {
+                stage=VideoPreviewStage.ENCODE
                 val (width,height)=viewerRenderSize(metadata.width,metadata.height,640)
                 val w=(width/2*2).coerceAtLeast(2);val h=(height/2*2).coerceAtLeast(2)
                 val edited=intervals.map{part->
@@ -112,6 +132,7 @@ internal object VideoPreviewStore {
                         withTimeout(90000L){while(!done.isCompleted){requireCatalogAccess(authorized);delay(100)};done.await()}
                     }finally{transformer.cancel()}
                 }
+                stage=VideoPreviewStage.VERIFY
                 withContext(Dispatchers.IO){
                     requireCatalogAccess(authorized)
                     check(Files.isRegularFile(temp.toPath(),NOFOLLOW_LINKS) && temp.length() in 1..MAX_PREVIEW_BYTES)
@@ -120,10 +141,18 @@ internal object VideoPreviewStore {
                     val latest=requireNotNull(catalog.mediaDao().find(current.id))
                     check(latest.trashedAt==null && videoIdentity(latest)==videoIdentity(current) && latest.previewPlan==encoded)
                     requireCatalogAccess(authorized)
+                    stage=VideoPreviewStage.PUBLISH
                     check(temp.renameTo(file));file.setLastModified(System.currentTimeMillis());prune(context,file)
                 }
+                journal?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIDEO_PREVIEW_READY,value=0,durationMs=android.os.SystemClock.elapsedRealtime()-started)
                 file
             }finally{withContext(NonCancellable+Dispatchers.IO){temp.delete()}}
-        }finally{TransferCoordinator.consumer.unlock()}
+        }catch(e:TimeoutCancellationException){
+            journal?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIDEO_PREVIEW_FAILED,value=stage.code,total=-1,durationMs=android.os.SystemClock.elapsedRealtime()-started);throw e
+        }catch(e:CancellationException){
+            journal?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIDEO_PREVIEW_CANCELLED,value=stage.code);throw e
+        }catch(e:Exception){
+            journal?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIDEO_PREVIEW_FAILED,value=stage.code,total=(e as? ExportException)?.errorCode?.toLong(),durationMs=android.os.SystemClock.elapsedRealtime()-started);throw e
+        }finally{if(transferLocked)TransferCoordinator.consumer.unlock()}
     }
 }
