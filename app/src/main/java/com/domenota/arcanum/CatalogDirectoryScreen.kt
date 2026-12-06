@@ -2,6 +2,7 @@ package com.domenota.arcanum
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -28,6 +29,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.util.UUID
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,authorized: () -> Boolean,
     modifier: Modifier=Modifier,onExport: ((List<String>)->Unit)?=null,onShare: ((List<String>)->Unit)?=null,onExportSelection: ((String,Boolean)->Unit)?=null,
@@ -60,7 +62,6 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
     var deletion by remember(kind) { mutableStateOf<DirectoryRow?>(null) }
     var failure by remember { mutableStateOf(false) }
     var revision by remember { mutableIntStateOf(0) }
-    var unusedIds by remember {mutableStateOf(emptySet<String>())}
     var unused by rememberSaveable(kind) { mutableStateOf(false) }
     var peopleGrid by rememberSaveable { mutableStateOf(false) }
     val scope=rememberCoroutineScope()
@@ -70,24 +71,18 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
             catch(c: CancellationException) { throw c }
             catch(_: Exception) { failure=true } }
     }
-    LaunchedEffect(kind,term,offset,revision) {
+    LaunchedEffect(kind,term,offset,revision,unused) {
         failure=false
         try {
             requireCatalogAccess(authorized)
             val flow=when(kind) {
                 "CATEGORY"->dao.categoryDirectory(catalogKey(term),200,offset)
-                "TAG"->dao.tagDirectory(catalogKey(term),200,offset)
-                "PERSON"->dao.people(catalogKey(term),200,offset)
+                "TAG"->dao.tagDirectory(catalogKey(term),200,offset,unused)
+                "PERSON"->dao.people(catalogKey(term),200,offset,unused)
                 else->dao.collections(catalogKey(term),200,offset)
             }
             flow.collect { requireCatalogAccess(authorized);rows=it }
         } catch(c: CancellationException) {throw c} catch(_: Exception) {failure=true}
-    }
-    LaunchedEffect(rows,unused,kind) {
-        if(unused)unusedIds=rows.filter {it.count==0}.filter {row->
-            requireCatalogAccess(authorized)
-            if(kind=="TAG")dao.tagUsage(row.id)==0 else if(kind=="PERSON")dao.personUsage(row.id)==0 else false
-        }.map {it.id}.toSet()
     }
     val group=selected?.let {current->rows.firstOrNull{it.id==current.id} ?: current}
     LaunchedEffect(group?.id){seasonNumber=null}
@@ -138,12 +133,15 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
             Text("${rows.size} коллекций",style=MaterialTheme.typography.bodySmall,modifier=Modifier.weight(1f))
             IconButton(onClick={collectionGrid=!collectionGrid}){Icon(if(collectionGrid)Icons.Default.ViewList else Icons.Default.GridView,"Вид")}
         }
-        if(kind in setOf("TAG","PERSON")) FilterChip(unused,{unused=!unused},{Text("Без материалов")})
+        if(kind in setOf("TAG","PERSON")) FilterChip(unused,{unused=!unused;offset=0;rows=emptyList()},{Text("Неиспользуемые")},
+            leadingIcon={Icon(if(unused)Icons.Default.Check else Icons.Outlined.FilterList,null,Modifier.size(18.dp))},
+            colors=FilterChipDefaults.filterChipColors(selectedContainerColor=Color(0xFF39331F),
+                selectedLabelColor=MaterialTheme.colorScheme.primary,selectedLeadingIconColor=MaterialTheme.colorScheme.primary))
         if(kind=="CATEGORY") OutlinedButton(onClick={selected=DirectoryRow("__uncategorized","Без категории",0)}) {Text("Без категории")}
         if(failure) TextButton(onClick={revision++}) {Text("Не удалось загрузить. Повторить")}
-        val visible=if(unused) rows.filter {it.id in unusedIds} else rows
+        val visible=rows
         if(visible.isEmpty() && !failure) ArcanumEmptyState(
-            title=if(term.isNotBlank() || unused) "Ничего не найдено" else when(kind) {
+            title=if(term.isNotBlank()) "Ничего не найдено" else if(unused) {if(kind=="TAG")"Нет неиспользуемых тегов" else "Нет людей без материалов"} else when(kind) {
                 "TAG" -> "Нет тегов"; "PERSON" -> "Нет людей"; "COLLECTION" -> "Нет коллекций"; else -> "Нет категорий"
             },
             description="",
@@ -152,7 +150,33 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
                 "TAG" -> "Новый тег"; "PERSON" -> "Добавить человека"; "COLLECTION" -> "Новая коллекция"; else -> "Новая категория"
             } else null,
             onAction={if(authorized()){if(kind=="COLLECTION")createType=true else editor=""}})
-        if(kind=="COLLECTION" && collectionGrid) LazyVerticalGrid(GridCells.Fixed(2),Modifier.weight(1f),
+        if(kind=="TAG") Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+            // The database page is capped at 200; wrapping never loads an unbounded directory.
+            FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                visible.forEach {row->key(row.id) {
+                    Card(onClick={if(authorized())selected=row},shape=RoundedCornerShape(12.dp)) {
+                        Row(Modifier.widthIn(max=300.dp).padding(start=10.dp,top=4.dp,bottom=4.dp),
+                            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            Icon(directoryIcon(kind),null,tint=MaterialTheme.colorScheme.primary)
+                            Column(Modifier.weight(1f,fill=false)) {
+                                Text(row.name,maxLines=2,overflow=TextOverflow.Ellipsis)
+                                Text(pluralStringResource(R.plurals.material_count,row.count,row.count),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            var menu by remember(row.id){mutableStateOf(false)}
+                            Box {
+                                IconButton(onClick={if(authorized())menu=true}){Icon(Icons.Default.MoreVert,"Действия")}
+                                ArcanumMenu(menu,{menu=false}) {
+                                    ArcanumMenuAction("Изменить",{menu=false;editor=row.id},{Icon(Icons.Outlined.Edit,null)})
+                                    ArcanumMenuAction("Добавить материалы",{menu=false;adding=row},{Icon(Icons.Outlined.Add,null)})
+                                    ArcanumMenuAction("Объединить с другой записью",{menu=false;merge=row},{Icon(Icons.Outlined.MergeType,null)})
+                                    ArcanumMenuAction("Удалить запись",{menu=false;deletion=row},{Icon(Icons.Outlined.DeleteOutline,null,tint=MaterialTheme.colorScheme.error)})
+                                }
+                            }
+                        }
+                    }
+                }}
+            }
+        } else if(kind=="COLLECTION" && collectionGrid) LazyVerticalGrid(GridCells.Fixed(2),Modifier.weight(1f),
             horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             items(visible,key={it.id}) {row ->
                 Card(onClick={if(authorized())selected=row},shape=RoundedCornerShape(14.dp)) {

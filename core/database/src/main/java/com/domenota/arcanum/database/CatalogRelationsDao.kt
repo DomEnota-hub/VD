@@ -118,9 +118,10 @@ abstract class CatalogRelationsDao {
     @Query("""SELECT p.id,p.name,COUNT(DISTINCT m.id) AS count,'' AS kind,p.description FROM people p
         LEFT JOIN (SELECT personId,mediaId FROM media_people UNION SELECT l.personId,v.mediaId FROM marker_people l JOIN video_markers v ON v.id=l.markerId UNION SELECT p.personId,c.mediaId FROM collection_people p JOIN media_collections c ON c.collectionId=p.collectionId) l ON l.personId=p.id
         LEFT JOIN media m ON m.id=l.mediaId AND m.trashedAt IS NULL
-        WHERE :term='' OR instr(p.normalizedName,:term)>0 OR EXISTS(SELECT 1 FROM person_aliases a WHERE a.personId=p.id AND instr(a.normalizedName,:term)>0)
+        WHERE (:term='' OR instr(p.normalizedName,:term)>0 OR EXISTS(SELECT 1 FROM person_aliases a WHERE a.personId=p.id AND instr(a.normalizedName,:term)>0))
+        AND (:unused=0 OR (NOT EXISTS(SELECT 1 FROM media_people WHERE personId=p.id) AND NOT EXISTS(SELECT 1 FROM marker_people WHERE personId=p.id) AND NOT EXISTS(SELECT 1 FROM collection_people WHERE personId=p.id)))
         GROUP BY p.id ORDER BY p.normalizedName,p.id LIMIT :limit OFFSET :offset""")
-    abstract fun people(term: String, limit: Int = 200, offset: Int = 0): Flow<List<DirectoryRow>>
+    abstract fun people(term: String, limit: Int = 200, offset: Int = 0, unused: Boolean=false): Flow<List<DirectoryRow>>
     @Insert protected abstract suspend fun insertPerson(row: PersonEntity)
     @Update protected abstract suspend fun updatePerson(row: PersonEntity): Int
     @Insert(onConflict = OnConflictStrategy.IGNORE) protected abstract suspend fun insertPersonAlias(row: PersonAliasEntity)
@@ -155,9 +156,10 @@ abstract class CatalogRelationsDao {
     abstract fun categoryDirectory(term: String,limit: Int=200,offset: Int=0): Flow<List<DirectoryRow>>
     @Query("""SELECT t.id,t.name,COUNT(DISTINCT m.id) AS count,'' AS kind,'' AS description FROM tags t
         LEFT JOIN (SELECT tagId,mediaId FROM media_tags UNION SELECT l.tagId,v.mediaId FROM marker_tags l JOIN video_markers v ON v.id=l.markerId UNION SELECT l.tagId,b.mediaId FROM bookmark_tags l JOIN pdf_bookmarks b ON b.id=l.bookmarkId) l ON l.tagId=t.id LEFT JOIN media m ON m.id=l.mediaId AND m.trashedAt IS NULL
-        WHERE :term='' OR instr(replace(t.normalizedName,'ё','е'),:term)>0 OR EXISTS(SELECT 1 FROM tag_aliases a WHERE a.tagId=t.id AND instr(a.normalizedName,:term)>0)
+        WHERE (:term='' OR instr(replace(t.normalizedName,'ё','е'),:term)>0 OR EXISTS(SELECT 1 FROM tag_aliases a WHERE a.tagId=t.id AND instr(a.normalizedName,:term)>0))
+        AND (:unused=0 OR (NOT EXISTS(SELECT 1 FROM media_tags WHERE tagId=t.id) AND NOT EXISTS(SELECT 1 FROM marker_tags WHERE tagId=t.id) AND NOT EXISTS(SELECT 1 FROM bookmark_tags WHERE tagId=t.id)))
         GROUP BY t.id ORDER BY t.normalizedName,t.id LIMIT :limit OFFSET :offset""")
-    abstract fun tagDirectory(term: String,limit: Int=200,offset: Int=0): Flow<List<DirectoryRow>>
+    abstract fun tagDirectory(term: String,limit: Int=200,offset: Int=0,unused:Boolean=false): Flow<List<DirectoryRow>>
     @Query("SELECT MIN(sortOrder) FROM categories") protected abstract suspend fun categoryFirst(): Long?
     @Query("SELECT MIN(sortOrder) FROM collections") protected abstract suspend fun collectionFirst(): Long?
     @Transaction
