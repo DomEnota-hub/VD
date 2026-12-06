@@ -7,3 +7,6 @@
 Статический контроль запрещает известные API, но не распознаёт произвольный новый рисунок на Canvas или графику сторонней библиотеки; такие изменения обязаны соответствовать UI-001 и проходить визуальную приёмку. Не утверждать, что статический анализ является универсальным pixel detector. При любом выявленном нарушении APK неприемлем. ML не изменяется. 
 
 Отдельный быстрый UI policy workflow запускается на изменениях исходников/Gradle/правила, даже без CI-маркера, и на PR. Не использует Android SDK/Gradle/эмулятор. Документальные коммиты по-прежнему не выделяют Android runner. Это дополнительная проверка, не замена обязательному preflight Android workflow.
+
+## 06.12.2026 — UI-REV-094
+Approved shared Canvas owns both tracks and circular thumb, 4dp/12dp, common centerY, direction-aware endpoints. Material input/range semantics use explicitly empty visual slots. Exact-source allowlist and negative tests remain fail-closed; added rendered pixel-center regression in ArcanumControlsTest. Source identity checked against allowlist. Actual rendered regression and physical acceptance remain pending; no raw control exception added.

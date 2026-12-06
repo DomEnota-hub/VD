@@ -1,3 +1,9 @@
+# 06.12.2026 — Preview.13 candidate (0.1.0-preview.13 / code14)
+
+Combined UI-REV-094–106 implementation; see docs/PREVIEW8_FEEDBACK.md. All source edits staged as one push, no intermediate Android runner. New Room migration 7→8 preserves existing catalog and queue and adds optional durable import assignments. UI-001 exact-source comparison verified in source review; CI results not yet known. Mandatory preview tier (Build/Lint/Core/App with preflight) requested; full UI/emulator deferred. Device video preview failure not diagnosed yet: new stage-specific diagnostics and actionable error text added. Signing and real-device acceptance pending. Last signed device build remains Preview.12, CI221, SHA 1e4790da3f8684f6c1240ae54ec9dc636f049f90. No key change or external release.
+
+---
+
 # 05.12.2026 — Arcanum 0.1.0-preview.4 подписан, private device preview
 
 Автоматическая приёмка: run 47434463760, exact 2b62b99165b20d90b491356f03fa177085d7045f — Build/Lint/Core/App PASS. Последующий UI-only run 47438486134 exact 5a3e04392d52d527fac9f5fd031cfe8e9f41bfed PASS, UI policy 47438486249 PASS. Сверен diff 2b62b991...5a3e043: изменены только host test classes/fixture, список UI test classes в app/build.gradle.kts и PROGRESS.md; production source, resources, dependencies, release packaging неизменны. Повторная сборка не выполнялась. Подписан именно ранее принятый unsigned release из Build artifact 15895167114, scope.txt SHA=2b62b991..., STAGE=Build, STATUS_BEFORE_UPLOAD=success.
