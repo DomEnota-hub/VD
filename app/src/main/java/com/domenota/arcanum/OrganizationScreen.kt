@@ -2,6 +2,7 @@ package com.domenota.arcanum
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -240,7 +241,7 @@ internal fun MaterialLinkChoices(catalog: CatalogDatabase,kind: String,selected:
             }
         },
         more=if(rows.size==limit && limit<Int.MAX_VALUE){{limit=(limit.toLong()+50).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()}} else null,
-        emptyLabel=if(error)"Не удалось загрузить или создать запись" else if(loaded && term.isNotBlank())"Нет совпадений" else null,compact=true)
+        emptyLabel=if(loaded && term.isNotBlank())"Нет совпадений" else null,compact=true,loading=!loaded && !error,failed=error)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -250,9 +251,12 @@ private fun TagChips(entries:List<Pair<String,String>>,enabled:Boolean,authorize
     Box(Modifier.fillMaxWidth().heightIn(max=96.dp).testTag("assignment_selected")) {
     FlowRow(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
         entries.forEach {(id,name)->
-            InputChip(selected=true,enabled=enabled,onClick={if(authorized())onRemove(id)},label={Text(name)},
+            val accent=MaterialTheme.colorScheme.primary
+            InputChip(selected=true,enabled=enabled,onClick={if(authorized())onRemove(id)},label={Text(name,maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)},
                 leadingIcon={Icon(directoryIcon(kind),null,Modifier.size(16.dp))},
-                trailingIcon={Icon(Icons.Default.Close,"Убрать",Modifier.size(16.dp))})
+                trailingIcon={Icon(Icons.Default.Close,"Убрать",Modifier.size(16.dp))},
+                colors=InputChipDefaults.inputChipColors(selectedContainerColor=accent.copy(alpha=.09f),selectedLabelColor=accent,selectedLeadingIconColor=accent,selectedTrailingIconColor=accent),
+                border=BorderStroke(1.dp,accent.copy(alpha=if(enabled).50f else .20f)))
         }
     }
     }
@@ -261,9 +265,8 @@ private fun TagChips(entries:List<Pair<String,String>>,enabled:Boolean,authorize
 @Composable
 private fun TagNameChoices(catalog:CatalogDatabase,names:List<String>,term:String,onTerm:(String)->Unit,
     enabled:Boolean,authorized:()->Boolean,onChange:(List<String>)->Unit) {
-    var rows by remember(term){mutableStateOf(emptyList<DirectoryRow>())}
-    var loaded by remember(term){mutableStateOf(false)}
-    var exact by remember(term){mutableStateOf<List<String>?>(null)}
+    data class TagSearchResult(val rows:List<DirectoryRow>,val exact:List<String>,val failed:Boolean=false)
+    var result by remember(term){mutableStateOf<TagSearchResult?>(null)}
     var limit by remember(term){mutableIntStateOf(if(term.isBlank())12 else 50)}
     LaunchedEffect(term,limit) {
         try {
@@ -271,10 +274,10 @@ private fun TagNameChoices(catalog:CatalogDatabase,names:List<String>,term:Strin
             delay(180)
             catalog.relationsDao().tagDirectory(catalogKey(term),limit,0).collect {
                 requireCatalogAccess(authorized)
-                exact=if(term.isBlank())emptyList() else catalog.relationsDao().assignmentMatches("TAG",term,authorized)
-                requireCatalogAccess(authorized);rows=it;loaded=true
+                val matches=if(term.isBlank())emptyList() else catalog.relationsDao().assignmentMatches("TAG",term,authorized)
+                requireCatalogAccess(authorized);result=TagSearchResult(it,matches)
             }
-        }catch(c:CancellationException){throw c}catch(_:Exception){loaded=false}
+        }catch(c:CancellationException){throw c}catch(_:Exception){result=TagSearchResult(emptyList(),emptyList(),true)}
     }
     fun add(value:String) {
         if(!enabled || !authorized())return
@@ -285,9 +288,10 @@ private fun TagNameChoices(catalog:CatalogDatabase,names:List<String>,term:Strin
     }
     TagChips(names.map {it to it},enabled,authorized){onChange(names-it)}
     AssignmentSearchField(term,{onTerm(it.take(120))},"TAG",enabled,"Найти или создать тег")
-    val canCreate=term.isNotBlank() && loaded && exact?.isEmpty()==true &&
+    val rows=result?.rows.orEmpty()
+    val canCreate=term.isNotBlank() && result?.failed==false && result?.exact?.isEmpty()==true &&
         names.none {catalogKey(it)==catalogKey(term)} && names.size<100
-    AssignmentResults("TAG",if(loaded)rows.filter{row->names.none{catalogKey(it)==catalogKey(row.name)}} else emptyList(),
-        enabled,{row->add(row.name)},if(canCreate)"Создать «"+catalogName(term)+"»" else null,{add(term)},
-        more=if(rows.size==limit && limit<Int.MAX_VALUE){{limit=(limit.toLong()+50).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()}} else null,compact=true)
+    AssignmentResults("TAG",rows.filter{row->names.none{catalogKey(it)==catalogKey(row.name)}},
+        enabled,{row->add(row.name)},if(canCreate)"Создать «"+catalogName(term)+"»" else null,{if(canCreate)add(term)},
+        more=if(rows.size==limit && limit<Int.MAX_VALUE){{limit=(limit.toLong()+50).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()}} else null,compact=true,loading=result==null,failed=result?.failed==true)
 }

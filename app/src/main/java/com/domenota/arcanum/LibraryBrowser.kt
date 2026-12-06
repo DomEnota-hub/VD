@@ -179,7 +179,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     }}
     LaunchedEffect(query) {rangeMode=false;rangeAnchor=null;previewId=null}
     LaunchedEffect(selecting,viewing,selected,showFilters,editing,coverTarget,previewEnabled,annotationResults){if(selecting || viewing!=null || selected!=null || showFilters || editing!=null || coverTarget!=null || !previewEnabled || annotationResults)previewId=null}
-    LaunchedEffect(gridState,previewId){snapshotFlow{gridState.isScrollInProgress to gridState.layoutInfo.visibleItemsInfo.map{it.key}}.collect{(moving,keys)->if(moving || (previewId!=null && previewId !in keys))previewId=null}}
+    LaunchedEffect(gridState,previewId){snapshotFlow{gridState.isScrollInProgress to gridState.layoutInfo.visibleItemsInfo.map{it.key}}.collect{(moving,keys)->val active=previewId;if(moving || (active!=null && keys.none{it==active}))previewId=null}}
     fun canPreview(item:MediaEntity)=previewEnabled && !selecting && !busy && section!=LibraryScope.TRASH && item.kind=="VIDEO" && item.trashedAt==null && item.sha256!=null && isAuthorized()
     fun startPreview(item:MediaEntity){if(canPreview(item)){previewId=item.id;previewRevision++}}
     LaunchedEffect(sessionStore) {

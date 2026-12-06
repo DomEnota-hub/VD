@@ -67,9 +67,10 @@ internal fun AssignmentSearchField(term:String,onTerm:(String)->Unit,kind:String
 @Composable
 internal fun AssignmentResults(kind:String,rows:List<DirectoryRow>,enabled:Boolean,
     onSelect:(DirectoryRow)->Unit,createLabel:String?=null,onCreate:(()->Unit)?=null,
-    more:(()->Unit)?=null,emptyLabel:String?=null,compact:Boolean=false) {
-    if(compact && rows.isEmpty() && createLabel==null && emptyLabel==null && more==null)return
-    LazyColumn(Modifier.fillMaxWidth().then(if(compact)Modifier.heightIn(max=180.dp) else Modifier.height(180.dp)).testTag("assignment_results")) {
+    more:(()->Unit)?=null,emptyLabel:String?=null,compact:Boolean=false,loading:Boolean=false,failed:Boolean=false) {
+    // Keep a small, constant results viewport across debounce, empty and create states.
+    // In a short IME viewport the parent body scrolls; never resize the window per result.
+    LazyColumn(Modifier.fillMaxWidth().height(if(compact)128.dp else 180.dp).testTag("assignment_results")) {
         if(createLabel!=null && onCreate!=null)item(key="create") {
             ListItem(headlineContent={Text(createLabel,maxLines=2,overflow=TextOverflow.Ellipsis)},
                 leadingContent={Icon(Icons.Default.Add,null,tint=MaterialTheme.colorScheme.primary)},
@@ -82,6 +83,8 @@ internal fun AssignmentResults(kind:String,rows:List<DirectoryRow>,enabled:Boole
                 modifier=Modifier.clickable(enabled=enabled){onSelect(row)})
         }
         if(more!=null)item(key="more"){TextButton(enabled=enabled,onClick=more){Text("Показать ещё")}}
-        if(rows.isEmpty() && createLabel==null && emptyLabel!=null)item {Text(emptyLabel,style=MaterialTheme.typography.bodySmall,modifier=Modifier.padding(8.dp))}
+        if(failed)item(key="error"){ErrorNotice("Не удалось загрузить записи")}
+        else if(loading && rows.isEmpty())item(key="loading"){Text("Поиск…",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(8.dp))}
+        else if(rows.isEmpty() && createLabel==null)item(key="empty"){Text(emptyLabel ?: "Нет доступных записей",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(8.dp))}
     }
 }

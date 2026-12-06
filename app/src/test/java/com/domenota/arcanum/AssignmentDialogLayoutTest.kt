@@ -19,13 +19,17 @@ import org.robolectric.annotation.Config
 class AssignmentDialogLayoutTest {
     @get:Rule val compose=createAndroidComposeRule<ComponentActivity>()
 
-    @Test fun resultCountAndCreateRowDoNotMoveTitleSearchOrFooter() {
+    @Test fun resultCountAndCreateRowDoNotMoveTitleSearchOrFooter()=assertStableResults(false)
+    @Test fun compactSearchDoesNotJumpDuringDebounceOrCreate()=assertStableResults(true)
+
+    private fun assertStableResults(compact:Boolean) {
         var term by mutableStateOf("")
         var matches by mutableStateOf(emptyList<DirectoryRow>())
+        var loading by mutableStateOf(false)
         compose.setContent {
-            AssignmentDialog({},title={Text("Теги")},text={
+            AssignmentDialog({},compact=compact,title={Text("Теги")},text={
                 AssignmentSearchField(term,{term=it},"TAG",true)
-                AssignmentResults("TAG",matches,true,{},if(term.isNotBlank() && matches.isEmpty())"Создать «"+term+"»" else null,{})
+                AssignmentResults("TAG",matches,true,{},if(!loading && term.isNotBlank() && matches.isEmpty())"Создать «"+term+"»" else null,{},compact=compact,loading=loading)
             },confirmButton={TextButton(onClick={}){Text("Сохранить")}})
         }
         compose.onNodeWithTag("assignment_search").performClick()
@@ -34,6 +38,12 @@ class AssignmentDialogLayoutTest {
         val tags=listOf("assignment_dialog","assignment_title","assignment_search","assignment_footer","assignment_results")
         fun bounds()=tags.map{compose.onNodeWithTag(it).fetchSemanticsNode().boundsInRoot}
         val before=bounds()
+        compose.runOnIdle{loading=true;matches=emptyList()}
+        compose.waitForIdle()
+        assertEquals(before,bounds())
+        compose.runOnIdle{loading=false}
+        compose.waitForIdle()
+        assertEquals(before,bounds())
         compose.runOnIdle{matches=List(40){DirectoryRow("id"+it,"Лес "+it,0)}}
         compose.waitForIdle()
         assertEquals(before,bounds())
