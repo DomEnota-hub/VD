@@ -1,3 +1,11 @@
+# Preview.17 — signed
+
+
+## Preview.17 signed — 06.12.2026
+UI-REV-116–125 import and UI refinement package. CI251 (47661065195), SHA ee8088d639faef13d40414d6ec373ee9110ef779: Plan, shared Robolectric SDK, targeted App and Build SUCCESS. Explicit import-preview scope, not full Core/Lint/UI/emulator acceptance. Build artifact 15992752468, archive SHA256 7884323e22be029ae4606761549c8744dd0ca8c89a243025de2bc4818a13ae28 verified; scope.txt exact SHA, import-preview/all/Build/success. Unsigned APK 37406226 bytes SHA256 3de5fdfb215f78492fa817634d92d23409ca7260324b1c1e4a1d2922c48581cd. Existing official Build Tools 35.0.0 artifact 15979293118 SHA256 07e84f203e9aaab0f8b92d0858ef39afd3201e49a802c803a5a39e4f8534fc77 and individual checksums verified. Signed Arcanum-0.1.0-preview.17.apk, 37477787 bytes SHA256 54b43b9f908cbb66f00abed026064e0031a31b26842fccc6d4e0453ac5a1d68c. Original RSA4096 certificate SHA256 05c361d2c4a3068711091e0e961c27290da0568f36ad875443ba8f18475a05ff, verified against signed Preview.16 and existing local record. One signer, v2/v3 PASS, zipalign -c -P16 PASS, all 758 original ZIP entries byte-identical and CRC PASS; three META-INF signing entries added. Manifest com.domenota.arcanum, versionCode18, versionName 0.1.0-preview.17, minSdk26 target35, no INTERNET, allowBackup=false. Temporary signing workspace removed; existing source credential files unchanged. Private APK delivered, no public release. Update over Preview.16 without uninstall. Device acceptance remains pending, especially draft retention on ordinary background/rotation and revoked source access, gallery sort/navigation, queue resume visibility, search clear, auto-load, startup symbol. Draft is process-memory only; gallery explicit lock/screen-off still clears it. No durable process-death recovery claimed.
+
+---
+
 # Preview.17 — import and UI candidate
 
 
