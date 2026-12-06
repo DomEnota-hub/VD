@@ -350,7 +350,7 @@ internal fun MaterialLinkChoices(catalog: CatalogDatabase,kind: String,selected:
         },
         more=if(rows.size==limit && limit<Int.MAX_VALUE){{limit=(limit.toLong()+50).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()}} else null,
         emptyLabel=if(loaded && term.isNotBlank())"Нет совпадений" else null,compact=true,loading=!loaded && !error,failed=error,dense=dense,portraitCatalog=catalog,authorized=authorized,expandedModifier=expandedModifier,
-        selectedRows=assigned,onRemove={id->if(enabled && !creating && authorized())onChange(liveSelected-id)},searchKey=term,listHeader=listHeader,listSearch=if(searchInList)search else null)
+        selectedRows=assigned,onRemove={id->if(enabled && !creating && authorized())onChange(liveSelected-id)},searchKey=term,listHeader=listHeader,listSearch=if(searchInList)search else null,pageCount=rows.size)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -406,5 +406,5 @@ private fun TagNameChoices(catalog:CatalogDatabase,names:List<String>,term:Strin
         enabled,{row->add(row.name)},if(canCreate)"Создать «"+catalogName(term)+"»" else null,{if(canCreate)add(term)},
         more=if(rows.size==limit && limit<Int.MAX_VALUE){{limit=(limit.toLong()+50).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()}} else null,compact=true,loading=result==null,failed=result?.failed==true,dense=dense,authorized=authorized,expandedModifier=expandedModifier,
         selectedRows=names.filter{name->term.isBlank() || catalogKey(name).contains(catalogKey(term)) || rows.any{catalogKey(it.name)==catalogKey(name)}}.sortedBy(::catalogKey).map{it to it},
-        onRemove={name->if(enabled && authorized())onChange(names-name)},searchKey=term,listHeader=listHeader,listSearch=if(searchInList)search else null)
+        onRemove={name->if(enabled && authorized())onChange(names-name)},searchKey=term,listHeader=listHeader,listSearch=if(searchInList)search else null,pageCount=rows.size)
 }

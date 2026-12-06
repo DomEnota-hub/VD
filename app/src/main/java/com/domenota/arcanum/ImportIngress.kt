@@ -39,6 +39,7 @@ internal enum class IncomingImportKind { DOCUMENTS, SHARE }
 internal class IncomingImport internal constructor(val kind: IncomingImportKind, intent: Intent) {
     val id: String = UUID.randomUUID().toString()
     private val payload = Intent(intent)
+    val draft=ImportDraft()
     /** Candidate grants only: the exact persisted write grant is still checked after confirmation. */
     fun offeredMoveWrites(authorized:()->Boolean):Set<String> {
         if(!authorized() || kind!=IncomingImportKind.DOCUMENTS)return emptySet()

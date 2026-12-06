@@ -133,6 +133,28 @@ internal class GallerySources(context: Context, private val isAuthorized: () -> 
         }
     }
 
+    /** Read current metadata under current provider grants; never trust a retained URI as a grant. */
+    suspend fun revalidate(sources:List<ImportSource>):List<ImportSource> = withContext(Dispatchers.IO){
+        val valid=ArrayList<ImportSource>()
+        for(source in sources){
+            requireAccess()
+            try{
+                requireGalleryGrant(source.kind)
+                val uri=Uri.parse(source.uri)
+                val current=resolver.query(uri,arrayOf("_display_name","mime_type","_size"),null,null,null)?.use{cursor->
+                    if(!cursor.moveToFirst())null else {
+                        val name=cursor.stringOrNull(0);val mime=cursor.stringOrNull(1)
+                        if(name.isNullOrBlank() || mime==null || sourceKind(mime)!=source.kind)null
+                        else ImportSource(source.uri,name,mime,cursor.sizeOrNull(2),source.kind)
+                    }
+                }
+                requireAccess()
+                if(current==source)valid+=source
+            }catch(c:CancellationException){throw c}catch(_:Exception){requireAccess()}
+        }
+        valid
+    }
+
     private fun collection(scope: GalleryScope): Uri = when (scope.kind) {
         SourceKind.IMAGE -> MediaStore.Images.Media.getContentUri(scope.volume)
         SourceKind.VIDEO -> MediaStore.Video.Media.getContentUri(scope.volume)

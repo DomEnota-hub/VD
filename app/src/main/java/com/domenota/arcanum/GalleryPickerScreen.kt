@@ -74,9 +74,11 @@ internal fun GalleryPickerScreen(
     onConfirmSeries: (suspend (List<ImportSource>,ImportMode,ImportSeriesPlan)->Unit)?=null,
     onRequestOriginal: (()->Unit)?=null,
     onBatchConfirm: (suspend (List<ImportSource>,ImportMode,ImportSeriesPlan?,ImportDuplicatePolicy)->Unit)?=null,
-    onAssignedBatchConfirm:(suspend (List<ImportSource>,ImportMode,ImportSeriesPlan?,ImportDuplicatePolicy,ImportAssignments)->Unit)?=null
+    onAssignedBatchConfirm:(suspend (List<ImportSource>,ImportMode,ImportSeriesPlan?,ImportDuplicatePolicy,ImportAssignments)->Unit)?=null,
+    draft:ImportDraft?=null
 ) {
-    val selection = remember(data) { GallerySelection() }
+    val owner=remember(data,draft){draft ?: ImportDraft()}
+    val selection = owner.selection
     val coroutineScope = rememberCoroutineScope()
     var scopes by remember(data) { mutableStateOf(emptyList<GalleryScope>()) }
     var active by remember(data) { mutableStateOf<GalleryScope?>(null) }
@@ -93,12 +95,12 @@ internal fun GalleryPickerScreen(
     var loading by remember { mutableStateOf(true) }
     var bulkJob by remember { mutableStateOf<Job?>(null) }
     var bulkCount by remember { mutableIntStateOf(0) }
-    var confirming by remember { mutableStateOf(false) }
+    var confirming by owner::confirming
     var submitting by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(false) }
 
     DisposableEffect(selection, thumbnailLoader) {
-        onDispose { selection.clear(); thumbnailLoader?.clear() }
+        onDispose { if(draft==null)selection.clear(); thumbnailLoader?.clear() }
     }
     fun chooseScope(scope: GalleryScope, label:String?=null) {
         active = scope.copy(nameQuery="")
@@ -112,8 +114,9 @@ internal fun GalleryPickerScreen(
         val oldBulk = bulkJob
         oldBulk?.cancel()
         oldBulk?.join()
-        confirming = false
-        selection.clear()
+        val previous=selection.snapshot()
+        val wasConfirming=confirming
+        confirming=false
         thumbnailLoader?.clear()
         showAlbums = false
         albumLabel=null;term="";searchQuery=""
@@ -127,6 +130,13 @@ internal fun GalleryPickerScreen(
             grants = data.permissions()
             scopes = data.scopes()
             active = scopes.firstOrNull()
+            if(previous.isNotEmpty()){
+                val valid=if(data is GallerySources)data.revalidate(previous) else emptyList()
+                if(!isAuthorized())throw ImportAccessDenied()
+                selection.clear();selection.addAll(valid)
+                if(valid==previous)confirming=wasConfirming || owner.sourceIdentity==previous
+                else {owner.closeConfirmation();error=true}
+            }
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { error = true }
         finally { loading = false }
@@ -182,7 +192,7 @@ internal fun GalleryPickerScreen(
         when {
             submitting -> Unit
             bulkJob != null -> bulkJob?.cancel()
-            confirming -> confirming = false
+            confirming -> owner.closeConfirmation()
             showAlbums -> showAlbums = false
             else -> onCancel()
         }
@@ -319,7 +329,7 @@ internal fun GalleryPickerScreen(
                     Text(pluralStringResource(R.plurals.import_selected_count, summary.count, summary.count),style=MaterialTheme.typography.titleSmall,maxLines=2)
                     Text(importSizeText(summary), style = MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Button(onClick = { confirming = true }, enabled = !busy && selection.count > 0,shape=RoundedCornerShape(12.dp)) {
+                Button(onClick = { owner.sourceIdentity=selection.snapshot();confirming = true }, enabled = !busy && selection.count > 0,shape=RoundedCornerShape(12.dp)) {
                     Text(stringResource(R.string.import_continue))
                 }
             }
@@ -338,8 +348,7 @@ internal fun GalleryPickerScreen(
                         if(onAssignedBatchConfirm!=null)onAssignedBatchConfirm(selected,mode,plan,policy,assignments)
                         else if(onBatchConfirm!=null)onBatchConfirm(selected,mode,plan,policy)
                         else if(plan!=null)requireNotNull(onConfirmSeries).invoke(selected,mode,plan) else onConfirm(selected,mode)
-                        selection.clear()
-                        confirming = false
+                        owner.reset()
                     } catch (cancelled: CancellationException) { throw cancelled }
                     catch (_: Exception) { error = true; confirming = false }
                     finally { submitting = false }
@@ -347,8 +356,8 @@ internal fun GalleryPickerScreen(
             }
         }
         ImportConfirmationDialog(selection.summary(), busy = submitting, onDismiss = {
-            if (!submitting) confirming = false
-        }, onConfirm = {mode->submit(mode,null)},catalog=catalog,sources=selection.snapshot(),
+            if (!submitting) owner.closeConfirmation()
+        }, onConfirm = {mode->submit(mode,null)},catalog=catalog,sources=selection.snapshot(),draft=owner,
             authorized=isAuthorized,onPlanConfirm=if(onConfirmSeries!=null){{mode,plan->submit(mode,plan)}} else null,
             onBatchConfirm=if(onBatchConfirm!=null){{mode,plan,policy->submit(mode,plan,policy)}} else null,
             onAssignedBatchConfirm=if(onAssignedBatchConfirm!=null){{mode,plan,policy,assignments->submit(mode,plan,policy,assignments)}} else null)
@@ -396,10 +405,11 @@ internal fun ImportConfirmationDialog(summary: SourceSummary, busy: Boolean,
                                       onPlanConfirm: ((ImportMode,ImportSeriesPlan)->Unit)?=null,
                                       onBatchConfirm: ((ImportMode,ImportSeriesPlan?,ImportDuplicatePolicy)->Unit)?=null,
                                       offeredMoveWrites:Set<String> = emptySet(),
-                                      onAssignedBatchConfirm:((ImportMode,ImportSeriesPlan?,ImportDuplicatePolicy,ImportAssignments)->Unit)?=null) {
+                                      onAssignedBatchConfirm:((ImportMode,ImportSeriesPlan?,ImportDuplicatePolicy,ImportAssignments)->Unit)?=null,draft:ImportDraft?=null) {
     val context=androidx.compose.ui.platform.LocalContext.current
-    var mode by remember { mutableStateOf(if(transferPrefs(context).getString("import_mode","MOVE")=="COPY")ImportMode.COPY else ImportMode.MOVE) }
-    var policy by remember { mutableStateOf(if(TransferAcceptance.PRIVATE_SOURCE_REMOVAL)ImportDuplicatePolicy.SKIP else ImportDuplicatePolicy.ASK) }
+    val owner=remember(draft){draft ?: ImportDraft()}
+    val mode=owner.mode ?: owner.defaultMode(context)
+    var policy by owner::policy
     var preflight by remember(sources,offeredMoveWrites) {mutableStateOf<MovePreflight?>(null)}
     LaunchedEffect(mode,sources,offeredMoveWrites) {
         preflight=null
@@ -409,17 +419,17 @@ internal fun ImportConfirmationDialog(summary: SourceSummary, busy: Boolean,
             catch(_:Exception){preflight=MovePreflight(unsupported=sources.size)}
         }
     }
-    var assignments by remember(sources){mutableStateOf(ImportAssignments())}
-    var editingAssignment by remember{mutableStateOf<String?>(null)}
+    var assignments by owner::assignments
+    var editingAssignment by owner::editingAssignment
     val hasPdf=sources.any{it.kind==SourceKind.PDF}
     val assignmentEnabled=catalog!=null && onAssignedBatchConfirm!=null && sources.isNotEmpty()
-    var chooseSeries by remember {mutableStateOf(false)}
-    var seriesId by remember {mutableStateOf<String?>(null)}
+    var chooseSeries by owner::chooseSeries
+    var seriesId by owner::seriesId
     var seriesName by remember {mutableStateOf("")}
     var sequence by remember {mutableStateOf(false)}
     var cycleReady by remember {mutableStateOf(false)}
-    var season by remember {mutableStateOf("1")}
-    var episode by remember {mutableStateOf("1")}
+    var season by owner::season
+    var episode by owner::episode
     val available=catalog!=null && (onPlanConfirm!=null || onBatchConfirm!=null || onAssignedBatchConfirm!=null) && sources.size in 1..500 && sources.all {it.kind==SourceKind.VIDEO}
     LaunchedEffect(seriesId) {
         val id=seriesId
@@ -427,7 +437,7 @@ internal fun ImportConfirmationDialog(summary: SourceSummary, busy: Boolean,
         if(id!=null && catalog!=null && authorized()) {
             val cycle=catalog.relationsDao().collection(id)
             if(authorized() && cycle?.kind=="SERIES") {
-                seriesName=cycle.name;sequence=cycle.cycleLayout=="SEQUENCE";season=if(sequence)"0" else "1";cycleReady=true
+                seriesName=cycle.name;sequence=cycle.cycleLayout=="SEQUENCE";cycleReady=true
             }
         }
     }
@@ -435,13 +445,13 @@ internal fun ImportConfirmationDialog(summary: SourceSummary, busy: Boolean,
     val plan=if(available && cycleReady && seriesId!=null && s!=null && s>=0 && n!=null && n>=0 && n.toLong()+sources.size-1<=Int.MAX_VALUE)
         ImportSeriesPlan(requireNotNull(seriesId),s,n) else null
     editingAssignment?.let{kind->
-        if(catalog!=null && authorized())ImportAssignmentPicker(catalog,kind,assignments,authorized,onClose={editingAssignment=null},onApply={assignments=it;editingAssignment=null})
+        if(catalog!=null && authorized())ImportAssignmentPicker(catalog,kind,assignments,authorized,onClose={editingAssignment=null;owner.pendingIds=null},onApply={assignments=it;editingAssignment=null;owner.pendingIds=null},draft=owner)
         return
     }
     // Never stack the cycle picker over the import confirmation.
     if(chooseSeries && catalog!=null) {
         SeriesPickerDialog(catalog,authorized,onClose={chooseSeries=false},onSelect={
-            if(seriesId!=it)cycleReady=false;seriesId=it;chooseSeries=false
+            if(seriesId!=it){cycleReady=false;season="1";episode="1"};seriesId=it;chooseSeries=false
         })
         return
     }
@@ -453,7 +463,7 @@ internal fun ImportConfirmationDialog(summary: SourceSummary, busy: Boolean,
                 Text(importSizeText(summary))
                 ImportMode.entries.forEach { option ->
                     Row(Modifier.fillMaxWidth().selectable(selected = mode == option,
-                        enabled = !busy, role = Role.RadioButton, onClick = { mode = option }).testTag("import_mode_${option.name}"),
+                        enabled = !busy, role = Role.RadioButton, onClick = { owner.mode = option }).testTag("import_mode_${option.name}"),
                         verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(selected = mode == option, onClick = null, enabled = !busy)
                         Spacer(Modifier.width(8.dp))
@@ -471,7 +481,7 @@ internal fun ImportConfirmationDialog(summary: SourceSummary, busy: Boolean,
                     if(check!=null && check.manual>0)Text("С отдельным подтверждением: ${check.manual}",style=MaterialTheme.typography.bodySmall)
                     if(check!=null && check.needsAccess+check.unsupported>0) {
                         Text("Без подтверждённого доступа исходники останутся.",style=MaterialTheme.typography.bodySmall)
-                        if(check.unsupported>0)TextButton(onClick={mode=ImportMode.COPY},enabled=!busy){Text("Копировать вместо переноса")}
+                        if(check.unsupported>0)TextButton(onClick={owner.mode=ImportMode.COPY},enabled=!busy){Text("Копировать вместо переноса")}
                     }
                 }
                 if(onBatchConfirm!=null || onAssignedBatchConfirm!=null)SettingsChoiceRow("Дубликаты",policy.name,
@@ -480,7 +490,7 @@ internal fun ImportConfirmationDialog(summary: SourceSummary, busy: Boolean,
                         add("KEEP_BOTH" to "Сохранить оба");add("ASK" to "Спрашивать")
                     },!busy){policy=ImportDuplicatePolicy.valueOf(it)}
                 if(assignmentEnabled){
-                    ImportAssignmentSummary(requireNotNull(catalog),assignments,hasPdf,enabled=!busy && authorized(),authorized=authorized,onChoose={editingAssignment=it})
+                    ImportAssignmentSummary(requireNotNull(catalog),assignments,hasPdf,enabled=!busy && authorized(),authorized=authorized,onChoose={owner.pendingIds=null;editingAssignment=it})
                 }
                 if(available) {
                     TextButton(enabled=!busy,onClick={chooseSeries=true}) {Text(if(seriesId==null)"Назначить цикл" else seriesName.ifBlank {"Выбрать другой цикл"})}

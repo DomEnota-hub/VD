@@ -59,13 +59,14 @@ internal fun ImportAssignmentSummary(catalog:CatalogDatabase,assignments:ImportA
 
 @Composable
 internal fun ImportAssignmentPicker(catalog:CatalogDatabase,kind:String,assignments:ImportAssignments,authorized:()->Boolean,
-    onClose:()->Unit,onApply:(ImportAssignments)->Unit) {
-    var selected by remember(kind,assignments){mutableStateOf(assignments.ids(kind))}
+    onClose:()->Unit,onApply:(ImportAssignments)->Unit,draft:ImportDraft?=null) {
+    var local by remember(kind,assignments){mutableStateOf(assignments.ids(kind))}
+    val selected=draft?.pendingIds ?: local
     AssignmentDialog(onDismissRequest=onClose,expanded=true,title={
         GroupAssignmentTitle(assignmentTitle(kind),selected.size)
     },text={
         GroupAssignmentBody(catalog,kind,selected,authorized,authorized(),allowCreate=false,single=kind=="COLLECTION"){ids->
-            if(ids.size<=100)selected=ids
+            if(ids.size<=100){if(draft!=null)draft.pendingIds=ids else local=ids}
         }
     },confirmButton={PrimaryAction(enabled=authorized(),onClick={if(authorized())onApply(assignments.withIds(kind,selected))}){Text("Готово")}},
         dismissButton={SecondaryAction(onClick=onClose){Text("Отмена")}})

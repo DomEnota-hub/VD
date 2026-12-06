@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -80,11 +81,11 @@ internal fun AssignmentResults(kind:String,rows:List<DirectoryRow>,enabled:Boole
     onSelect:(DirectoryRow)->Unit,createLabel:String?=null,onCreate:(()->Unit)?=null,
     more:(()->Unit)?=null,emptyLabel:String?=null,compact:Boolean=false,loading:Boolean=false,failed:Boolean=false,dense:Boolean=false,portraitCatalog:com.domenota.arcanum.database.CatalogDatabase?=null,authorized:()->Boolean={false},
     expandedModifier:Modifier?=null,selectedRows:List<Pair<String,String>> = emptyList(),
-    onRemove:((String)->Unit)?=null,searchKey:String="",listHeader:(@Composable ()->Unit)?=null,listSearch:(@Composable ()->Unit)?=null) {
+    onRemove:((String)->Unit)?=null,searchKey:String="",listHeader:(@Composable ()->Unit)?=null,listSearch:(@Composable ()->Unit)?=null,pageCount:Int=rows.size) {
     if(expandedModifier!=null){
         val state=rememberLazyListState()
         LaunchedEffect(searchKey){state.scrollToItem(if(listSearch!=null && listHeader!=null && searchKey.isNotEmpty())1 else 0)}
-        AutoLoadAssignmentTail(state,rows.size,enabled && authorized() && !failed && !loading,more,searchKey)
+        AutoLoadAssignmentTail(state,pageCount,enabled && authorized() && !failed && !loading,more,searchKey)
         LazyColumn(expandedModifier.fillMaxWidth().testTag("assignment_results"),state=state,
             verticalArrangement=Arrangement.spacedBy(3.dp),contentPadding=PaddingValues(bottom=4.dp)){
             if(listHeader!=null)item(key="header"){listHeader()}
@@ -103,7 +104,9 @@ internal fun AssignmentResults(kind:String,rows:List<DirectoryRow>,enabled:Boole
                 ExpandedAssignmentRow(kind,row.id,row.name,false,enabled,portraitCatalog,authorized){onSelect(row)}
             }
 
-            if(failed)item(key="error"){ErrorNotice("Не удалось загрузить записи")}
+            if(more!=null && !failed)item(key="loading_tail"){Spacer(Modifier.height(1.dp))}
+            if(more!=null && !failed)item(key="loading_tail"){Spacer(Modifier.height(1.dp))}
+        if(failed)item(key="error"){ErrorNotice("Не удалось загрузить записи")}
             else if(loading && rows.isEmpty())item(key="loading"){Text("Поиск…",style=MaterialTheme.typography.bodySmall,modifier=Modifier.padding(8.dp))}
             else if(rows.isEmpty() && selectedRows.isEmpty() && createLabel==null)item(key="empty"){
                 Text(emptyLabel ?: "Нет доступных записей",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(8.dp))
@@ -114,7 +117,7 @@ internal fun AssignmentResults(kind:String,rows:List<DirectoryRow>,enabled:Boole
     // Keep a small, constant results viewport across debounce, empty and create states.
     // In a short IME viewport the parent body scrolls; never resize the window per result.
     val state=rememberLazyListState()
-    AutoLoadAssignmentTail(state,rows.size,enabled && !failed && !loading,more,searchKey)
+    AutoLoadAssignmentTail(state,pageCount,enabled && !failed && !loading,more,searchKey)
     LazyColumn(Modifier.fillMaxWidth().height(if(dense)76.dp else if(compact)128.dp else 180.dp).testTag("assignment_results"),state=state) {
         if(createLabel!=null && onCreate!=null)item(key="create") {
             ListItem(headlineContent={Text(createLabel,maxLines=2,overflow=TextOverflow.Ellipsis)},

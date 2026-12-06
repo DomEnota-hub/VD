@@ -73,7 +73,10 @@ class MainActivity : FragmentActivity() {
     private lateinit var exportInbox: ExportInbox
     private lateinit var moveOwner: MoveOwner
     private var importNotice by mutableStateOf<Int?>(null)
-    private var gallerySession by mutableStateOf<String?>(null)
+    private lateinit var galleryDraftOwner:GalleryDraftOwner
+    private var gallerySession:String?
+        get()=if(::galleryDraftOwner.isInitialized)galleryDraftOwner.session else null
+        set(value){if(::galleryDraftOwner.isInitialized)galleryDraftOwner.change(value)}
     private var galleryPermissionRevision by mutableIntStateOf(0)
     private var catalogPermissionStep by mutableIntStateOf(0)
     private var catalogPermissionInFlight by mutableStateOf(false)
@@ -175,6 +178,7 @@ class MainActivity : FragmentActivity() {
         )
         security = ViewModelProvider(this)[SecurityViewModel::class.java]
         importInbox = ViewModelProvider(this)[ImportInbox::class.java]
+        galleryDraftOwner=ViewModelProvider(this)[GalleryDraftOwner::class.java]
         regrantInbox = ViewModelProvider(this)[ImportRegrantInbox::class.java]
         exportInbox = ViewModelProvider(this)[ExportInbox::class.java]
         moveOwner = ViewModelProvider(this)[MoveOwner::class.java]
@@ -412,7 +416,7 @@ class MainActivity : FragmentActivity() {
                                 GalleryPickerScreen(data, ::canUseImportUi, ::requestGalleryPermissions,
                                     onCancel = { gallerySession = null },
                                     onConfirm = { sources, mode -> confirmGalleryImport(session, sources, mode) },
-                                    thumbnailLoader = thumbnails, permissionRevision = galleryPermissionRevision,
+                                    thumbnailLoader = thumbnails, permissionRevision = galleryPermissionRevision,draft=galleryDraftOwner.draft,
                                     catalog=arcanum.catalog,onConfirmSeries={sources,mode,plan->confirmGalleryImport(session,sources,mode,plan)},
                                     onRequestOriginal=::requestOriginalMedia,
                                     onAssignedBatchConfirm={sources,mode,plan,policy,assignments->confirmGalleryImport(session,sources,mode,plan,policy,assignments)})
@@ -933,7 +937,7 @@ class MainActivity : FragmentActivity() {
     private fun lockForScreenOff() {
         catalogPermissionStep=0
         chooseSource = false
-        gallerySession = null
+        // Screen-off revokes access, not the private in-memory draft.
         wakeReadinessPending = true
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         if (security.screenOff() && ::prompt.isInitialized) prompt.cancelAuthentication()
@@ -1000,9 +1004,8 @@ class MainActivity : FragmentActivity() {
     private fun leaveForeground() {
         if (!::security.isInitialized) return
         chooseSource = false
-        // Selection is not persisted across a real departure; a confirmed batch
-        // already committed remains discoverable in the queue.
-        gallerySession = null
+        // Unconfirmed gallery drafts remain only in the Activity ViewModel.
+        // The authorized route is removed; all source permissions are revalidated on return.
         if (security.options.hideRecents || security.options.blockScreenshots) {
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
@@ -1028,7 +1031,7 @@ class MainActivity : FragmentActivity() {
     private fun lockNow() {
         catalogPermissionStep=0
         chooseSource = false
-        gallerySession = null
+        // Manual lock hides the draft behind the unchanged access gate.
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         arcanum.diagnostics.record(DiagnosticArea.SECURITY,DiagnosticEvent.SCREEN_LOCKED,verbose=true)
         if (security.manualLock()) prompt.cancelAuthentication()

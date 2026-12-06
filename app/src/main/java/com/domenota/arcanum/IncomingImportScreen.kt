@@ -37,7 +37,7 @@ internal fun IncomingImportScreen(
     var selection by remember(request.id) { mutableStateOf<DocumentSelection?>(null) }
     var loading by remember(request.id) { mutableStateOf(true) }
     var failure by remember(request.id) { mutableStateOf(false) }
-    var confirming by remember(request.id) { mutableStateOf(false) }
+    var confirming by request.draft::confirming
     var busy by remember(request.id) { mutableStateOf(false) }
     var submitted by remember(request.id) { mutableStateOf(false) }
     var revision by remember(request.id) { mutableIntStateOf(0) }
@@ -50,13 +50,15 @@ internal fun IncomingImportScreen(
             if (!isAuthorized()) throw ImportAccessDenied()
             val resolved = request.resolve(documents)
             if (!isAuthorized()) throw ImportAccessDenied()
+            val previous=request.draft.sourceIdentity
+            if(previous!=null && previous!=resolved.accepted){request.draft.closeConfirmation();failure=true}
             selection = resolved
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { failure = true }
         finally { loading = false }
     }
     BackHandler(enabled = !busy) {
-        if (confirming) confirming = false else onCancel()
+        if (confirming) request.draft.closeConfirmation() else onCancel()
     }
     val result = selection
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -100,7 +102,7 @@ internal fun IncomingImportScreen(
                     HorizontalDivider()
                 }
             }
-            Button(onClick = { confirming = true }, enabled = !busy && !submitted && count > 0,
+            Button(onClick = { request.draft.sourceIdentity=result?.accepted;confirming = true }, enabled = !busy && !submitted && count > 0,
                 modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.import_continue)) }
         }
     }
@@ -126,8 +128,8 @@ internal fun IncomingImportScreen(
             }
         }
         ImportConfirmationDialog(summarizeSources(result.accepted), busy, onDismiss = {
-            if (!busy) confirming = false
-        }, onConfirm = {mode->submit(mode,null)},catalog=catalog,sources=result.accepted,
+            if (!busy) request.draft.closeConfirmation()
+        }, onConfirm = {mode->submit(mode,null)},catalog=catalog,sources=result.accepted,draft=request.draft,
             authorized=isAuthorized,offeredMoveWrites=request.offeredMoveWrites(isAuthorized),onPlanConfirm=if(onConfirmSeries!=null){{mode,plan->submit(mode,plan)}} else null,
             onBatchConfirm=if(onBatchConfirm!=null){{mode,plan,policy->submit(mode,plan,policy)}} else null,
             onAssignedBatchConfirm=if(onAssignedBatchConfirm!=null){{mode,plan,policy,assignments->submit(mode,plan,policy,assignments)}} else null)
