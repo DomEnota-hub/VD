@@ -44,6 +44,7 @@ internal val LocalArcanumNotices=compositionLocalOf<ArcanumNotices?>{null}
     }
 }
 @Composable private fun NoticeCard(value:ArcanumNotice,modifier:Modifier,onDismiss:(()->Unit)?=null){
+    if(value.error){ErrorNotice(value.text,modifier.widthIn(max=420.dp),onDismiss);return}
     Surface(modifier.widthIn(max=420.dp).fillMaxWidth(),shape=RoundedCornerShape(16.dp),color=MaterialTheme.colorScheme.surfaceVariant,shadowElevation=4.dp){
         Row(Modifier.padding(14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
             Icon(if(value.error)Icons.Outlined.Info else Icons.Outlined.CheckCircle,null,tint=if(value.error)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)

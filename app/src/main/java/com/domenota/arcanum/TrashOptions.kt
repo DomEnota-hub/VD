@@ -81,10 +81,10 @@ internal fun TrashOptions(catalog: CatalogDatabase,authorized: ()->Boolean) {
                 }else save(value)
             }
         }
-        if(error)Text("Не удалось сохранить настройку",color=MaterialTheme.colorScheme.error)
+        if(error)ErrorNotice("Не удалось сохранить настройку")
     }
     pending?.let {value->
-        AlertDialog(onDismissRequest={pending=null},title={Text("Сократить срок хранения?")},
+        ArcanumAlertDialog(onDismissRequest={pending=null},title={Text("Сократить срок хранения?")},
             text={Column {
                 Text("Новый срок: ${retentionLabel(value)}.")
                 preview?.let {Text("Уже просрочено: ${it.count} · ${Formatter.formatFileSize(context,it.bytes)}")}
@@ -130,8 +130,7 @@ internal fun TrashExpiryPanel(catalog: CatalogDatabase,authorized: ()->Boolean,r
     }
     val through=cutoff
     if(expired.count>0 && through!=null) {
-        Text("Срок истёк: ${expired.count} · ${Formatter.formatFileSize(context,expired.bytes)}",
-            style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.error)
+        ErrorNotice("Срок истёк: ${expired.count} · ${Formatter.formatFileSize(context,expired.bytes)}")
         if(TransferAcceptance.PERMANENT_TRASH_PURGE)TextButton(enabled=!busy && authorized(),onClick={
             confirmedTotals=expired;confirmation=through
         }) {Text("Очистить просроченные")}
@@ -139,9 +138,9 @@ internal fun TrashExpiryPanel(catalog: CatalogDatabase,authorized: ()->Boolean,r
     if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
     message?.let {Text(it,style=MaterialTheme.typography.bodySmall)}
     confirmation?.let {stamp->
-        AlertDialog(onDismissRequest={if(!busy)confirmation=null},title={Text("Удалить просроченные материалы?")},
+        ArcanumAlertDialog(destructive=true,onDismissRequest={if(!busy)confirmation=null},title={Text("Удалить просроченные материалы?")},
             text={Text("Без восстановления: ${confirmedTotals?.count ?: 0} · ${Formatter.formatFileSize(context,confirmedTotals?.bytes ?: 0L)}. Остальные файлы не затрагиваются.")},
-            confirmButton={TextButton(enabled=!busy && authorized(),onClick={
+            confirmButton={PrimaryAction(destructive=true,enabled=!busy && authorized(),onClick={
                 confirmation=null;busy=true
                 scope.launch {
                     try {
@@ -153,7 +152,7 @@ internal fun TrashExpiryPanel(catalog: CatalogDatabase,authorized: ()->Boolean,r
                     catch(_: Exception){message="Очистка не завершена. Проверьте оставшиеся материалы."}
                     finally{busy=false}
                 }
-            }) {Text("Удалить",color=MaterialTheme.colorScheme.error)}},
-            dismissButton={TextButton(enabled=!busy,onClick={confirmation=null}) {Text("Отмена")}})
+            }) {Text("Удалить")}},
+            dismissButton={SecondaryAction(enabled=!busy,onClick={confirmation=null}) {Text("Отмена")}})
     }
 }

@@ -146,7 +146,7 @@ internal class PersonPortraitStore(context: Context,private val authorized: ()->
                     Text(if(cropping)"Настройка аватара" else if(selected!=null)"Выбрать кадр" else "Выбор аватара",Modifier.weight(1f),style=MaterialTheme.typography.titleLarge)
                     if(selected==null)IconButton(onClick={search=!search}){Icon(Icons.Outlined.Search,"Поиск")}
                 }
-                if(error)Text("Не удалось подготовить изображение. Исходник не изменён.",color=MaterialTheme.colorScheme.error)
+                if(error)ErrorNotice("Не удалось подготовить изображение. Исходник не изменён.")
                 val ready=image
                 if(cropping && ready!=null){
                     key(ready){

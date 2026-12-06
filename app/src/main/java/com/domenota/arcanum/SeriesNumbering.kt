@@ -49,7 +49,7 @@ internal fun SeriesNumberingDialog(catalog: CatalogDatabase,series: String,sessi
         if(target !in list.indices)return
         val value=list.removeAt(index);list.add(target,value);rows=list
     }
-    AlertDialog(onDismissRequest={if(!busy)onClose()},title={Text(if(sequence)"Порядок частей" else "Нумерация серий")},
+    ArcanumAlertDialog(onDismissRequest={if(!busy)onClose()},title={Text(if(sequence)"Порядок частей" else "Нумерация серий")},
         text={Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
             Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                 if(!sequence)OutlinedTextField(season,{season=it.filter(Char::isDigit).take(10)},label={Text("Сезон")},singleLine=true,modifier=Modifier.weight(1f),enabled=!busy)
@@ -80,7 +80,7 @@ internal fun SeriesNumberingDialog(catalog: CatalogDatabase,series: String,sessi
                     HorizontalDivider()
                 }
             }
-            error?.let {Text(it,color=MaterialTheme.colorScheme.error)}
+            error?.let {ErrorNotice(it)}
         }},
         confirmButton={PrimaryAction(enabled=valid && !busy,onClick={
             busy=true;error=null
@@ -128,7 +128,7 @@ internal fun SeriesPickerDialog(catalog: CatalogDatabase,authorized: ()->Boolean
                 label={Text("Поиск цикла")},singleLine=true,enabled=!creating,modifier=Modifier.fillMaxWidth())
             Box(Modifier.fillMaxWidth().height(180.dp)) {
                 if(!ready && !failed)CircularProgressIndicator(Modifier.align(androidx.compose.ui.Alignment.Center))
-                if(failed)Text("Не удалось загрузить или сохранить цикл",color=MaterialTheme.colorScheme.error)
+                if(failed)ErrorNotice("Не удалось загрузить или сохранить цикл")
                 if(ready)LazyColumn(Modifier.fillMaxSize()) {
                     itemsIndexed(rows,key={_,row->row.id}) {_,row->
                         TextButton(onClick={if(authorized() && !creating)onSelect(row.id)},

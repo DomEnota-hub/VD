@@ -160,7 +160,7 @@ internal fun PrivatePdfViewer(item: MediaEntity,authorized: ()->Boolean,onClose:
                     TextButton(onClick=::close) {Text("Назад")}
                 }
                 failed->Column(Modifier.align(Alignment.Center).padding(20.dp)) {
-                    Text("Не удалось открыть PDF. Файл сохранён.",color=MaterialTheme.colorScheme.error)
+                    ErrorNotice("Не удалось открыть PDF. Файл сохранён.")
                     CatalogAction(Icons.Outlined.Refresh,"Повторить"){attempt++};CatalogAction(Icons.Outlined.ArrowBack,"Назад",onClick=::close)
                 }
                 pdf==null || pages==0->Text("Открываем PDF…",Modifier.align(Alignment.Center),color=Color.White)
@@ -228,10 +228,10 @@ internal fun PrivatePdfViewer(item: MediaEntity,authorized: ()->Boolean,onClose:
                 }
             }
         }
-        if(sheet=="JUMP") AlertDialog(onDismissRequest={sheet=null},title={Text("Перейти к странице")},
+        if(sheet=="JUMP") ArcanumAlertDialog(onDismissRequest={sheet=null},title={Text("Перейти к странице")},
             text={OutlinedTextField(jump,{jump=it.filter(Char::isDigit).take(9)},singleLine=true)},
-            confirmButton={TextButton(enabled=jump.toIntOrNull()?.let {it in 1..pages}==true,onClick={go(jump.toInt()-1);sheet=null}) {Text("Перейти")}},
-            dismissButton={TextButton(onClick={sheet=null}) {Text("Отмена")}})
+            confirmButton={PrimaryAction(enabled=jump.toIntOrNull()?.let {it in 1..pages}==true,onClick={go(jump.toInt()-1);sheet=null}) {Text("Перейти")}},
+            dismissButton={SecondaryAction(onClick={sheet=null}) {Text("Отмена")}})
         val pdf=session
         if(pdf!=null && sheet in setOf("SEARCH","OUTLINE","THUMBS","TEXT","BOOKMARKS")) {
             ModalBottomSheet(onDismissRequest={sheet=null},sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)) {

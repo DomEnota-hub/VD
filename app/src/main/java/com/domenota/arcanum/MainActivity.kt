@@ -483,7 +483,7 @@ class MainActivity : FragmentActivity() {
                                     }
                                 } } else null)
                             if (chooseSource && canUseImportUi()) {
-                                AlertDialog(onDismissRequest = { chooseSource = false },
+                                ArcanumAlertDialog(onDismissRequest = { chooseSource = false },
                                     title = { Text(stringResource(R.string.import_choose_source)) },
                                     text = { androidx.compose.foundation.layout.Column {
                                         TextButton(onClick = {
@@ -504,7 +504,7 @@ class MainActivity : FragmentActivity() {
                                         }
                                     } },
                                     confirmButton = {},
-                                    dismissButton = { TextButton(onClick = { chooseSource = false }) {
+                                    dismissButton = { SecondaryAction(onClick = { chooseSource = false }) {
                                         Text(stringResource(R.string.import_cancel))
                                     } })
                             }

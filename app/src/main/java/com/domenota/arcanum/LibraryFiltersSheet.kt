@@ -94,7 +94,7 @@ internal fun LibraryFiltersSheet(catalog: CatalogDatabase,current: LibraryQuery,
             FilterSwitch("Не просмотрено · видео и PDF",draft.unwatched) {draft=draft.copy(unwatched=it)}
             if(fixedCategory==null && !fixedWithoutCategory) FilterSwitch("Без категории",draft.withoutCategory) {draft=draft.copy(withoutCategory=it,categoryId=if(it)null else draft.categoryId)}
             FilterSwitch("Без тегов",draft.withoutTags) {draft=draft.copy(withoutTags=it,includeTags=if(it)emptySet() else draft.includeTags)}
-            error?.let {Text(it,color=MaterialTheme.colorScheme.error)}
+            error?.let {ErrorNotice(it)}
             }
             HorizontalDivider()
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -201,7 +201,7 @@ private fun FilterGroup(catalog: CatalogDatabase,kind: String,include: Set<Strin
             }
         }
         if(rows.size==limit && limit<Int.MAX_VALUE)TextButton(onClick={limit=(limit.toLong()+16).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()}){Text("Показать ещё")}
-        if(failure)Text("Не удалось загрузить",color=MaterialTheme.colorScheme.error)
+        if(failure)ErrorNotice("Не удалось загрузить")
         else if(rows.isEmpty() && term.isNotBlank())Text("Нет совпадений",style=MaterialTheme.typography.bodySmall)
     }
     if(include.size>=2)Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {

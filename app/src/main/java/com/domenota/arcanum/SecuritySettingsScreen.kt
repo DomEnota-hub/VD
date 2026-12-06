@@ -93,7 +93,7 @@ internal fun SecuritySettingsScreen(
             }
         }
         if (security.changeStage == ChangeStage.CLOSED) security.error?.let {
-            Text(it, color = MaterialTheme.colorScheme.error)
+            ErrorNotice(it)
         }
         Spacer(Modifier.height(16.dp))
     }
@@ -116,7 +116,7 @@ internal fun SecuritySettingsScreen(
                             ProtectionForm(security.biometricAvailable && !security.promptCancelling,security.busy){mode,pin,confirm->
                                 if(security.applyChange(mode,pin,confirm))showPrompt()
                             }
-                            security.error?.let{Text(it,color=MaterialTheme.colorScheme.error)}
+                            security.error?.let{ErrorNotice(it)}
                             OutlinedButton(onClick=dismiss,modifier=Modifier.fillMaxWidth()){Text(stringResource(R.string.security_cancel))}
                         }
                     }

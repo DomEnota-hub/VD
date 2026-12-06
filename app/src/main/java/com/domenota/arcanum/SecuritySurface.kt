@@ -145,7 +145,7 @@ private fun SecurityFrame(
                     color = MaterialTheme.colorScheme.primary,
                     style = MaterialTheme.typography.bodySmall)
             }
-            if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
+            if (error != null) ErrorNotice(error)
         }
     }
 }
@@ -218,7 +218,7 @@ internal fun ProtectionForm(
         PinField(confirmation, digits, !busy, R.string.security_confirm_pin,
             SecurityTags.CONFIRM_PIN) { confirmation = it }
         if (confirmation.length == digits && pin != confirmation) {
-            Text(stringResource(R.string.security_pin_mismatch), color = MaterialTheme.colorScheme.error)
+            ErrorNotice(stringResource(R.string.security_pin_mismatch))
         }
     }
     val mode = selected
@@ -262,7 +262,7 @@ internal fun AuthenticationScreen(
             UnlockForm(access,biometricAvailable,busy,remainingBlockMillis,onPin,onBiometric,onCancelPrompt,promptWaiting,pinTag)
             // Reserved error area: no shifting keypad when a PIN fails or work starts.
             Box(Modifier.fillMaxWidth().heightIn(min=36.dp).padding(top=8.dp),contentAlignment=Alignment.Center) {
-                if(error!=null)Text(error,color=MaterialTheme.colorScheme.error)
+                if(error!=null)ErrorNotice(error)
                 else if(busy && !promptWaiting)Text(stringResource(R.string.security_processing),
                     style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -305,8 +305,7 @@ private fun UnlockForm(
             val seconds = ((remainingBlockMillis / 1000) +
                 if (remainingBlockMillis % 1000 == 0L) 0 else 1)
                 .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-            Text(pluralStringResource(R.plurals.security_pin_blocked, seconds, seconds),
-                color = MaterialTheme.colorScheme.error)
+            ErrorNotice(pluralStringResource(R.plurals.security_pin_blocked, seconds, seconds))
         }
     }
     if (access.mode.hasBiometric && !unlockPromptWaiting) {
@@ -319,8 +318,7 @@ private fun UnlockForm(
                 if(!access.mode.hasPin)Text(stringResource(R.string.security_use_biometric),style=MaterialTheme.typography.bodyMedium)
             }
         }
-        if (!biometricAvailable) Text(stringResource(R.string.security_biometric_unavailable),
-            color = MaterialTheme.colorScheme.error)
+        if (!biometricAvailable) ErrorNotice(stringResource(R.string.security_biometric_unavailable))
     }
 }
 

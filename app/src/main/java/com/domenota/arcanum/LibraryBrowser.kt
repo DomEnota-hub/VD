@@ -316,7 +316,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
         }
         }
         if (error) {
-            Text(stringResource(R.string.catalog_error), color = MaterialTheme.colorScheme.error)
+            ErrorNotice(stringResource(R.string.catalog_error))
             TextButton(onClick = { error = false; media.retry() }) { Text(stringResource(R.string.import_retry)) }
         }
         if (undo.isNotEmpty()) {
@@ -453,9 +453,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                             }
                             if(section==LibraryScope.TRASH) item.trashedAt?.let { stamp ->
                                 val warning=trashDeadlineLabel(retention,stamp,System.currentTimeMillis())
-                                if(warning!=null)Text(warning,modifier=Modifier.padding(horizontal=8.dp,vertical=4.dp),
-                                    style=MaterialTheme.typography.labelSmall,
-                                    color=MaterialTheme.colorScheme.error)
+                                if(warning!=null)ErrorNotice(warning,modifier=Modifier.padding(horizontal=8.dp,vertical=4.dp))
                             }
                             if (if(feed)feedLabels else labels) {
                                 Text(item.title, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), maxLines = 2,
@@ -559,29 +557,29 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
         }
     }
     trashTarget?.takeIf { isAuthorized() }?.let { target ->
-        AlertDialog(onDismissRequest = { trashTarget = null }, title = { Text("Переместить в корзину?") },
+        ArcanumAlertDialog(destructive=true,onDismissRequest = { trashTarget = null }, title = { Text("Переместить в корзину?") },
             text = { Text("Материал можно восстановить. Файл не будет удалён с устройства.") },
-            confirmButton = { TextButton(enabled = !busy, onClick = {
+            confirmButton = { PrimaryAction(destructive=true,enabled = !busy, onClick = {
                 action {
                     val result = catalog.trashDao().moveToTrash(listOf(target.id), System.currentTimeMillis())
                     if (result.changed.isEmpty()) error = true
                     else { undo = result.changed; if (viewing?.id == target.id) viewing = null }
                     trashTarget = null
                 }
-            }) { Text("В корзину", color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton(onClick = { trashTarget = null }) { Text("Отмена") } })
+            }) { Text("В корзину") } },
+            dismissButton = { SecondaryAction(onClick = { trashTarget = null }) { Text("Отмена") } })
     }
     purgeTarget?.takeIf { isAuthorized() }?.let { target ->
-        AlertDialog(onDismissRequest={if(!busy)purgeTarget=null},title={Text("Удалить навсегда?")},
+        ArcanumAlertDialog(destructive=true,onDismissRequest={if(!busy)purgeTarget=null},title={Text("Удалить навсегда?")},
             text={Text("${target.title}\n\nФайл и его связи будут удалены из Арканума без возможности восстановления.")},
-            confirmButton={TextButton(enabled=!busy,onClick={
+            confirmButton={PrimaryAction(destructive=true,enabled=!busy,onClick={
                 action {
                     check(PrivateRemovalCoordinator(context,catalog,isAuthorized).purge(target.id,requireNotNull(target.trashedAt)))
                     purgeTarget=null;selected=null
                     if(viewing?.id==target.id)viewing=null
                 }
-            }) {Text("Удалить",color=MaterialTheme.colorScheme.error)}},
-            dismissButton={TextButton(enabled=!busy,onClick={purgeTarget=null}) {Text("Отмена")}})
+            }) {Text("Удалить")}},
+            dismissButton={SecondaryAction(enabled=!busy,onClick={purgeTarget=null}) {Text("Отмена")}})
     }
     coverTarget?.takeIf{isAuthorized()}?.let{(target,time)->VideoCoverEditor(target,time,catalog,isAuthorized,onClose={coverTarget=null},onSaved={updated->if(viewing?.id==updated.id)viewing=updated;coverTarget=null})}
     editing?.takeIf { isAuthorized() }?.let { target ->

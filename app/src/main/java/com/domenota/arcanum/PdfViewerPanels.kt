@@ -59,7 +59,7 @@ internal fun PdfSearchPanel(pdf: NativePdfSession,pages: Int,authorized: ()->Boo
         }
         if(job?.isActive==true)Text("Проверяется страница ${(page+1).coerceAtMost(pages)} из $pages")
         if(started)Text("В текущей выдаче: ${rows.size}")
-        if(failed)Text("Поиск остановлен. Можно повторить.",color=MaterialTheme.colorScheme.error)
+        if(failed)ErrorNotice("Поиск остановлен. Можно повторить.")
         if(started && done && rows.isEmpty())Text("Совпадений нет")
         LazyColumn(Modifier.heightIn(max=360.dp)) {items(rows,key={"${it.page}:${it.start}"}) {match->
             ListItem(headlineContent={Text("Страница ${match.page+1}")},supportingContent={Text(match.context,maxLines=3)},
@@ -117,7 +117,7 @@ internal fun PdfBookmarksPanel(catalog: CatalogDatabase,item: MediaEntity,pages:
         Row {Text("Закладки",style=MaterialTheme.typography.titleLarge,modifier=Modifier.weight(1f))
             if(item.trashedAt==null)CatalogAction(Icons.Outlined.Add,"Добавить",onClick=onAdd)}
         if(rows.isEmpty())Text("Закладок пока нет")
-        if(error)Text("Не удалось изменить закладку",color=MaterialTheme.colorScheme.error)
+        if(error)ErrorNotice("Не удалось изменить закладку")
         LazyColumn(Modifier.heightIn(max=420.dp)) {items(rows,key={it.id}) {bookmark->
             Column(Modifier.fillMaxWidth().clickable {if(authorized())onGo(bookmark)}.padding(6.dp)) {
                 Text(bookmark.name);Text("Страница ${bookmark.page+1}",style=MaterialTheme.typography.bodySmall)
@@ -131,9 +131,9 @@ internal fun PdfBookmarksPanel(catalog: CatalogDatabase,item: MediaEntity,pages:
         }}
         Row {CatalogAction(Icons.Outlined.ChevronLeft,"Предыдущие",enabled=offset>0){offset-=200};CatalogAction(Icons.Outlined.ChevronRight,"Следующие",enabled=rows.size==200){offset+=200}}
     }
-    removal?.let {bookmark->AlertDialog(onDismissRequest={removal=null},title={Text("Удалить закладку?")},text={Text("PDF не изменится.")},
-        confirmButton={TextButton(onClick={scope.launch {try {catalog.annotationDao().removeAnnotation("PDF",bookmark.id,item.id,authorized);removal=null}catch(c: CancellationException){throw c}catch(_: Exception){error=true}}}) {Text("Удалить")}},
-        dismissButton={TextButton(onClick={removal=null}) {Text("Отмена")}})}
+    removal?.let {bookmark->ArcanumAlertDialog(destructive=true,onDismissRequest={removal=null},title={Text("Удалить закладку?")},text={Text("PDF не изменится.")},
+        confirmButton={PrimaryAction(destructive=true,onClick={scope.launch {try {catalog.annotationDao().removeAnnotation("PDF",bookmark.id,item.id,authorized);removal=null}catch(c: CancellationException){throw c}catch(_: Exception){error=true}}}) {Text("Удалить")}},
+        dismissButton={SecondaryAction(onClick={removal=null}) {Text("Отмена")}})}
 }
 @Composable
 internal fun PdfBookmarkEditor(catalog: CatalogDatabase,bookmark: PdfBookmarkEntity,pages: Int,authorized: ()->Boolean,onClose: ()->Unit) {
@@ -150,12 +150,12 @@ internal fun PdfBookmarkEditor(catalog: CatalogDatabase,bookmark: PdfBookmarkEnt
         tags=knownTags.mapNotNull {catalog.relationsDao().tag(it)?.name}.joinToString("\n");ready=true
         }catch(c: CancellationException){throw c}catch(_: Exception){error=true}
     }
-    AlertDialog(onDismissRequest=::close,title={Text("Закладка · страница ${bookmark.page+1}")},
+    ArcanumAlertDialog(onDismissRequest=::close,title={Text("Закладка · страница ${bookmark.page+1}")},
         text={Column(Modifier.heightIn(max=400.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)) {
             OutlinedTextField(name,{name=it.take(250);dirty=true},label={Text("Название")},enabled=!saving,singleLine=true)
             OutlinedTextField(description,{description=it.take(8000);dirty=true},label={Text("Описание")},enabled=!saving,minLines=2,maxLines=5)
             OutlinedTextField(tags,{tags=it.take(12100);dirty=true},label={Text("Теги, каждый с новой строки")},enabled=ready && !saving,minLines=2,maxLines=5)
-            if(error)Text("Не удалось сохранить. Проверьте поля и совпадения тегов.",color=MaterialTheme.colorScheme.error)
+            if(error)ErrorNotice("Не удалось сохранить. Проверьте поля и совпадения тегов.")
         }},confirmButton={PrimaryAction(enabled=ready && !saving && name.isNotBlank(),onClick={
             saving=true;scope.launch {try {
                 catalog.withTransaction {

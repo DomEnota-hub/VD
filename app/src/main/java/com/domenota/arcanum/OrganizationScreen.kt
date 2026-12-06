@@ -65,7 +65,7 @@ internal fun OrganizationScreen(catalog: CatalogDatabase, tags: Boolean, authori
         OutlinedTextField(term, { term = it.take(120) }, label = { Text("Поиск") },
             singleLine = true, modifier = Modifier.fillMaxWidth())
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-        else if (failed) Text("Не удалось загрузить справочник", color = MaterialTheme.colorScheme.error)
+        else if (failed) ErrorNotice("Не удалось загрузить справочник")
         else if (rows.isEmpty()) Text(if (term.isNotBlank()) "Ничего не найдено"
             else if (tags) "Назначьте материалу теги в его сведениях." else "Назначьте материалу категорию в его сведениях.")
         else LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -146,7 +146,7 @@ internal fun MetadataEditor(item: MediaEntity, catalog: CatalogDatabase, authori
         }
         if(item.kind!="PDF" && field in setOf(ViewerMetadataField.ALL,ViewerMetadataField.COLLECTIONS)) MaterialLinkChoices(catalog,"COLLECTION",collections,authorized,ready && !saving) {collections=it;dirty=true}
         if(item.kind!="PDF" && field in setOf(ViewerMetadataField.ALL,ViewerMetadataField.PEOPLE)) MaterialLinkChoices(catalog,"PERSON",people,authorized,ready && !saving) {people=it;dirty=true}
-        failure?.let {Text(it,color=MaterialTheme.colorScheme.error)}
+        failure?.let {ErrorNotice(it)}
     }},confirmButton={PrimaryAction(enabled=ready && !saving && tagInput.isBlank() && names.size<=100 && names.all {it.length<=120},onClick={
         if(!authorized()) return@PrimaryAction
         saving=true

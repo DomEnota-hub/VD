@@ -34,7 +34,7 @@ internal fun AssignmentDialog(onDismissRequest:()->Unit,title:@Composable ()->Un
             contentAlignment=Alignment.Center) {
             Surface(modifier=Modifier.width(minOf(maxWidth,420.dp)).then(if(compact) Modifier.heightIn(max=minOf(maxHeight,560.dp)) else Modifier.height(minOf(maxHeight,560.dp)))
                 .testTag("assignment_dialog"),shape=RoundedCornerShape(20.dp),
-                color=MaterialTheme.colorScheme.surface) {
+                color=MaterialTheme.colorScheme.surface,border=androidx.compose.foundation.BorderStroke(1.dp,MaterialTheme.colorScheme.outlineVariant)) {
                 Column((if(compact) Modifier.fillMaxWidth() else Modifier.fillMaxSize()).padding(horizontal=20.dp,vertical=12.dp),
                     verticalArrangement=Arrangement.spacedBy(8.dp)) {
                     Box(Modifier.fillMaxWidth().testTag("assignment_title")) {

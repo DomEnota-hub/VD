@@ -474,7 +474,7 @@ internal fun LocalVideoPlayer(
         onDismiss = { showTimePicker = false },
         onSeek = { player.seekTo(it); showTimePicker = false },
     )
-    if(showTracks && trackCount>=2 && authorized()) AlertDialog(
+    if(showTracks && trackCount>=2 && authorized()) ArcanumAlertDialog(
         onDismissRequest={showTracks=false},title={Text("Звуковые дорожки")},
         text={Column(Modifier.verticalScroll(rememberScrollState())) {
             TextButton(onClick={
@@ -494,7 +494,7 @@ internal fun LocalVideoPlayer(
                     }) {Text(if(group.isTrackSelected(index))"✓ $title" else title)}
                 }
             }
-        }},confirmButton={TextButton(onClick={showTracks=false}){Text("Закрыть")}})
+        }},confirmButton={PrimaryAction(onClick={showTracks=false}){Text("Закрыть")}})
     Box(
         modifier = modifier.background(androidx.compose.ui.graphics.Color.Black)
             .onSizeChanged { videoViewportSize = it },
@@ -877,7 +877,7 @@ private fun GoToTimeDialog(durationMs: Long, positionMs: Long, onDismiss: () -> 
     val maxHours = (limit / 3600L).coerceAtMost(999L).toInt()
     val maxMinutes = if (hours == maxHours) ((limit / 60L) % 60L).toInt() else 59
     val maxSeconds = if (hours == maxHours && minutes == maxMinutes) (limit % 60L).toInt() else 59
-    AlertDialog(onDismissRequest = onDismiss,
+    ArcanumAlertDialog(onDismissRequest = onDismiss,
         title = { Text("Перейти ко времени") },
         text = {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly,
@@ -896,10 +896,10 @@ private fun GoToTimeDialog(durationMs: Long, positionMs: Long, onDismiss: () -> 
                 TimeWheel(seconds, maxSeconds, "с", Modifier.weight(1f)) { seconds = it }
             }
         },
-        confirmButton = { TextButton(onClick = {
+        confirmButton = { PrimaryAction(onClick = {
             onSeek(((hours * 3600L + minutes * 60L + seconds) * 1000L).coerceAtMost(durationMs))
         }) { Text("Перейти") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
+        dismissButton = { SecondaryAction(onClick = onDismiss) { Text("Отмена") } },
     )
 }
 

@@ -95,7 +95,7 @@ internal fun PersonDetails(catalog: CatalogDatabase,person: DirectoryRow,authori
                     key(group.id) {LibraryBrowser(catalog,LibraryScope.ALL,authorized,Modifier.weight(1f),collectionId=group.id,
                         onExport=onExport,onShare=onShare,onExportSelection=onExportSelection)}
                 }else {
-                    if(failed)Text("Не удалось загрузить коллекции",color=MaterialTheme.colorScheme.error)
+                    if(failed)ErrorNotice("Не удалось загрузить коллекции")
                     else if(rows.isEmpty())ArcanumEmptyState("Нет связанных коллекций","",Icons.Default.Collections)
                     LazyColumn(Modifier.weight(1f)) {
                         items(rows,key={it.id}) {row->
