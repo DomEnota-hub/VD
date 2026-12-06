@@ -56,6 +56,16 @@ data class LibraryQuery(
     val seasonNumber: Int? = null
 ) {
     fun statementForRead(): CatalogStatement=statement()
+    private fun dateBase()=copy(sort=LibrarySort.NEWEST).statement()
+    private fun dateColumn()=if(sort==LibrarySort.CREATED)"COALESCE(createdAt,addedAt)" else if(scope==LibraryScope.TRASH)"trashedAt" else "addedAt"
+    fun dateBoundary(first:Boolean):SupportSQLiteQuery {
+        val plan=dateBase();val date=dateColumn()
+        return SimpleSQLiteQuery("SELECT * FROM (${plan.sql}) WHERE $date>0 ORDER BY $date ${if(first)"ASC" else "DESC"},id LIMIT 1",plan.args.toTypedArray())
+    }
+    fun nearestDate(start:Long,end:Long):SupportSQLiteQuery {
+        require(start>=0 && end>start);val plan=dateBase();val date=dateColumn()
+        return SimpleSQLiteQuery("SELECT * FROM (${plan.sql}) WHERE $date>0 ORDER BY CASE WHEN $date>=? AND $date<? THEN 0 WHEN $date<? THEN ?-$date ELSE $date-? END,$date DESC,id LIMIT 1",(plan.args+listOf(start,end,start,start,end)).toTypedArray())
+    }
     fun build(count: Boolean=false): SupportSQLiteQuery=statement(count).query()
     fun page(limit: Int,offset: Int): SupportSQLiteQuery {
         require(limit in 1..500 && offset>=0)

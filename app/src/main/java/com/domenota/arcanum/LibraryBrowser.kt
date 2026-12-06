@@ -141,13 +141,31 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     val additionalFilters=query.additionalFilterCount(categoryId,collectionId,personId,tagId,withoutCategory)
     val nestedContext=categoryId!=null || tagId!=null || collectionId!=null || personId!=null || withoutCategory
     val hasSearchConstraints=typed.isNotBlank() || kind!=LibraryKind.ALL || additionalFilters>0
-    val flow = remember(catalog, query) {
+    var anchor by remember(query){mutableStateOf<Pair<Int,String>?>(null)}
+    var jumpRevision by remember(query){mutableIntStateOf(0)}
+    var calendarBounds by remember(query){mutableStateOf<Pair<java.time.LocalDate,java.time.LocalDate>?>(null)}
+    var navTotal by remember(query){mutableIntStateOf(0)}
+    var navRank by remember(query){mutableIntStateOf(0)}
+    val gridNavigator=remember(catalog,isAuthorized){LibraryNavigator(catalog,isAuthorized)}
+    fun navDate(row:MediaEntity):Long=if(query.sort==LibrarySort.CREATED)row.createdAt ?: row.addedAt else if(query.scope==LibraryScope.TRASH)row.trashedAt ?: row.addedAt else row.addedAt
+    fun jumpRank(index:Int){scope.launch{try{requireCatalogAccess(isAuthorized);val target=gridNavigator.at(query,index) ?: return@launch;requireCatalogAccess(isAuthorized);anchor=index to target.id;jumpRevision++}catch(c:CancellationException){throw c}catch(_:Exception){error=true}}}
+    fun openCalendar(){scope.launch{try{requireCatalogAccess(isAuthorized);val first=catalog.mediaDao().libraryRows(query.dateBoundary(true)).firstOrNull() ?: return@launch;val last=catalog.mediaDao().libraryRows(query.dateBoundary(false)).firstOrNull() ?: return@launch;requireCatalogAccess(isAuthorized);calendarBounds=galleryDay(navDate(first)) to galleryDay(navDate(last))}catch(c:CancellationException){throw c}catch(_:Exception){error=true}}}
+    val flow = remember(catalog, query,jumpRevision) {
         Pager(PagingConfig(pageSize = 60, prefetchDistance = 12, enablePlaceholders = false,
-            maxSize = 240)) {
+            maxSize = 240),initialKey=anchor?.first) {
             catalog.mediaDao().libraryPages(query.build())
         }.flow
     }
     val media = flow.collectAsLazyPagingItems()
+    LaunchedEffect(query,media.loadState.refresh,jumpRevision){
+        if(!isAuthorized())return@LaunchedEffect
+        navTotal=catalog.mediaDao().libraryCount(query.build(count=true));requireCatalogAccess(isAuthorized)
+        if(media.loadState.refresh is LoadState.NotLoading){anchor?.let{target->val i=media.itemSnapshotList.items.indexOfFirst{it.id==target.second};if(i>=0){gridState.scrollToItem(i);navRank=target.first;anchor=null}}}
+    }
+    LaunchedEffect(query,media,gridState){snapshotFlow{gridState.firstVisibleItemIndex}.collect {index->
+        delay(100);val row=if(index in 0 until media.itemCount)media.peek(index) else null
+        if(row!=null && isAuthorized()){val pos=gridNavigator.position(query,row);navRank=(pos.first-1).coerceAtLeast(0);navTotal=pos.second}
+    }}
     LaunchedEffect(query) {rangeMode=false;rangeAnchor=null}
     LaunchedEffect(sessionStore) {
         try {
@@ -226,6 +244,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 }
             }
             if(!mainLibrary) CatalogAction(Icons.Outlined.Search,"Поиск"){searchOpen=!searchOpen}
+            if(!annotationResults && !selecting)CatalogAction(Icons.Outlined.CalendarToday,"Перейти к дате",enabled=navTotal>0){openCalendar()}
             IconButton(onClick={showFilters=true}) {
                 BadgedBox(badge={if(additionalFilters>0)Badge {Text(additionalFilters.toString())}}) {
                     Icon(Icons.Outlined.FilterAlt,"Расширенные фильтры",tint=if(additionalFilters>0)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
@@ -347,7 +366,8 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                     else->Icons.Outlined.GridView
                 }) }
         }
-        if(media.itemCount>0) LazyVerticalGrid(columns = GridCells.Fixed(if (feed || seriesContext) 1 else columns), state=gridState, modifier = Modifier.fillMaxWidth().weight(1f),
+        if(media.itemCount>0) Row(Modifier.fillMaxWidth().weight(1f)) {
+        LazyVerticalGrid(columns = GridCells.Fixed(if (feed || seriesContext) 1 else columns), state=gridState, modifier = Modifier.weight(1f).fillMaxHeight(),
             verticalArrangement = Arrangement.spacedBy(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(media.itemCount, key = media.itemKey { it.id }) { index ->
                 val item = media[index]
@@ -433,6 +453,8 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 }
             }
         }
+        GalleryFastScrollLane(navTotal,navRank,gridState.isScrollInProgress,!selecting && isAuthorized(),labelFor={i->gridNavigator.at(query,i)?.let{galleryDateText(navDate(it))}},onCommit=::jumpRank)
+        }
     }
         if(section==LibraryScope.TRASH) {
             val totals by catalog.selectionDao().totals(session.selectionId).collectAsState(SelectionTotals(0,0))
@@ -447,6 +469,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
             }
         }
     }
+    calendarBounds?.takeIf{isAuthorized()}?.let{(first,last)->GalleryCalendar(first,last,{calendarBounds=null}){day->calendarBounds=null;scope.launch{try{val (start,end)=galleryDayBounds(day);requireCatalogAccess(isAuthorized);val target=catalog.mediaDao().libraryRows(query.nearestDate(start,end)).firstOrNull() ?: return@launch;val pos=gridNavigator.position(query,target);requireCatalogAccess(isAuthorized);if(pos.first>0){anchor=(pos.first-1) to target.id;jumpRevision++;notices?.show(galleryDateText(navDate(target)))}}catch(c:CancellationException){throw c}catch(_:Exception){error=true}}}}
     if(showFilters && isAuthorized()) LibraryFiltersSheet(catalog,query,isAuthorized,categoryId,collectionId,personId,tagId,
         onClose={showFilters=false},onApply={advanced=it;showFilters=false},fixedWithoutCategory=withoutCategory)
     viewing?.takeIf { isAuthorized() }?.let { item ->

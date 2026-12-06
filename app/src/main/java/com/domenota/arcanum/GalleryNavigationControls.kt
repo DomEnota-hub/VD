@@ -1,0 +1,87 @@
+package com.domenota.arcanum
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.dp
+import java.time.*
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+
+internal fun galleryRank(fraction:Float,count:Int):Int=if(count<=1)0 else (fraction.coerceIn(0f,1f)*(count-1)).roundToInt()
+internal fun galleryDay(ms:Long):LocalDate=Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalDate()
+internal fun galleryDateText(ms:Long):String=galleryDay(ms).format(DateTimeFormatter.ofPattern("d MMM yyyy",Locale("ru")))
+internal fun galleryDayBounds(day:LocalDate):Pair<Long,Long> {
+    val zone=ZoneId.systemDefault()
+    return day.atStartOfDay(zone).toInstant().toEpochMilli() to day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+}
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable internal fun GalleryCalendar(first:LocalDate,last:LocalDate,onClose:()->Unit,onPick:(LocalDate)->Unit) {
+    val state=rememberDatePickerState(initialSelectedDateMillis=last.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+        yearRange=first.year..last.year,selectableDates=object:SelectableDates {
+            override fun isSelectableDate(utcTimeMillis:Long):Boolean {
+                val day=Instant.ofEpochMilli(utcTimeMillis).atZone(ZoneOffset.UTC).toLocalDate()
+                return day>=first && day<=last
+            }
+        })
+    DatePickerDialog(onDismissRequest=onClose,confirmButton={PrimaryAction(onClick={
+        state.selectedDateMillis?.let{onPick(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate())}
+    },enabled=state.selectedDateMillis!=null){Text("Перейти")}},dismissButton={SecondaryAction(onClick=onClose){Text("Отмена")}}) {
+        DatePicker(state, title={Text("Перейти к дате",Modifier.padding(16.dp))},showModeToggle=true)
+    }
+}
+/** Dedicated lane; only a deliberate drag changes rank. Actual database position
+ * is resolved asynchronously, never inferred from the number of loaded tiles. */
+@Composable internal fun GalleryFastScrollLane(total:Int,rank:Int,scrolling:Boolean,enabled:Boolean,
+    modifier:Modifier=Modifier,labelFor:suspend (Int)->String?,onCommit:(Int)->Unit) {
+    if(total<=1 || !enabled)return
+    var dragging by remember {mutableStateOf(false)}
+    var target by remember {mutableIntStateOf(0)}
+    var label by remember {mutableStateOf<String?>(null)}
+    var visible by remember {mutableStateOf(false)}
+    val latestCommit by rememberUpdatedState(onCommit)
+    val latestLabel by rememberUpdatedState(labelFor)
+    LaunchedEffect(scrolling,dragging){if(scrolling || dragging)visible=true else {delay(900);visible=false}}
+    LaunchedEffect(dragging,target){if(dragging){delay(100);label=latestLabel(target)}else label=null}
+    BoxWithConstraints(modifier.width(18.dp).fillMaxHeight().semantics {
+        contentDescription="Быстрая прокрутка"
+        progressBarRangeInfo=ProgressBarRangeInfo(rank.toFloat(),0f..(total-1).toFloat())
+        setProgress { latestCommit(it.roundToInt().coerceIn(0,total-1));true }
+    }.pointerInput(total,enabled){
+        awaitEachGesture {
+            val down=awaitFirstDown();down.consume();dragging=true
+            fun update(y:Float){target=galleryRank(y/size.height.coerceAtLeast(1),total)}
+            update(down.position.y)
+            var released=false
+            try {
+                while(true) {
+                    val event=awaitPointerEvent()
+                    val change=event.changes.firstOrNull{it.id==down.id} ?: break
+                    if(event.changes.any{it.id!=down.id && it.pressed})break
+                    update(change.position.y);change.consume()
+                    if(!change.pressed){released=true;break}
+                }
+                if(released)latestCommit(target)
+            }finally{dragging=false}
+        }
+    },contentAlignment=Alignment.TopCenter) {
+        val fraction=(if(dragging)target else rank).coerceIn(0,total-1).toFloat()/(total-1)
+        if(visible || dragging) {
+            val thumb=40.dp.coerceAtMost(maxHeight)
+            val travel=(maxHeight-thumb).coerceAtLeast(0.dp)
+            Box(Modifier.width(3.dp).fillMaxHeight().background(MaterialTheme.colorScheme.primary.copy(alpha=.18f),RoundedCornerShape(3.dp)))
+            Box(Modifier.offset(y=travel*fraction).width(8.dp).height(thumb).background(MaterialTheme.colorScheme.primary,RoundedCornerShape(5.dp)))
+        }
+    }
+    // label is rendered by the caller in an overlay via the actual target callback.
+}
