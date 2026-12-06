@@ -121,7 +121,6 @@ internal fun GalleryPickerScreen(
         oldBulk?.cancel()
         oldBulk?.join()
         val previous=selection.snapshot()
-        val wasConfirming=confirming
         confirming=false
         thumbnailLoader?.clear()
         showAlbums = false
@@ -140,7 +139,7 @@ internal fun GalleryPickerScreen(
                 val valid=if(data is GallerySources)data.revalidate(previous) else emptyList()
                 if(!isAuthorized())throw ImportAccessDenied()
                 selection.clear();selection.addAll(valid)
-                if(valid==previous)confirming=wasConfirming || owner.sourceIdentity==previous
+                if(valid==previous)confirming=owner.sourceIdentity==previous
                 else {owner.closeConfirmation();error=true}
             }
             validatedRevision=permissionRevision
@@ -195,7 +194,7 @@ internal fun GalleryPickerScreen(
         if(id!=null && isAuthorized())try{data.navigation(navScope,id=id)?.let{navRank=it.rank;navTotal=it.total}}catch(c:CancellationException){throw c}catch(_:Exception){}
     }}
     val refreshing = !showAlbums && media.loadState.refresh is LoadState.Loading
-    val busy = loading || refreshing || bulkJob != null || submitting || term.trim()!=searchQuery || validatedRevision!=permissionRevision
+    val busy = loading || refreshing || bulkJob != null || submitting || term.trim()!=searchQuery
     fun cancelOrBack() {
         when {
             submitting -> Unit
@@ -346,7 +345,7 @@ internal fun GalleryPickerScreen(
                     Text(pluralStringResource(R.plurals.import_selected_count, summary.count, summary.count),style=MaterialTheme.typography.titleSmall,maxLines=2)
                     Text(importSizeText(summary), style = MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Button(onClick = { owner.sourceIdentity=selection.snapshot();confirming = true }, enabled = !busy && selection.count > 0,shape=RoundedCornerShape(12.dp)) {
+                Button(onClick = { owner.sourceIdentity=selection.snapshot();confirming = true }, enabled = !busy && validatedRevision==permissionRevision && selection.count > 0,shape=RoundedCornerShape(12.dp)) {
                     Text(stringResource(R.string.import_continue))
                 }
             }

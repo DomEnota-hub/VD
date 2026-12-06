@@ -4,6 +4,24 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ImportRuntimeTest {
+    @Test fun startAdmissionAndWorkerExitHaveDistinctGenerations(){
+        var now=100L
+        val runtime=ImportRuntime(clock={now})
+        val initial=runtime.execution.value
+        assertTrue(initial.idle("b"))
+        assertTrue(runtime.beginStart("b"));assertFalse(runtime.beginStart("b"))
+        val starting=runtime.execution.value
+        assertFalse(starting.idle("b"));assertTrue(starting.generation>initial.generation)
+        assertTrue(runtime.register("run","b"))
+        val running=runtime.execution.value
+        assertTrue(running.starting.isEmpty());assertFalse(running.idle("b"));assertTrue(running.generation>starting.generation)
+        runtime.finish("run")
+        assertTrue(runtime.execution.value.idle("b"));assertTrue(runtime.execution.value.generation>running.generation)
+        assertTrue(runtime.beginStart("b"));now+=60_000L;runtime.expireStarts()
+        assertTrue(runtime.execution.value.idle("b"));assertEquals("IMPORT_START_TIMEOUT",runtime.error.value?.code)
+        assertTrue(runtime.beginStart("b"));runtime.report("b","IMPORT_START_REJECTED")
+        assertTrue(runtime.execution.value.idle("b"))
+    }
     @Test fun lateOldServiceEventsCannotReviveOrEraseReplacementRunForSameBatch() {
         val runtime = ImportRuntime()
         assertTrue(runtime.register("old-owner", "batch"))

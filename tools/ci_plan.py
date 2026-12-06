@@ -20,7 +20,7 @@ def select(event, message="", requested_tier="", requested_scope=""):
     elif event == "pull_request":
         tier = "integration"
     elif event == "push":
-        markers = ("full", "integration", "resume", "preview", "build", "lint",
+        markers = ("full", "integration", "resume", "preview", "import-preview", "build", "lint",
                    "core", "app", "ui-import", "ui-wake", "ui", "fast")
         tier = next((name for name in markers if "[ci " + name + "]" in message), None)
         if tier in ("ui-import", "ui-wake"):
@@ -31,6 +31,8 @@ def select(event, message="", requested_tier="", requested_scope=""):
         stages = ALL.copy()
     elif tier == "preview":
         stages = ALL[:-1]
+    elif tier == "import-preview" and scope == "all":
+        stages = ["Build", "App"]
     elif tier == "fast":
         if scope == "all":
             stages = ["Core", "App"]

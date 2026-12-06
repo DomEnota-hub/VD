@@ -943,7 +943,7 @@ class MainActivity : FragmentActivity() {
     private fun lockForScreenOff() {
         catalogPermissionStep=0
         chooseSource = false
-        // Screen-off revokes access, not the private in-memory draft.
+        gallerySession = null
         wakeReadinessPending = true
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         if (security.screenOff() && ::prompt.isInitialized) prompt.cancelAuthentication()
@@ -1037,7 +1037,7 @@ class MainActivity : FragmentActivity() {
     private fun lockNow() {
         catalogPermissionStep=0
         chooseSource = false
-        // Manual lock hides the draft behind the unchanged access gate.
+        gallerySession = null
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         arcanum.diagnostics.record(DiagnosticArea.SECURITY,DiagnosticEvent.SCREEN_LOCKED,verbose=true)
         if (security.manualLock()) prompt.cancelAuthentication()

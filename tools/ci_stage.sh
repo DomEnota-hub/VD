@@ -32,7 +32,7 @@ case "$stage" in
       # Private device iterations: only the installable release variant.
       # Do not change global lint configuration or explicit full acceptance.
       "${gradle[@]}" :app:assembleRelease -x :app:lintVitalRelease
-    elif [[ "$tier" == resume ]]; then
+    elif [[ "$tier" == resume || "$tier" == import-preview ]]; then
       "${gradle[@]}" :app:assembleRelease
     else
       "${gradle[@]}" :app:assembleDebug :app:assembleRelease
@@ -53,7 +53,21 @@ case "$stage" in
     ;;
   App)
     prepare_robolectric_sdk
-    "${gradle[@]}" -ParcanumTestSuite=logic -ParcanumLocalRobolectric=true -ParcanumPreparedRobolectric=true :app:testDebugUnitTest
+    if [[ "$tier" == import-preview ]]; then
+      # Explicit narrow import iteration, never changes ordinary/full test coverage.
+      "${gradle[@]}" -ParcanumLocalRobolectric=true -ParcanumPreparedRobolectric=true :app:testDebugUnitTest \
+        --tests com.domenota.arcanum.Preview17ImportTest \
+        --tests com.domenota.arcanum.ImportRuntimeTest \
+        --tests com.domenota.arcanum.ImportRunPermitsTest \
+        --tests com.domenota.arcanum.ImportSourcesTest \
+        --tests com.domenota.arcanum.GallerySelectionTest \
+        --tests com.domenota.arcanum.ImportIngressTest \
+        --tests com.domenota.arcanum.ImportServiceTest \
+        --tests com.domenota.arcanum.MainActivityImportGateTest \
+        --tests com.domenota.arcanum.MainActivityImportReauthorizationGateTest
+    else
+      "${gradle[@]}" -ParcanumTestSuite=logic -ParcanumLocalRobolectric=true -ParcanumPreparedRobolectric=true :app:testDebugUnitTest
+    fi
     ;;
   UI)
     case "$scope" in

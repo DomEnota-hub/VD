@@ -139,9 +139,8 @@ internal fun ImportQueueScreen(
     val runs by runtime.runs.collectAsState()
     val serviceError by runtime.error.collectAsState()
     val execution by runtime.execution.collectAsState()
-    var summaryGeneration by remember(selected){mutableLongStateOf(-1L)}
-    var summaryRevision by remember(selected){mutableIntStateOf(-1)}
-    var summaryMoveBusy by remember(selected){mutableStateOf<Boolean?>(null)}
+    val queryEpoch=remember(selected,revision,execution.generation,moveBusy){Any()}
+    var summaryEpoch by remember(selected){mutableStateOf<Any?>(null)}
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
@@ -181,7 +180,7 @@ internal fun ImportQueueScreen(
         }catch(c:CancellationException){throw c}
         catch(_:Exception){error=true}
     }
-    LaunchedEffect(dao, selected, revision, execution.generation,moveBusy) {
+    LaunchedEffect(dao,queryEpoch) {
         val id = selected ?: return@LaunchedEffect
         val generation=execution.generation
         try {
@@ -198,7 +197,7 @@ internal fun ImportQueueScreen(
                     summary = value
                     nextMove = pending
                     retainable = keep
-                    summaryGeneration=generation;summaryRevision=revision;summaryMoveBusy=moveBusy
+                    summaryEpoch=queryEpoch
                 }
                 delay(1000)
             }
@@ -256,7 +255,7 @@ internal fun ImportQueueScreen(
         } else {
             val active = runs.firstOrNull { it.batchId == id }
             val value = summary
-            val settled=summaryGeneration==execution.generation && summaryRevision==revision && summaryMoveBusy==moveBusy && execution.idle(id) && active==null && !moveBusy
+            val settled=summaryEpoch===queryEpoch && execution.idle(id) && active==null && !moveBusy
             val starting=id in execution.starting
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
@@ -364,7 +363,7 @@ internal fun ImportQueueScreen(
                     if(onCancelQueued!=null && settled && value.queuedCount>0)
                         TextButton(enabled=!busy,onClick={cancelRemainder=true}) {Text("Отменить остаток")}
                     if (settled && work > 0)
-                        Button(onClick = { action { onResume(id) } }, enabled = !busy) {
+                        Button(onClick = { if(runtime.execution.value==execution && execution.idle(id))action { onResume(id) } }, enabled = !busy) {
                             Text(stringResource(R.string.import_resume))
                         }
                 }

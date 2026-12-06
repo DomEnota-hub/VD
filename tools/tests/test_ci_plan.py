@@ -21,6 +21,7 @@ class CiPlanTest(unittest.TestCase):
     def test_independent_scopes(self):
         self.assertEqual(["Core", "App"], ci_plan.select("push", "[ci fast]")[2])
         self.assertEqual(["Build", "Lint", "Core", "App"], ci_plan.select("push", "[ci preview]")[2])
+        self.assertEqual(("import-preview", "all", ["Build", "App"]), ci_plan.select("push", "[ci import-preview]"))
         for stage in ("Build", "Lint", "Core", "App", "UI"):
             self.assertEqual([stage], ci_plan.select("push", "[ci " + stage.lower() + "]")[2])
         self.assertEqual(("ui", "import-ui", ["UI"]), ci_plan.select("push", "[ci ui-import]"))
