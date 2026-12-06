@@ -60,6 +60,17 @@ internal object VideoPreviewStore {
             val current=withContext(Dispatchers.IO){requireCatalogAccess(authorized);requireNotNull(catalog.mediaDao().find(item.id))}
             check(current.trashedAt==null && videoIdentity(current)==videoIdentity(item))
             val source=withContext(Dispatchers.IO){ownedViewerFile(context,current,"VIDEO")}
+            val root=withContext(Dispatchers.IO){videoDerivedDirectory(context,true).also{dir->
+                dir.listFiles()?.filter{it.name.startsWith("preview-") && it.name.endsWith(".part.mp4") && Files.isRegularFile(it.toPath(),NOFOLLOW_LINKS)}?.forEach{it.delete()}
+            }}
+            val oldPlan=current.previewPlan
+            val storedDuration=oldPlan?.split('|',limit=4)?.getOrNull(2)?.toLongOrNull()?.takeIf{it>0}
+            if(storedDuration!=null && decodeVideoPlan(current,storedDuration,oldPlan)!=null){
+                val cached=File(root,"${videoDigest(current.id)}-${videoDigest(requireNotNull(oldPlan))}.mp4")
+                if(withContext(Dispatchers.IO){Files.isRegularFile(cached.toPath(),NOFOLLOW_LINKS) && cached.length() in 1..MAX_PREVIEW_BYTES}){
+                    requireCatalogAccess(authorized);withContext(Dispatchers.IO){cached.setLastModified(System.currentTimeMillis())};return@withLock cached
+                }
+            }
             val metadata=withContext(Dispatchers.IO){probe(source)}
             val existing=decodeVideoPlan(current,metadata.duration,current.previewPlan)
             val intervals=existing ?: sampleVideoIntervals(metadata.duration)
@@ -69,14 +80,13 @@ internal object VideoPreviewStore {
                 check(catalog.mediaDao().updateVideoPreviewPlan(current.id,requireNotNull(current.sha256),current.sizeBytes,current.previewPlan,encoded)==1)
                 requireCatalogAccess(authorized)
             }
-            val root=withContext(Dispatchers.IO){videoDerivedDirectory(context,true)}
             val file=File(root,"${videoDigest(current.id)}-${videoDigest(encoded)}.mp4")
             if(withContext(Dispatchers.IO){Files.isRegularFile(file.toPath(),NOFOLLOW_LINKS) && file.length() in 1..MAX_PREVIEW_BYTES}) {
                 requireCatalogAccess(authorized)
                 withContext(Dispatchers.IO){file.setLastModified(System.currentTimeMillis())}
                 return@withLock file
             }
-            check(!context.getSystemService(PowerManager::class.java).isPowerSaveMode){"POWER_SAVER"}
+            check(context.getSystemService(PowerManager::class.java)?.isPowerSaveMode!=true){"POWER_SAVER"}
             check(root.usableSpace>32L*1024*1024){"PREVIEW_STORAGE_LOW"}
             val temp=withContext(Dispatchers.IO){File.createTempFile("preview-", ".part.mp4",root).also{check(it.delete())}}
             try {

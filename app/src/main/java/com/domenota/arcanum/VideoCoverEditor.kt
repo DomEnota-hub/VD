@@ -39,7 +39,7 @@ import kotlinx.coroutines.*
     var busy by remember{mutableStateOf(false)}
     var discard by remember{mutableStateOf(false)}
     var closing by remember{mutableStateOf(false)}
-    val samples=remember(item.id,duration){if(duration>0)List(6){last*it/5}.distinct() else emptyList()}
+    val samples=remember(item.id,duration){if(duration>0)List(6){last/5*it+(last%5*it)/5}.distinct() else emptyList()}
     val sampleImages=remember(item.id){mutableStateMapOf<Long,Bitmap>()}
     LaunchedEffect(item.id,samples){
         for(t in samples){try{requireCatalogAccess(authorized);sampleImages[t]=photos.frame(item,t,160)}catch(c:CancellationException){throw c}catch(_:Exception){};yield()}

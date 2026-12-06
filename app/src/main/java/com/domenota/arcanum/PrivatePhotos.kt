@@ -59,7 +59,7 @@ internal class PrivatePhotos(context: Context, private val isAuthorized: () -> B
             // Use the same bounded path as the working full viewer, then downscale.
             decode(file, 2048).bitmap
         }
-        "VIDEO" -> if(media.coverTimeMs!=null)VideoPresentationStore.read(app,media,maxSide) ?: videoThumbnail(file,media.coverTimeMs,maxSide) else automaticVideoThumbnail(file,media.durationMs,maxSide)
+        "VIDEO" -> media.coverTimeMs?.let{time->VideoPresentationStore.read(app,media,maxSide) ?: videoThumbnail(file,time,maxSide)} ?: automaticVideoThumbnail(file,media.durationMs,maxSide)
         "PDF" -> PrivatePdf(app, isAuthorized).page(media, 0, maxSide)
         else -> throw IllegalArgumentException("Unsupported thumbnail kind")
     }
@@ -112,7 +112,7 @@ internal class PrivatePhotos(context: Context, private val isAuthorized: () -> B
         } finally { retriever.release() }
     }
     private fun key(media: MediaEntity, maxSide: Int = 0) = MessageDigest.getInstance("SHA-256")
-         .digest("media-thumbnail-${if(media.kind=="VIDEO")"v5" else "v4"}|$maxSide|${media.kind}|${media.id}|${media.storageName}|${media.sha256}|${media.sizeBytes}|${media.coverRevision}|${media.coverTimeMs}".toByteArray())
+         .digest("media-thumbnail-${if(media.kind=="VIDEO")"v5" else "v4"}|$maxSide|${media.kind}|${media.id}|${media.storageName}|${media.sha256}|${media.sizeBytes}${if(media.kind=="VIDEO")"|${media.coverRevision}|${media.coverTimeMs}" else ""}".toByteArray())
         .joinToString("") { "%02x".format(it.toInt() and 255) }
     private fun cacheDirectory(): File {
         val root = File(app.cacheDir.canonicalFile, "photo-thumbnails")

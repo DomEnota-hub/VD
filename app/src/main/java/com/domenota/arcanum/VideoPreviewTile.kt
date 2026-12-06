@@ -76,7 +76,7 @@ internal fun Modifier.videoPreviewGesture(enabled:Boolean,onSwipe:()->Unit):Modi
             if(!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)){finish();return@LaunchedEffect}
             ready=VideoPreviewStore.prepare(context,catalog,item,authorized)
             requireCatalogAccess(authorized)
-        }catch(c:CancellationException){throw c}catch(_:Exception){if(authorized())notices?.show("Не удалось подготовить видеопревью",true);finish()}
+        }catch(c:TimeoutCancellationException){if(authorized())notices?.show("Подготовка видеопревью заняла слишком много времени",true);finish()}catch(c:CancellationException){throw c}catch(_:Exception){if(authorized())notices?.show("Не удалось подготовить видеопревью",true);finish()}
     }
     val file=ready
     if(file==null){CircularProgressIndicator(Modifier.align(Alignment.Center).size(28.dp));return}

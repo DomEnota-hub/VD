@@ -50,7 +50,7 @@ class SourceRemovalMigrationTest {
                 old.version = 2
             }
             val migrated = Room.databaseBuilder(context, CatalogDatabase::class.java, name)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).build()
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7).build()
             try {
                 val row = migrated.mediaDao().find("i")!!
                 assertEquals(5_000_000_000L, row.sizeBytes)
@@ -66,7 +66,7 @@ class SourceRemovalMigrationTest {
                 migrated.sourceRemovalDao().recordIntent("a", "i", proof, 3)
             } finally { migrated.close() }
             val reopened = Room.databaseBuilder(context, CatalogDatabase::class.java, name)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).build()
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7).build()
             try {
                 assertEquals("REQUESTED", reopened.sourceRemovalDao().forItem("i")!!.state)
                 assertEquals(1, reopened.sourceRemovalDao().recoverInterrupted(4))

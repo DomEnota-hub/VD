@@ -283,7 +283,7 @@ internal fun LocalVideoPlayer(
     val coverCallback by rememberUpdatedState(onCoverPosition)
     val holdSpeed=remember(player){VideoHoldSpeedSession()}
     var holdSpeedVisible by remember(player){mutableStateOf(false)}
-    fun endHoldSpeed(){try{holdSpeed.end(player::setPlaybackSpeed)}finally{holdSpeedVisible=false}}
+    fun endHoldSpeed(){try{runCatching{holdSpeed.end(player::setPlaybackSpeed)}}finally{holdSpeedVisible=false}}
     fun beginHoldSpeed():Boolean {
         if(!authorized() || controlsLocked || playbackError!=null || playbackEnded || !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || !player.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH))return false
         return runCatching{holdSpeed.begin(player.playbackParameters.speed,player.isPlaying,player::setPlaybackSpeed).also{holdSpeedVisible=it}}.getOrDefault(false)
@@ -557,7 +557,7 @@ internal fun LocalVideoPlayer(
                             onDragEnd={
                                 if(authorized() && !holdSpeed.active)when(mode){
                                     GalleryHorizontalMode.SEEK->if(playbackOwnsGestures())scrubPositionMs?.let(player::seekTo)
-                                    GalleryHorizontalMode.SWITCH_VIDEO->VideoGesturePolicy.gallerySwipeDirection(distanceX,size.width.toFloat(),gestureThresholdPx,distanceY)?.let{player.pause();liveGallerySwipe?.invoke(it)}
+                                    GalleryHorizontalMode.SWITCH_VIDEO->VideoGesturePolicy.gallerySwipeDirection(distanceX,size.width.toFloat(),gestureThresholdPx,distanceY)?.let{liveGallerySwipe?.invoke(it)}
                                     else->Unit
                                 }
                                 mode=GalleryHorizontalMode.NONE;scrubPositionMs=null

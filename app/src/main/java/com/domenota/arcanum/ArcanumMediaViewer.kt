@@ -234,8 +234,8 @@ internal fun ArcanumMediaViewer(
                             onNextVideo=if(hasNextVideo && onVideoNeighbor!=null){{playing->if(authorized())onVideoNeighbor(1,playing)}} else null,
                             repeatOne=repeatOne,requestedSpeed=speed,onAudioTrackCountChanged={audioTrackCount=it},
                             galleryCommand=command,menuOpen=menu,galleryChromeState=chromeState,galleryChromeOpacity={chromeOpacity.value},
-                            onPlaybackGestureOwnershipChanged={playbackOwnsPager=it},coverRequest=coverRequest,onCoverPosition={time->if(authorized())onCover?.invoke(time)},
-                            onGallerySwipe={delta-> if(authorized() && !locked && pagerReady && !pager.isScrollInProgress) queue.getOrNull(pager.settledPage+delta)?.let(onSelect) })
+                            onPlaybackGestureOwnershipChanged={playbackOwnsPager=it},coverRequest=coverRequest,onCoverPosition={time->coverRequest=null;if(authorized())onCover?.invoke(time)},
+                            onGallerySwipe=if(pagerReady && !locked && !fullscreen && queue.size>1){{delta-> if(authorized() && !pager.isScrollInProgress) queue.getOrNull(pager.settledPage+delta)?.let(onSelect) }}else null)
                         else Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
                             if(failed)TextButton(onClick={failed=false;revision++}) {Text("Не удалось открыть. Повторить")}
                             else CircularProgressIndicator()

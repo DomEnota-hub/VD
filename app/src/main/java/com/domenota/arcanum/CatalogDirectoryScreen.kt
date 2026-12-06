@@ -245,7 +245,7 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
         }
     }},confirmButton={SecondaryAction(onClick={createType=false}){Text("Отмена")}})
     merge?.let {row->DirectoryMerge(catalog,kind,row,authorized,onClose={merge=null},onMerged={merge=null;selected=null;revision++})}
-    editor?.let { id -> DirectoryEditor(catalog,kind,id,authorized,onClose={editor=null},onSaved={editor=null;revision++},initialSeries=initialSeries) }
+    editor?.let { id -> DirectoryEditor(catalog,kind,id,authorized,onClose={editor=null},onSaved={savedName->selected=selected?.let{if(it.id==id)it.copy(name=savedName)else it};editor=null;revision++},initialSeries=initialSeries) }
     deletion?.let {row -> ArcanumAlertDialog(destructive=true,onDismissRequest={deletion=null},title={Text("Удалить «${row.name}»?")},
         text={Text("Файлы не удаляются. Убираются запись и её связи; дочерние подборки сохранятся отдельно.")},
         confirmButton={PrimaryAction(destructive=true,onClick={action {dao.deleteDirectory(kind,row.id,authorized);deletion=null}}) {Text("Удалить запись")}},
@@ -254,7 +254,7 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
 
 @Composable
 private fun DirectoryEditor(catalog: CatalogDatabase,kind: String,id: String,authorized: ()->Boolean,
-    onClose: ()->Unit,onSaved: ()->Unit,initialSeries:Boolean=false) {
+    onClose: ()->Unit,onSaved: (String)->Unit,initialSeries:Boolean=false) {
     val dao=catalog.relationsDao();val scope=rememberCoroutineScope()
     val notices=LocalArcanumNotices.current
     val actualId=remember(id) {id.ifEmpty {UUID.randomUUID().toString()}}
@@ -349,7 +349,7 @@ private fun DirectoryEditor(catalog: CatalogDatabase,kind: String,id: String,aut
                         requireCatalogAccess(authorized)
                     }
                 }
-                requireCatalogAccess(authorized);notices?.show("Сохранено");onSaved()
+                requireCatalogAccess(authorized);notices?.show("Сохранено");onSaved(catalogName(name))
             } catch(c: CancellationException) {throw c} catch(_: Exception) {error="Не удалось сохранить: проверьте имя, совпадения и вложенность."} finally {saving=false}}
         }) {Text("Сохранить")}},dismissButton={SecondaryAction(enabled=!saving,onClick=::close) {Text("Отмена")}})
     if(choosePortrait)PortraitPicker(catalog,authorized,onClose={choosePortrait=false},onChoose={portrait=it;dirty=true;choosePortrait=false})
