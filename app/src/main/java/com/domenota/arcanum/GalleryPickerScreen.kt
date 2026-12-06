@@ -52,6 +52,7 @@ import androidx.paging.PagingData
 import androidx.paging.LoadState
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.compose.itemKey
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.flowOf
 
 /**
@@ -144,15 +145,16 @@ internal fun GalleryPickerScreen(
         finally { loading = false }
     }
     val navScope=active?.copy(nameQuery=searchQuery)
+    val latestNavigationScope by rememberUpdatedState(navScope to permissionRevision)
     var navAnchor by remember(navScope,permissionRevision){mutableStateOf<Long?>(null)}
     var navRevision by remember(navScope,permissionRevision){mutableIntStateOf(0)}
     var navTotal by remember(navScope,permissionRevision){mutableIntStateOf(0)}
     var navRank by remember(navScope,permissionRevision){mutableIntStateOf(0)}
     var navBounds by remember(navScope,permissionRevision){mutableStateOf<Pair<java.time.LocalDate,java.time.LocalDate>?>(null)}
     val gridState=rememberLazyGridState()
-    fun navigate(target:GalleryNavigation?){if(isAuthorized() && target?.id!=null && target.id<Long.MAX_VALUE){navAnchor=target.id;navRank=target.rank;navTotal=target.total;navRevision++}}
+    fun navigate(target:GalleryNavigation?){if(latestNavigationScope==(navScope to permissionRevision) && isAuthorized() && target?.id!=null && target.id<Long.MAX_VALUE){navAnchor=target.id;navRank=target.rank;navTotal=target.total;navRevision++}}
     fun jumpRank(index:Int){val current=navScope ?: return;coroutineScope.launch{try{navigate(data.navigation(current,rank=index))}catch(c:CancellationException){throw c}catch(_:Exception){error=true}}}
-    fun openCalendar(){val current=navScope ?: return;coroutineScope.launch{try{val info=data.navigation(current,bounds=true);if(isAuthorized() && info?.firstMs!=null && info.lastMs!=null)navBounds=galleryDay(info.firstMs) to galleryDay(info.lastMs)}catch(c:CancellationException){throw c}catch(_:Exception){error=true}}}
+    fun openCalendar(){val current=navScope ?: return;coroutineScope.launch{try{val info=data.navigation(current,bounds=true);if(latestNavigationScope==(navScope to permissionRevision) && isAuthorized() && info?.firstMs!=null && info.lastMs!=null)navBounds=galleryDay(info.firstMs) to galleryDay(info.lastMs)}catch(c:CancellationException){throw c}catch(_:Exception){error=true}}}
     val mediaFlow = remember(data, active, reload, permissionRevision, showAlbums,searchQuery,navRevision) {
         val chosen = active?.copy(nameQuery=searchQuery)
         if (chosen == null || showAlbums) flowOf(PagingData.empty<ImportSource>())
@@ -168,8 +170,8 @@ internal fun GalleryPickerScreen(
             if(media.loadState.refresh is LoadState.NotLoading){navAnchor?.let{id->val index=media.itemSnapshotList.items.indexOfFirst{galleryUriId(it.uri)==id};if(index>=0){gridState.scrollToItem(index);navAnchor=null}}}
         }catch(c:CancellationException){throw c}catch(_:Exception){navTotal=0}
     }
-    LaunchedEffect(navScope,media,gridState){if(navScope!=null && data.supportsNavigation)snapshotFlow{gridState.firstVisibleItemIndex}.collect{index->
-        kotlinx.coroutines.delay(100);val id=if(index in 0 until media.itemCount)media.peek(index)?.uri?.let(::galleryUriId)else null
+    LaunchedEffect(navScope,media,gridState){if(navScope!=null && data.supportsNavigation)snapshotFlow{val i=gridState.firstVisibleItemIndex;if(i in 0 until media.itemCount)media.peek(i)?.uri?.let(::galleryUriId)else null}.collectLatest{id->
+        kotlinx.coroutines.delay(100)
         if(id!=null && isAuthorized())try{data.navigation(navScope,id=id)?.let{navRank=it.rank;navTotal=it.total}}catch(c:CancellationException){throw c}catch(_:Exception){}
     }}
     val refreshing = !showAlbums && media.loadState.refresh is LoadState.Loading

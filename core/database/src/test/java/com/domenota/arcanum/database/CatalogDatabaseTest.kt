@@ -85,4 +85,32 @@ class CatalogDatabaseTest {
         db.organizationDao().addTag(MediaTagEntity("m", "t"))
         assertEquals(1, db.organizationDao().tagIds("m").size)
     }
+
+    @Test fun renameLinkedTagKeepsIdentityAndSearchIndex() = runBlocking<Unit> {
+        installCatalogSearch(db.openHelper.writableDatabase)
+        val dao=db.relationsDao()
+        dao.saveTag("t","Природа",emptyList(),emptyList()){true}
+        for(id in listOf("a","b")){
+            db.mediaDao().insert(MediaEntity(id,"IMAGE","$id.bin","Фото","$id.jpg","image/jpeg",100,1))
+            db.organizationDao().addTag(MediaTagEntity(id,"t"))
+        }
+        assertEquals(2,db.mediaDao().libraryCount(LibraryQuery(text="Природа").build(true)))
+        dao.saveTag("t","Пейзаж",emptyList(),emptyList()){true}
+        assertEquals("Пейзаж",dao.tag("t")?.name)
+        assertEquals(2,db.mediaDao().libraryCount(LibraryQuery(text="Пейзаж").build(true)))
+        assertEquals(0,db.mediaDao().libraryCount(LibraryQuery(text="Природа").build(true)))
+        assertEquals(2,db.mediaDao().libraryCount(LibraryQuery(tagId="t").build(true)))
+        assertTrue(runCatching{dao.saveTag("t","Запрещено",emptyList(),emptyList()){false}}.isFailure)
+        assertEquals("Пейзаж",dao.tag("t")?.name)
+    }
+
+    @Test fun calendarRespectsScopeAndFindsClosestAvailableDate() = runBlocking<Unit> {
+        db.mediaDao().insert(MediaEntity("a","IMAGE","a.bin","Фото","a.jpg","image/jpeg",10,1000))
+        db.mediaDao().insert(MediaEntity("b","IMAGE","b.bin","Фото","b.jpg","image/jpeg",10,3000))
+        db.mediaDao().insert(MediaEntity("c","VIDEO","c.bin","Видео","c.mp4","video/mp4",10,2000))
+        val query=LibraryQuery(kind=LibraryKind.IMAGE)
+        assertEquals("a",db.mediaDao().libraryRows(query.dateBoundary(true)).single().id)
+        assertEquals("b",db.mediaDao().libraryRows(query.dateBoundary(false)).single().id)
+        assertEquals("b",db.mediaDao().libraryRows(query.nearestDate(2000,3000)).single().id)
+    }
 }

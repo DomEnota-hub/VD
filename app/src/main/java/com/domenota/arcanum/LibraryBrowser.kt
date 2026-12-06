@@ -5,6 +5,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.foundation.layout.*
@@ -150,6 +151,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     val additionalFilters=query.additionalFilterCount(categoryId,collectionId,personId,tagId,withoutCategory)
     val nestedContext=categoryId!=null || tagId!=null || collectionId!=null || personId!=null || withoutCategory
     val hasSearchConstraints=typed.isNotBlank() || kind!=LibraryKind.ALL || additionalFilters>0
+    val latestQuery by rememberUpdatedState(query)
     var anchor by remember(query){mutableStateOf<Pair<Int,String>?>(null)}
     var jumpRevision by remember(query){mutableIntStateOf(0)}
     var calendarBounds by remember(query){mutableStateOf<Pair<java.time.LocalDate,java.time.LocalDate>?>(null)}
@@ -157,8 +159,8 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     var navRank by remember(query){mutableIntStateOf(0)}
     val gridNavigator=remember(catalog,isAuthorized){LibraryNavigator(catalog,isAuthorized)}
     fun navDate(row:MediaEntity):Long=if(query.sort==LibrarySort.CREATED)row.createdAt ?: row.addedAt else if(query.scope==LibraryScope.TRASH)row.trashedAt ?: row.addedAt else row.addedAt
-    fun jumpRank(index:Int){scope.launch{try{requireCatalogAccess(isAuthorized);val target=gridNavigator.at(query,index) ?: return@launch;requireCatalogAccess(isAuthorized);anchor=index to target.id;jumpRevision++}catch(c:CancellationException){throw c}catch(_:Exception){error=true}}}
-    fun openCalendar(){scope.launch{try{requireCatalogAccess(isAuthorized);val first=catalog.mediaDao().libraryRows(query.dateBoundary(true)).firstOrNull() ?: return@launch;val last=catalog.mediaDao().libraryRows(query.dateBoundary(false)).firstOrNull() ?: return@launch;requireCatalogAccess(isAuthorized);calendarBounds=galleryDay(navDate(first)) to galleryDay(navDate(last))}catch(c:CancellationException){throw c}catch(_:Exception){error=true}}}
+    fun jumpRank(index:Int){scope.launch{try{requireCatalogAccess(isAuthorized);val target=gridNavigator.at(query,index) ?: return@launch;requireCatalogAccess(isAuthorized);if(latestQuery!=query)return@launch;anchor=index to target.id;jumpRevision++}catch(c:CancellationException){throw c}catch(_:Exception){error=true}}}
+    fun openCalendar(){scope.launch{try{requireCatalogAccess(isAuthorized);val first=catalog.mediaDao().libraryRows(query.dateBoundary(true)).firstOrNull() ?: return@launch;val last=catalog.mediaDao().libraryRows(query.dateBoundary(false)).firstOrNull() ?: return@launch;requireCatalogAccess(isAuthorized);if(latestQuery!=query)return@launch;calendarBounds=galleryDay(navDate(first)) to galleryDay(navDate(last))}catch(c:CancellationException){throw c}catch(_:Exception){error=true}}}
     val flow = remember(catalog, query,jumpRevision) {
         Pager(PagingConfig(pageSize = 60, prefetchDistance = 12, enablePlaceholders = false,
             maxSize = 240),initialKey=anchor?.first) {
@@ -168,12 +170,12 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     val media = flow.collectAsLazyPagingItems()
     LaunchedEffect(query,media.loadState.refresh,jumpRevision){
         if(!isAuthorized())return@LaunchedEffect
-        navTotal=catalog.mediaDao().libraryCount(query.build(count=true));requireCatalogAccess(isAuthorized)
+        try{val count=catalog.mediaDao().libraryCount(query.build(count=true));requireCatalogAccess(isAuthorized);navTotal=count}catch(c:CancellationException){throw c}catch(_:Exception){navTotal=0;return@LaunchedEffect}
         if(media.loadState.refresh is LoadState.NotLoading){anchor?.let{target->val i=media.itemSnapshotList.items.indexOfFirst{it.id==target.second};if(i>=0){gridState.scrollToItem(i);navRank=target.first;anchor=null}}}
     }
-    LaunchedEffect(query,media,gridState){snapshotFlow{gridState.firstVisibleItemIndex}.collect {index->
-        delay(100);val row=if(index in 0 until media.itemCount)media.peek(index) else null
-        if(row!=null && isAuthorized()){val pos=gridNavigator.position(query,row);navRank=(pos.first-1).coerceAtLeast(0);navTotal=pos.second}
+    LaunchedEffect(query,media,gridState){snapshotFlow{val i=gridState.firstVisibleItemIndex;if(i in 0 until media.itemCount)media.peek(i) else null}.collectLatest {row->
+        delay(100)
+        if(row!=null && isAuthorized())try{val pos=gridNavigator.position(query,row);if(isAuthorized() && latestQuery==query){navRank=(pos.first-1).coerceAtLeast(0);navTotal=pos.second}}catch(c:CancellationException){throw c}catch(_:Exception){}
     }}
     LaunchedEffect(query) {rangeMode=false;rangeAnchor=null;previewId=null}
     LaunchedEffect(selecting,viewing,selected,showFilters,editing,coverTarget,previewEnabled,annotationResults){if(selecting || viewing!=null || selected!=null || showFilters || editing!=null || coverTarget!=null || !previewEnabled || annotationResults)previewId=null}
@@ -482,7 +484,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
             }
         }
     }
-    calendarBounds?.takeIf{isAuthorized()}?.let{(first,last)->GalleryCalendar(first,last,{calendarBounds=null}){day->calendarBounds=null;scope.launch{try{val (start,end)=galleryDayBounds(day);requireCatalogAccess(isAuthorized);val target=catalog.mediaDao().libraryRows(query.nearestDate(start,end)).firstOrNull() ?: return@launch;val pos=gridNavigator.position(query,target);requireCatalogAccess(isAuthorized);if(pos.first>0){anchor=(pos.first-1) to target.id;jumpRevision++;notices?.show(galleryDateText(navDate(target)))}}catch(c:CancellationException){throw c}catch(_:Exception){error=true}}}}
+    calendarBounds?.takeIf{isAuthorized()}?.let{(first,last)->GalleryCalendar(first,last,{calendarBounds=null}){day->calendarBounds=null;scope.launch{try{val (start,end)=galleryDayBounds(day);requireCatalogAccess(isAuthorized);val target=catalog.mediaDao().libraryRows(query.nearestDate(start,end)).firstOrNull() ?: return@launch;val pos=gridNavigator.position(query,target);requireCatalogAccess(isAuthorized);if(latestQuery==query && pos.first>0){anchor=(pos.first-1) to target.id;jumpRevision++;notices?.show(galleryDateText(navDate(target)))}}catch(c:CancellationException){throw c}catch(_:Exception){error=true}}}}
     if(showFilters && isAuthorized()) LibraryFiltersSheet(catalog,query,isAuthorized,categoryId,collectionId,personId,tagId,
         onClose={showFilters=false},onApply={advanced=it;showFilters=false},fixedWithoutCategory=withoutCategory)
     viewing?.takeIf { isAuthorized() }?.let { item ->
