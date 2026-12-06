@@ -1,5 +1,9 @@
 package com.domenota.arcanum
 
+import android.text.format.Formatter
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.activity.compose.BackHandler
@@ -32,7 +36,8 @@ internal fun IncomingImportScreen(
     catalog: CatalogDatabase?=null,
     onConfirmSeries: (suspend (List<ImportSource>,ImportMode,Set<String>,ImportSeriesPlan)->Unit)?=null,
     onBatchConfirm: (suspend (List<ImportSource>,ImportMode,Set<String>,ImportSeriesPlan?,ImportDuplicatePolicy)->Unit)?=null,
-    onAssignedBatchConfirm:(suspend (List<ImportSource>,ImportMode,Set<String>,ImportSeriesPlan?,ImportDuplicatePolicy,ImportAssignments)->Unit)?=null
+    onAssignedBatchConfirm:(suspend (List<ImportSource>,ImportMode,Set<String>,ImportSeriesPlan?,ImportDuplicatePolicy,ImportAssignments)->Unit)?=null,
+    onAddFiles: (() -> Boolean)? = null
 ) {
     var selection by remember(request.id) { mutableStateOf<DocumentSelection?>(null) }
     var loading by remember(request.id) { mutableStateOf(true) }
@@ -42,7 +47,12 @@ internal fun IncomingImportScreen(
     var submitted by remember(request.id) { mutableStateOf(false) }
     var revision by remember(request.id) { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(request.id, revision, documents) {
+    val context = LocalContext.current
+    val notices = LocalArcanumNotices.current
+    val sourceRevision = request.revision
+    var resolvedRevision by remember(request.id) { mutableIntStateOf(-1) }
+    val editable = request.kind == IncomingImportKind.DOCUMENTS && onAddFiles != null
+    LaunchedEffect(request.id, revision, sourceRevision, documents) {
         loading = true
         failure = false
         selection = null
@@ -52,7 +62,10 @@ internal fun IncomingImportScreen(
             if (!isAuthorized()) throw ImportAccessDenied()
             val previous=request.draft.sourceIdentity
             if(previous!=null && previous!=resolved.accepted){request.draft.closeConfirmation();failure=true}
-            selection = resolved
+            if (request.revision == sourceRevision) {
+                selection = resolved
+                resolvedRevision = sourceRevision
+            }
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { failure = true }
         finally { loading = false }
@@ -60,7 +73,8 @@ internal fun IncomingImportScreen(
     BackHandler(enabled = !busy) {
         if (confirming) request.draft.closeConfirmation() else onCancel()
     }
-    val result = selection
+    val result = selection.takeIf { resolvedRevision == sourceRevision }
+    val canEdit = !busy && !submitted && !loading && !confirming && isAuthorized()
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(if (request.kind == IncomingImportKind.DOCUMENTS)
@@ -75,9 +89,34 @@ internal fun IncomingImportScreen(
                 Text(stringResource(R.string.import_retry))
             }
         }
+        if (editable) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    val summary = summarizeSources(result?.accepted.orEmpty())
+                    Text(pluralStringResource(R.plurals.import_selected_count, summary.count, summary.count),
+                        style = MaterialTheme.typography.titleMedium)
+                    if (result != null) Text(
+                        Formatter.formatFileSize(context, summary.knownBytes) +
+                            (if (summary.unknownCount > 0) " + ${summary.unknownCount} без размера" else "") +
+                            (if (summary.overflow) " (минимум)" else ""),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                }
+                OutlinedButton(onClick = {
+                    if (canEdit && onAddFiles?.invoke() != true)
+                        notices?.show(context.getString(R.string.import_picker_failed), true)
+                }, enabled = canEdit, shape = RoundedCornerShape(12.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                    modifier = Modifier.testTag("import_add_files")) {
+                    Icon(Icons.Outlined.Add, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Добавить")
+                }
+            }
+        }
         if (result != null) {
             val count = result.accepted.size
-            Text(pluralStringResource(R.plurals.import_selected_count, count, count))
+            if (!editable) Text(pluralStringResource(R.plurals.import_selected_count, count, count))
             if (result.temporaryUris.isNotEmpty())
                 Text(stringResource(R.string.import_temporary_warning), style = MaterialTheme.typography.bodySmall)
             if (result.rejected.isNotEmpty()) {
@@ -95,15 +134,54 @@ internal fun IncomingImportScreen(
                 }
             }
             if (count == 0) Text(stringResource(R.string.import_no_items))
-            LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+            LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(result.accepted, key = { it.uri }) { source ->
-                    Text(source.name, Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                        maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    HorizontalDivider()
+                    if (editable) {
+                        Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+                            Row(Modifier.fillMaxWidth().padding(start = 10.dp, top = 8.dp, bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surface) {
+                                    Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                                        Icon(when (source.kind) {
+                                            SourceKind.IMAGE -> Icons.Outlined.PhotoLibrary
+                                            SourceKind.VIDEO -> Icons.Outlined.PlayCircleOutline
+                                            SourceKind.PDF -> Icons.Outlined.Description
+                                        }, null, tint = MaterialTheme.colorScheme.primary)
+                                    }
+                                }
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(source.name, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.bodyMedium)
+                                    val kind = when (source.kind) {
+                                        SourceKind.IMAGE -> "Фото"
+                                        SourceKind.VIDEO -> "Видео"
+                                        SourceKind.PDF -> "PDF"
+                                    }
+                                    Text(kind + " · " + (source.size?.let { Formatter.formatFileSize(context, it) } ?: "Размер неизвестен"),
+                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                IconButton(onClick = { if (canEdit) request.excludeDocument(source.uri, isAuthorized) },
+                                    enabled = canEdit, modifier = Modifier.testTag("import_remove_file")) {
+                                    Icon(Icons.Outlined.Close, "Исключить ${source.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    } else {
+                        Text(source.name, Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        HorizontalDivider()
+                    }
                 }
             }
-            Button(onClick = { request.draft.sourceIdentity=result?.accepted;confirming = true }, enabled = !busy && !submitted && count > 0,
-                modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.import_continue)) }
+            Button(onClick = {
+                if (isAuthorized() && request.revision == sourceRevision) {
+                    request.draft.sourceIdentity=result.accepted
+                    confirming = true
+                }
+            }, enabled = !busy && !submitted && !loading && count > 0 && isAuthorized(),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Text(if (editable) "Настроить импорт" else stringResource(R.string.import_continue))
+            }
         }
     }
 
@@ -113,7 +191,7 @@ internal fun IncomingImportScreen(
                 busy = true
                 scope.launch {
                     try {
-                        if (!isAuthorized()) throw ImportAccessDenied()
+                        if (!isAuthorized() || request.revision != sourceRevision) throw ImportAccessDenied()
                         // The caller must consume request.id only after durable enqueue succeeds.
                         if(onAssignedBatchConfirm!=null)onAssignedBatchConfirm(result.accepted,mode,result.temporaryUris,plan,policy,assignments)
                         else if(onBatchConfirm!=null)onBatchConfirm(result.accepted,mode,result.temporaryUris,plan,policy)

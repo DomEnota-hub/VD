@@ -9,7 +9,7 @@ on:
       tier:
         description: Verification level (visual is manual only)
         type: choice
-        options: [fast, preview, import-preview, ui, integration, full, build, lint, core, app, visual]
+        options: [fast, preview, import-preview, documents-preview, ui, integration, full, build, lint, core, app, visual]
         default: build
         required: true
       scope:
@@ -35,6 +35,7 @@ jobs:
         contains(github.event.head_commit.message, '[ci full]') ||
         contains(github.event.head_commit.message, '[ci preview]') ||
         contains(github.event.head_commit.message, '[ci import-preview]') ||
+        contains(github.event.head_commit.message, '[ci documents-preview]') ||
         contains(github.event.head_commit.message, '[ci build]') ||
         contains(github.event.head_commit.message, '[ci lint]') ||
         contains(github.event.head_commit.message, '[ci core]') ||

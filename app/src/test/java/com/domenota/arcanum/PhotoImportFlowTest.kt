@@ -125,7 +125,7 @@ class PhotoImportFlowTest {
         assertEquals(0,queries.get());assertEquals(0,opens.get())
         unlock();waitText(title)
         assertEquals(0,opens.get())
-        compose.onNodeWithText("Продолжить").performClick()
+        compose.onNodeWithText("Настроить импорт").performClick()
         waitText("Добавление материалов")
         compose.onNodeWithTag("import_mode_COPY").performClick()
         compose.onNodeWithTag("import_confirm_batch").assertIsEnabled().performClick()

@@ -153,6 +153,10 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    private val additionalDocumentLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        importInbox.finishAdditionalDocuments(if (result.resultCode == Activity.RESULT_OK) result.data else null)
+    }
+
     private val screenPowerReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (!::security.isInitialized) return
@@ -397,6 +401,7 @@ class MainActivity : FragmentActivity() {
                             Box(Modifier.fillMaxSize().safeDrawingPadding()) {
                                 IncomingImportScreen(request, documents, ::canUseImportUi,
                                     onCancel = { importInbox.consume(request.id) },
+                                    onAddFiles = { openAdditionalDocuments(request.id) },
                                     onConfirm = { sources, mode, temporaryUris -> confirmDocumentImport(request, sources, mode, temporaryUris) },
                                     catalog=arcanum.catalog,onConfirmSeries={sources,mode,uris,plan->confirmDocumentImport(request,sources,mode,uris,plan)},
                                     onAssignedBatchConfirm={sources,mode,uris,plan,policy,assignments->confirmDocumentImport(request,sources,mode,uris,plan,policy,assignments)})
@@ -759,6 +764,17 @@ class MainActivity : FragmentActivity() {
         // On return the opaque result is shown only after a fresh authorized foreground.
         try { documentLauncher.launch(documentPickerIntent(allowMoveWrite=TransferAcceptance.EXTERNAL_SOURCE_REMOVAL)) }
         catch (_: Exception) { importNotice = R.string.import_picker_failed }
+    }
+
+    private fun openAdditionalDocuments(requestId: String): Boolean {
+        if (!importInbox.beginAdditionalDocuments(requestId, ::canUseImportUi)) return false
+        return try {
+            additionalDocumentLauncher.launch(documentPickerIntent(allowMoveWrite=TransferAcceptance.EXTERNAL_SOURCE_REMOVAL))
+            true
+        } catch (_: Exception) {
+            importInbox.finishAdditionalDocuments(null)
+            false
+        }
     }
 
     private suspend fun confirmDocumentImport(request: IncomingImport, sources: List<ImportSource>,

@@ -409,6 +409,20 @@ internal data class RejectedSource(val uri: String, val reason: SourceRejection)
 internal data class DocumentSelection(val accepted: List<ImportSource>, val rejected: List<RejectedSource>,
                                       val temporaryUris: Set<String> = emptySet())
 
+/** Merge independent picker results without merging their permission flags. */
+internal fun combineDocumentSelections(parts: List<DocumentSelection>): DocumentSelection {
+    val accepted = linkedMapOf<String, ImportSource>()
+    val rejected = linkedMapOf<String, RejectedSource>()
+    val temporary = mutableSetOf<String>()
+    for (part in parts) {
+        for (source in part.accepted) accepted[source.uri] = source
+        for (row in part.rejected) rejected[row.uri] = row
+        temporary += part.temporaryUris
+    }
+    return DocumentSelection(accepted.values.toList(), rejected.values.filterNot { it.uri in accepted },
+        temporary.intersect(accepted.keys))
+}
+
 /** Default picker remains read-only. Import may request optional exact document write grants; persist them only after explicit MOVE. */
 internal fun documentPickerIntent(allowMoveWrite: Boolean = false): Intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
     addCategory(Intent.CATEGORY_OPENABLE)
@@ -439,13 +453,13 @@ internal class DocumentSources(context: Context, private val isAuthorized: () ->
      * Called only after unlock, on RESULT_OK. Return temporary grants separately,
      * rather than promise recovery after process death. Never request write/delete.
      */
-    suspend fun readResult(data: Intent): DocumentSelection =
-        readSelection(data, fromShare = false)
+    suspend fun readResult(data: Intent, excluded: Set<String> = emptySet()): DocumentSelection =
+        readSelection(data, fromShare = false, excluded = excluded)
 
     suspend fun readShare(data: Intent): DocumentSelection =
         readSelection(data, fromShare = true)
 
-    private suspend fun readSelection(data: Intent, fromShare: Boolean): DocumentSelection =
+    private suspend fun readSelection(data: Intent, fromShare: Boolean, excluded: Set<String> = emptySet()): DocumentSelection =
         withContext(Dispatchers.IO) {
         requireAccess()
         val accepted = mutableListOf<ImportSource>()
@@ -455,6 +469,7 @@ internal class DocumentSources(context: Context, private val isAuthorized: () ->
         for (uri in uris) {
             requireAccess()
             val key = uri.toString()
+            if (key in excluded) continue
             if (uri.scheme != ContentResolver.SCHEME_CONTENT || uri.authority.isNullOrBlank()) {
                 rejected += RejectedSource(key, SourceRejection.INVALID_URI)
                 continue
