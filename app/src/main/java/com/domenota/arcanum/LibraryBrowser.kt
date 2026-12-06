@@ -333,7 +333,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
             AnnotationHub(catalog,isAuthorized,Modifier.weight(1f),context=query.copy(text=""),externalText=applied,onShare=onShare)
         } else {
         when (media.loadState.refresh) {
-            is LoadState.Loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
+            is LoadState.Loading -> if(media.itemCount==0)CatalogLoadingSkeleton(if(seriesContext)1 else columns,feed || seriesContext,Modifier.fillMaxWidth().weight(1f)) else Unit
             is LoadState.Error -> TextButton(onClick = { media.retry() }) {
                 Text(stringResource(R.string.import_retry))
             }
@@ -347,7 +347,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                     else->Icons.Outlined.GridView
                 }) }
         }
-        if(media.itemCount>0 || media.loadState.refresh !is LoadState.NotLoading) LazyVerticalGrid(columns = GridCells.Fixed(if (feed || seriesContext) 1 else columns), state=gridState, modifier = Modifier.fillMaxWidth().weight(1f),
+        if(media.itemCount>0) LazyVerticalGrid(columns = GridCells.Fixed(if (feed || seriesContext) 1 else columns), state=gridState, modifier = Modifier.fillMaxWidth().weight(1f),
             verticalArrangement = Arrangement.spacedBy(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(media.itemCount, key = media.itemKey { it.id }) { index ->
                 val item = media[index]

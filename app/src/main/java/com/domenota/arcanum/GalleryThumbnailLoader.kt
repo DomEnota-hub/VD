@@ -25,16 +25,18 @@ internal class GalleryThumbnailLoader(context: Context, private val isAuthorized
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
     }
 
-    suspend fun load(source: ImportSource): Bitmap? {
+    suspend fun load(source: ImportSource, measuredPixels:Int=192): Bitmap? {
+        val side=galleryThumbnailBucket(measuredPixels)
+        val key="${source.uri}|${source.size}|${source.name}|$side"
         if (Build.VERSION.SDK_INT < 29 || !isAuthorized()) return null
         return permits.withPermit {
             currentCoroutineContext().ensureActive()
             if (!isAuthorized()) return@withPermit null
-            cache.get(source.uri)?.let { return@withPermit it }
+            cache.get(key)?.let { return@withPermit it }
             val bitmap = try {
                 withContext(Dispatchers.IO) {
                     if (!isAuthorized()) null
-                    else resolver.loadThumbnail(Uri.parse(source.uri), Size(192, 192), null)
+                    else resolver.loadThumbnail(Uri.parse(source.uri), Size(side, side), null)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -43,10 +45,12 @@ internal class GalleryThumbnailLoader(context: Context, private val isAuthorized
             }
             currentCoroutineContext().ensureActive()
             if (!isAuthorized()) return@withPermit null
-            if (bitmap != null) cache.put(source.uri, bitmap)
+            if (bitmap != null) cache.put(key, bitmap)
             bitmap
         }
     }
 
     fun clear() = cache.evictAll()
 }
+
+internal fun galleryThumbnailBucket(pixels:Int):Int = listOf(192,320,384,512,640).firstOrNull{it>=pixels} ?: 640

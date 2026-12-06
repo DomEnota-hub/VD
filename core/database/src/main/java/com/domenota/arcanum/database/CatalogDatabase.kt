@@ -42,6 +42,7 @@ abstract class CatalogDatabase : RoomDatabase() {
                 .addCallback(object : Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) { installCatalogSearch(db) }
                     override fun onOpen(db: SupportSQLiteDatabase) {
+                        repairCatalogSearchTriggers(db)
                         installCatalogSearch(db)
                         db.execSQL("PRAGMA synchronous = EXTRA")
                         val sync = db.query("PRAGMA synchronous").use {

@@ -245,7 +245,7 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
         }
     }},confirmButton={TextButton(onClick={createType=false}){Text("Отмена")}})
     merge?.let {row->DirectoryMerge(catalog,kind,row,authorized,onClose={merge=null},onMerged={merge=null;selected=null;revision++})}
-    editor?.let { id -> DirectoryEditor(catalog,kind,id,authorized,onClose={editor=null},onSaved={editor=null;selected=null;revision++},initialSeries=initialSeries) }
+    editor?.let { id -> DirectoryEditor(catalog,kind,id,authorized,onClose={editor=null},onSaved={editor=null;revision++},initialSeries=initialSeries) }
     deletion?.let {row -> AlertDialog(onDismissRequest={deletion=null},title={Text("Удалить «${row.name}»?")},
         text={Text("Файлы не удаляются. Убираются запись и её связи; дочерние подборки сохранятся отдельно.")},
         confirmButton={TextButton(onClick={action {dao.deleteDirectory(kind,row.id,authorized);deletion=null}}) {Text("Удалить запись")}},
@@ -270,11 +270,12 @@ private fun DirectoryEditor(catalog: CatalogDatabase,kind: String,id: String,aut
     var ready by remember {mutableStateOf(id.isEmpty())};var saving by remember {mutableStateOf(false)}
     var error by remember {mutableStateOf<String?>(null)};var dirty by remember {mutableStateOf(false)}
     var discard by remember {mutableStateOf(false)}
+    var closing by remember {mutableStateOf(false)}
     val sameNames by remember(dao,kind,name,actualId) {
         if(kind=="PERSON" && name.isNotBlank())dao.matchingPersonNames(catalogKey(name),actualId)
         else kotlinx.coroutines.flow.flowOf(0)
     }.collectAsState(0)
-    fun close() {if(!saving) {if(dirty) discard=true else onClose()}}
+    fun close() {if(!saving && !closing) {if(dirty) discard=true else {closing=true;onClose()}}}
     LaunchedEffect(id,kind) {
         try {
             requireCatalogAccess(authorized)
@@ -288,7 +289,7 @@ private fun DirectoryEditor(catalog: CatalogDatabase,kind: String,id: String,aut
         } catch(c: CancellationException) {throw c} catch(_: Exception) {error="Не удалось прочитать запись"}
     }
     if(kind=="COLLECTION") LaunchedEffect(dao,parentTerm) {dao.collections(catalogKey(parentTerm),200,0).collect {if(authorized()) parents=it.filter {r->r.id!=actualId && r.kind=="PLAIN"}}}
-    if(!discard && !choosePortrait)AssignmentDialog(onDismissRequest=::close,compact=kind in setOf("TAG","PERSON","CATEGORY"),title={Text(if(id.isEmpty()) when(kind) {
+    if(!closing && !discard && !choosePortrait)AssignmentDialog(onDismissRequest=::close,compact=kind in setOf("TAG","PERSON","CATEGORY"),title={Text(if(id.isEmpty()) when(kind) {
         "TAG" -> "Новый тег"; "PERSON" -> "Новый человек"; "COLLECTION" -> "Новая коллекция"; else -> "Новая категория"
     } else when(kind) {
         "TAG" -> "Изменить тег"; "PERSON" -> "Изменить сведения"; "COLLECTION" -> "Изменить коллекцию"; else -> "Изменить категорию"
@@ -326,7 +327,7 @@ private fun DirectoryEditor(catalog: CatalogDatabase,kind: String,id: String,aut
                     OutlinedTextField(parentTerm,{parentTerm=it.take(120)},label={Text("Поиск родительской подборки")},singleLine=true)
                 }
             }
-            error?.let {Text(it,color=MaterialTheme.colorScheme.error)}
+            error?.let {ErrorNotice(it)}
         }},
         confirmButton={PrimaryAction(enabled=ready && !saving && name.isNotBlank(),onClick={
             saving=true
@@ -352,8 +353,7 @@ private fun DirectoryEditor(catalog: CatalogDatabase,kind: String,id: String,aut
             } catch(c: CancellationException) {throw c} catch(_: Exception) {error="Не удалось сохранить: проверьте имя, совпадения и вложенность."} finally {saving=false}}
         }) {Text("Сохранить")}},dismissButton={SecondaryAction(enabled=!saving,onClick=::close) {Text("Отмена")}})
     if(choosePortrait)PortraitPicker(catalog,authorized,onClose={choosePortrait=false},onChoose={portrait=it;dirty=true;choosePortrait=false})
-    if(discard) AlertDialog(onDismissRequest={discard=false},title={Text("Не сохранять изменения?")},
-        confirmButton={TextButton(onClick=onClose) {Text("Не сохранять")}},dismissButton={TextButton(onClick={discard=false}) {Text("Продолжить редактирование")}})
+    if(discard && !closing)DiscardChangesDialog(onDiscard={closing=true;onClose()},onContinue={if(!closing)discard=false})
 }
 
 @Composable

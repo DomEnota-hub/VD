@@ -172,8 +172,5 @@ internal fun PdfBookmarkEditor(catalog: CatalogDatabase,bookmark: PdfBookmarkEnt
 }
 @Composable
 internal fun DiscardAnnotationDialog(onDiscard: ()->Unit,onContinue: ()->Unit) {
-    AlertDialog(onDismissRequest=onContinue,title={Text("Не сохранять изменения?")},
-        text={Text("Изменения метки или закладки будут потеряны. Исходный материал не изменится.")},
-        confirmButton={TextButton(onClick=onDiscard){Text("Не сохранять")}},
-        dismissButton={TextButton(onClick=onContinue){Text("Продолжить редактирование")}})
+    DiscardChangesDialog(onDiscard,onContinue)
 }

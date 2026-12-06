@@ -1,0 +1,48 @@
+package com.domenota.arcanum
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
+
+@Composable internal fun ErrorNotice(message:String,modifier:Modifier=Modifier) {
+    val error=MaterialTheme.colorScheme.error
+    Surface(modifier.fillMaxWidth(),shape=RoundedCornerShape(12.dp),color=error.copy(alpha=.055f),
+        border=BorderStroke(1.dp,error.copy(alpha=.55f))) {
+        Row(Modifier.padding(12.dp),verticalAlignment=Alignment.Top,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+            Icon(Icons.Outlined.ErrorOutline,null,tint=error,modifier=Modifier.size(22.dp))
+            Text(message,Modifier.weight(1f),color=error,style=MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+@Composable internal fun DiscardChangesDialog(onDiscard:()->Unit,onContinue:()->Unit) {
+    Dialog(onDismissRequest=onContinue,properties=DialogProperties(securePolicy=SecureFlagPolicy.Inherit)) {
+        Surface(shape=RoundedCornerShape(20.dp),border=BorderStroke(1.dp,MaterialTheme.colorScheme.outlineVariant),
+            color=MaterialTheme.colorScheme.surface) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                    Icon(Icons.Outlined.Edit,null,tint=MaterialTheme.colorScheme.primary)
+                    Text("Отменить изменения?",style=MaterialTheme.typography.titleLarge)
+                }
+                Text("Несохранённые изменения будут потеряны.",color=MaterialTheme.colorScheme.onSurfaceVariant)
+                HorizontalDivider()
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically){
+                    TextButton(onClick=onDiscard,modifier=Modifier.weight(1f),colors=ButtonDefaults.textButtonColors(contentColor=MaterialTheme.colorScheme.error)){Text("Не сохранять")}
+                    PrimaryAction(onClick=onContinue,modifier=Modifier.weight(1f)){Text("Продолжить")}
+                }
+            }
+        }
+    }
+}

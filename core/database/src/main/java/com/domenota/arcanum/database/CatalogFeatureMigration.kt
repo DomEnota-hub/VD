@@ -81,7 +81,7 @@ fun installCatalogSearch(db: SupportSQLiteDatabase, rebuild: Boolean = false) {
     fun insert(where: String) = "INSERT INTO media_search(rowid,mediaId,body) SELECT m.rowid,m.id,$body FROM media m WHERE $where;"
     fun touch(ids: String): String {
         val now="(CAST(strftime('%s','now') AS INTEGER)*1000)"
-        return "INSERT OR IGNORE INTO view_states(mediaId,watched,viewedMillis,lastViewedAt,modifiedAt,pdfPage,pdfOffset,pdfZoom,pdfPanX,pdfPanY) SELECT id,0,0,0,$now,0,0,1,0,0 FROM media WHERE id IN ($ids);" +
+        return "INSERT OR IGNORE INTO view_states(mediaId,watched,viewedMillis,lastViewedAt,modifiedAt,pdfPage,pdfOffset,pdfZoom,pdfPanX,pdfPanY) SELECT id,0,0,0,$now,0,0,1,0,0 FROM media WHERE id IN ($ids) AND NOT EXISTS(SELECT 1 FROM view_states vs WHERE vs.mediaId=media.id);" +
             "UPDATE view_states SET modifiedAt=MAX(modifiedAt+1,$now) WHERE mediaId IN ($ids);"
     }
     fun annotationInsert(ids: String): String {
@@ -133,4 +133,22 @@ fun installCatalogSearch(db: SupportSQLiteDatabase, rebuild: Boolean = false) {
         db.execSQL("DELETE FROM media_search");db.execSQL(insert("1"))
         db.execSQL("DELETE FROM annotation_search");annotationInsert("SELECT id FROM media").split(';').filter {it.isNotBlank()}.forEach(db::execSQL)
     }
+}
+
+/** Repair installed trigger bodies atomically, without rebuilding or dropping user tables. */
+fun repairCatalogSearchTriggers(db:SupportSQLiteDatabase) {
+    val obsolete=db.query("SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name LIKE 'catalog_search_%'").use {cursor->
+        buildList {while(cursor.moveToNext()) {
+            val name=cursor.getString(0);val sql=cursor.getString(1).orEmpty()
+            if(name.matches(Regex("catalog_search_[a-z_]+_(insert|update|delete)")) &&
+                sql.contains("INSERT OR IGNORE INTO view_states") && !sql.contains("NOT EXISTS(SELECT 1 FROM view_states vs"))add(name)
+        }}
+    }
+    if(obsolete.isEmpty())return
+    db.beginTransaction()
+    try {
+        obsolete.forEach{db.execSQL("DROP TRIGGER IF EXISTS `$it`")}
+        installCatalogSearch(db)
+        db.setTransactionSuccessful()
+    }finally{db.endTransaction()}
 }

@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -326,14 +327,16 @@ internal fun GalleryPickerScreen(
 private fun GalleryTile(source: ImportSource, selected: Boolean, enabled: Boolean,
                         loader: GalleryThumbnailLoader?, onClick: () -> Unit) {
     // Reset immediately when identity changes; the old image must not label a new item.
+    var pixels by remember(source.uri){mutableStateOf(0)}
+    val bucket=galleryThumbnailBucket(pixels)
     var bitmap by remember(source.uri, loader) { mutableStateOf<android.graphics.Bitmap?>(null) }
-    LaunchedEffect(source.uri, loader) {
-        bitmap = loader?.load(source)
+    LaunchedEffect(source.uri, source.size, loader, bucket) {
+        if(pixels>0)bitmap = loader?.load(source,bucket)
     }
     Card(Modifier.fillMaxWidth().semantics { this.selected = selected; contentDescription = source.name }
         .clickable(enabled = enabled, role = Role.Checkbox, onClick = onClick),
         shape=RoundedCornerShape(10.dp),border=if(selected)BorderStroke(2.dp,MaterialTheme.colorScheme.primary) else null) {
-        Box(Modifier.fillMaxWidth().aspectRatio(1f).background(MaterialTheme.colorScheme.surfaceVariant)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1f).onSizeChanged{pixels=maxOf(it.width,it.height)}.background(MaterialTheme.colorScheme.surfaceVariant)) {
             val image = bitmap
             if (image != null) Image(image.asImageBitmap(), contentDescription = null,
                 modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)

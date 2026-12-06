@@ -36,16 +36,16 @@ fun AppSlider(
         enabled = enabled, valueRange = valueRange, onValueChangeFinished = onValueChangeFinished,
         thumb = { Box(Modifier.size(12.dp).background(color, CircleShape)) },
         track = { state ->
-            Canvas(Modifier.fillMaxWidth().height(4.dp)) {
+            Canvas(Modifier.fillMaxWidth().height(12.dp)) {
                 val fraction = ((state.value - valueRange.start) /
                     (valueRange.endInclusive - valueRange.start).coerceAtLeast(.0001f)).coerceIn(0f, 1f)
                 val from = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Ltr) 0f else size.width
                 val to = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Ltr) size.width else 0f
                 drawLine(inactiveColor, Offset(from, size.height / 2), Offset(to, size.height / 2),
-                    strokeWidth = size.height, cap = StrokeCap.Round)
+                    strokeWidth = 4.dp.toPx(), cap = StrokeCap.Round)
                 if (fraction > 0f) drawLine(color, Offset(from, size.height / 2),
                     Offset(from + (to - from) * fraction, size.height / 2),
-                    strokeWidth = size.height, cap = StrokeCap.Round)
+                    strokeWidth = 4.dp.toPx(), cap = StrokeCap.Round)
             }
         },
     )

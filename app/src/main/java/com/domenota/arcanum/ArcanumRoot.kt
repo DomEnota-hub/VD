@@ -183,13 +183,13 @@ fun ArcanumRoot(
                     val direct=destination==Destination.LIBRARY && onImportGallery!=null && onImportDocuments!=null
                     Column(horizontalAlignment=Alignment.End,verticalArrangement=Arrangement.spacedBy(10.dp)) {
                         androidx.compose.animation.AnimatedVisibility(importExpanded && direct) {
-                            Column(horizontalAlignment=Alignment.End,verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                            Column(Modifier.width(IntrinsicSize.Max),horizontalAlignment=Alignment.End,verticalArrangement=Arrangement.spacedBy(8.dp)) {
                                 ExtendedFloatingActionButton(onClick={importExpanded=false;onImportGallery?.invoke()},
-                                    icon={Icon(Icons.Outlined.PhotoLibrary,null)},text={Text("Галерея")},
+                                    icon={Icon(Icons.Outlined.PhotoLibrary,null)},text={Text("Галерея")},modifier=Modifier.fillMaxWidth(),
                                     containerColor=MaterialTheme.colorScheme.surface,contentColor=MaterialTheme.colorScheme.primary)
                                 ExtendedFloatingActionButton(onClick={importExpanded=false;onImportDocuments?.invoke()},
                                     icon={Icon(Icons.Outlined.FolderOpen,null)},text={Text("Файлы")},
-                                    modifier=Modifier.then(Modifier.testTag("import_source_files")),
+                                    modifier=Modifier.fillMaxWidth().testTag("import_source_files"),
                                     containerColor=MaterialTheme.colorScheme.surface,contentColor=MaterialTheme.colorScheme.primary)
                             }
                         }
@@ -223,8 +223,7 @@ fun ArcanumRoot(
                         }
                         if (catalogError) Text(stringResource(R.string.catalog_error), color = MaterialTheme.colorScheme.error)
                         else if (count == null) {
-                            CircularProgressIndicator()
-                            Text(stringResource(R.string.loading))
+                            StartupBrandLoading(Modifier.fillMaxWidth().weight(1f))
                         }
                         else {
                             val gate = libraryAuthorized

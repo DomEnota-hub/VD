@@ -163,8 +163,7 @@ internal fun MetadataEditor(item: MediaEntity, catalog: CatalogDatabase, authori
             val changed=requireNotNull(catalog.mediaDao().find(item.id));requireCatalogAccess(authorized);onSaved(changed)
         } catch(c: CancellationException) {throw c} catch(_: Exception) {failure="Не удалось сохранить. Возможно, карточка или имя изменились; закройте и откройте её заново."} finally {saving=false}}
     }) {Text("Сохранить")}},dismissButton={SecondaryAction(enabled=!saving,onClick=::close) {Text("Отмена")}})
-    if(discard) AlertDialog(onDismissRequest={discard=false},title={Text("Не сохранять изменения?")},
-        confirmButton={TextButton(onClick=onClose) {Text("Не сохранять")}},dismissButton={TextButton(onClick={discard=false}) {Text("Продолжить")}})
+    if(discard) DiscardChangesDialog(onDiscard=onClose,onContinue={discard=false})
 }
 
 @Composable
