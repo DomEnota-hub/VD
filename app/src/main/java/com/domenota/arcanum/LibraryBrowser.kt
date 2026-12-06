@@ -265,9 +265,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 placeholder={Text(stringResource(R.string.library_search))},
                 leadingIcon={Icon(Icons.Default.Search,null)},
                 singleLine=true,modifier=Modifier.weight(1f),shape=RoundedCornerShape(13.dp),
-                trailingIcon={IconButton(onClick={typed="";applied="";searchOpen=false;keyboard?.hide()}) {
-                    Icon(Icons.Default.Close,stringResource(R.string.import_clear))
-                }})
+                trailingIcon={SearchClear(typed){typed="";applied=""}})
         
         }
         if(additionalFilters>0) Row(verticalAlignment=Alignment.CenterVertically) {

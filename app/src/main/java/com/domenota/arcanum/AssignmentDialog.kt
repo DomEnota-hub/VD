@@ -162,7 +162,7 @@ private fun ExpandedAssignmentRow(kind:String,id:String,name:String,selected:Boo
 
 /** One request per observed page size; effects re-arm only when results advance. */
 @Composable
-private fun AutoLoadAssignmentTail(state:androidx.compose.foundation.lazy.LazyListState,
+internal fun AutoLoadAssignmentTail(state:androidx.compose.foundation.lazy.LazyListState,
     count:Int,enabled:Boolean,more:(()->Unit)?,searchKey:String){
     val latest by androidx.compose.runtime.rememberUpdatedState(more)
     LaunchedEffect(state,count,enabled,more!=null,searchKey){

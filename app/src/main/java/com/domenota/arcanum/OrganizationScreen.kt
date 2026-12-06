@@ -70,7 +70,7 @@ internal fun OrganizationScreen(catalog: CatalogDatabase, tags: Boolean, authori
         }
     } else Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(term, { term = it.take(120) }, label = { Text("Поиск") },
-            singleLine = true, modifier = Modifier.fillMaxWidth())
+            singleLine = true, modifier = Modifier.fillMaxWidth(),trailingIcon={SearchClear(term){term=""}})
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         else if (failed) ErrorNotice("Не удалось загрузить справочник")
         else if (rows.isEmpty()) Text(if (term.isNotBlank()) "Ничего не найдено"

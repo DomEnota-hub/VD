@@ -140,6 +140,8 @@ internal fun ImportQueueScreen(
     val serviceError by runtime.error.collectAsState()
     val execution by runtime.execution.collectAsState()
     var summaryGeneration by remember(selected){mutableLongStateOf(-1L)}
+    var summaryRevision by remember(selected){mutableIntStateOf(-1)}
+    var summaryMoveBusy by remember(selected){mutableStateOf<Boolean?>(null)}
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
@@ -179,7 +181,7 @@ internal fun ImportQueueScreen(
         }catch(c:CancellationException){throw c}
         catch(_:Exception){error=true}
     }
-    LaunchedEffect(dao, selected, revision, execution.generation) {
+    LaunchedEffect(dao, selected, revision, execution.generation,moveBusy) {
         val id = selected ?: return@LaunchedEffect
         val generation=execution.generation
         try {
@@ -196,7 +198,7 @@ internal fun ImportQueueScreen(
                     summary = value
                     nextMove = pending
                     retainable = keep
-                    summaryGeneration=generation
+                    summaryGeneration=generation;summaryRevision=revision;summaryMoveBusy=moveBusy
                 }
                 delay(1000)
             }
@@ -254,7 +256,7 @@ internal fun ImportQueueScreen(
         } else {
             val active = runs.firstOrNull { it.batchId == id }
             val value = summary
-            val settled=summaryGeneration==execution.generation && execution.idle(id) && active==null && !moveBusy
+            val settled=summaryGeneration==execution.generation && summaryRevision==revision && summaryMoveBusy==moveBusy && execution.idle(id) && active==null && !moveBusy
             val starting=id in execution.starting
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
@@ -278,7 +280,7 @@ internal fun ImportQueueScreen(
                                 style=MaterialTheme.typography.bodySmall)
                         }
                         val total=value.knownSourceBytes
-                        val completed=value.totalCount>0 && value.completedCount==value.totalCount
+                        val completed=settled && value.totalCount>0 && value.completedCount==value.totalCount
                         val fraction=if(value.unknownSizeCount==0 && total>0)(copied.toDouble()/total.toDouble()).toFloat() else if(value.totalCount>0) handled.toFloat()/value.totalCount else null
                         TransferSummaryRing(fraction,completed,when {
                             completed && settled -> if(value.mode=="MOVE")"Перенос завершён" else "Импорт завершён"
@@ -386,22 +388,22 @@ internal fun ImportQueueScreen(
                         }
                         if(item.seriesIssue!=null)ErrorNotice("Номер не назначен")
                         if (item.state == "FAILED" || (item.state == "CATALOG_COMMITTED" && item.errorCode != null)) {
-                            CatalogAction(Icons.Outlined.Refresh,stringResource(R.string.import_retry),enabled=!busy && active==null){action {onRetry(id,item.id)}}
+                            CatalogAction(Icons.Outlined.Refresh,stringResource(R.string.import_retry),enabled=!busy && settled){action {onRetry(id,item.id)}}
                         }
                         if (item.state == "FAILED" && item.errorCode in setOf("SOURCE_PERMISSION", "SOURCE_UNAVAILABLE")) {
-                            TextButton(onClick = { if (isAuthorized()) onRegrant(item) }, enabled = !busy && active == null) {
+                            TextButton(onClick = { if (isAuthorized()) onRegrant(item) }, enabled = !busy && settled) {
                                 Text(stringResource(R.string.import_regrant))
                             }
                         }
                         if (item.state == "DUPLICATE_PENDING") {
                             TextButton(onClick = { if (isAuthorized()) duplicateDecision = item },
-                                enabled = !busy && active == null && value?.runState == "READY") {
+                                enabled = !busy && settled && value?.runState == "READY") {
                                 Text(stringResource(R.string.import_keep_both))
                             }
                         }
                         if(onSkipDuplicate!=null && TransferAcceptance.PRIVATE_SOURCE_REMOVAL &&
                             (item.state=="DUPLICATE_SKIPPING" || (item.state=="DUPLICATE_PENDING" && item.errorCode in setOf("DUPLICATE_ACTIVE","DUPLICATE_IN_TRASH")))) {
-                            TextButton(enabled=!busy && active==null && value?.runState=="READY",onClick={if(isAuthorized())duplicateSkip=item}) {
+                            TextButton(enabled=!busy && settled && value?.runState=="READY",onClick={if(isAuthorized())duplicateSkip=item}) {
                                 Text(if(item.state=="DUPLICATE_SKIPPING")"Завершить пропуск" else "Пропустить дубликат")
                             }
                         }

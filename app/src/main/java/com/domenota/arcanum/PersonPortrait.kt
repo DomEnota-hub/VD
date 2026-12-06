@@ -169,7 +169,7 @@ internal class PersonPortraitStore(context: Context,private val authorized: ()->
                     }
                     PrimaryAction(onClick={cropping=true},enabled=ready!=null && !loading,modifier=Modifier.fillMaxWidth()){Text("Использовать кадр")}
                 } else {
-                    if(search || term.isNotBlank())OutlinedTextField(term,{term=it.take(120)},placeholder={Text("Поиск в медиатеке")},singleLine=true,modifier=Modifier.fillMaxWidth())
+                    if(search || term.isNotBlank())OutlinedTextField(term,{term=it.take(120)},placeholder={Text("Поиск в медиатеке")},singleLine=true,modifier=Modifier.fillMaxWidth(),trailingIcon={SearchClear(term){term=""}})
                     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                         FilterChip(kind==LibraryKind.IMAGE,{kind=LibraryKind.IMAGE},{Text("Фото")})
                         FilterChip(kind==LibraryKind.VIDEO,{kind=LibraryKind.VIDEO},{Text("Видео")})

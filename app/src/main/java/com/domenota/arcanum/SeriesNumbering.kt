@@ -105,15 +105,15 @@ internal fun SeriesPickerDialog(catalog: CatalogDatabase,authorized: ()->Boolean
     val scope=rememberCoroutineScope()
     var term by remember {mutableStateOf("")}
     var limit by remember(term){mutableIntStateOf(50)}
-    var rows by remember {mutableStateOf(emptyList<DirectoryRow>())}
-    var ready by remember {mutableStateOf(false)}
+    var rows by remember(term) {mutableStateOf(emptyList<DirectoryRow>())}
+    var ready by remember(term) {mutableStateOf(false)}
     var failed by remember {mutableStateOf(false)}
     var creating by remember {mutableStateOf(false)}
     var layout by remember {mutableStateOf("SEASONS")}
     val normalized=catalogKey(term)
     LaunchedEffect(catalog,term,limit) {
         try {
-            ready=false;failed=false
+            failed=false
             dao.seriesDirectory(normalized,limit,0).collect {
                 requireCatalogAccess(authorized);rows=it;ready=true
             }
@@ -125,20 +125,22 @@ internal fun SeriesPickerDialog(catalog: CatalogDatabase,authorized: ()->Boolean
     AssignmentDialog(onDismissRequest={if(!creating)onClose()},title={Text("Выбрать цикл")},
         text={Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
             OutlinedTextField(term,{term=it.take(120);ready=false},
-                label={Text("Поиск цикла")},singleLine=true,enabled=!creating,modifier=Modifier.fillMaxWidth())
+                label={Text("Поиск цикла")},singleLine=true,enabled=!creating,modifier=Modifier.fillMaxWidth(),trailingIcon={SearchClear(term,!creating){term="";ready=false}})
+            val listState=androidx.compose.foundation.lazy.rememberLazyListState()
+            LaunchedEffect(term){listState.scrollToItem(0)}
+            AutoLoadAssignmentTail(listState,rows.size,ready && !creating && !failed && authorized(),
+                if(rows.size==limit && limit<Int.MAX_VALUE){{limit=(limit.toLong()+50).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()}} else null,term)
             Box(Modifier.fillMaxWidth().height(180.dp)) {
                 if(!ready && !failed)CircularProgressIndicator(Modifier.align(androidx.compose.ui.Alignment.Center))
                 if(failed)ErrorNotice("Не удалось загрузить или сохранить цикл")
-                if(ready)LazyColumn(Modifier.fillMaxSize()) {
+                if(ready)LazyColumn(Modifier.fillMaxSize(),state=listState) {
                     itemsIndexed(rows,key={_,row->row.id}) {_,row->
                         TextButton(onClick={if(authorized() && !creating)onSelect(row.id)},
                             modifier=Modifier.fillMaxWidth(),enabled=!creating) {Text(row.name,maxLines=2)}
                     }
                 }
             }
-            if(rows.size==limit && limit<Int.MAX_VALUE)TextButton(enabled=ready && !creating,onClick={
-                limit=(limit.toLong()+50).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-            }){Text("Показать ещё")}
+
             if(canCreate) {
                 SettingsChoiceRow("Структура",layout,listOf("SEASONS" to "По сезонам",
                     "SEQUENCE" to "Последовательный список"),!creating){layout=it}

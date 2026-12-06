@@ -11,7 +11,7 @@ internal data class ImportExecutionSnapshot(val generation:Long=0,val starting:S
 
 /** Small process-local execution registry. It contains no source names, bytes or URI grants. */
 internal class ImportRuntime(private val diagnosticArea: DiagnosticArea = DiagnosticArea.IMPORT,
-    private val diagnostic: () -> DiagnosticJournal? = { null },private val clock:()->Long=android.os.SystemClock::elapsedRealtime) {
+    private val clock:()->Long=android.os.SystemClock::elapsedRealtime,private val diagnostic: () -> DiagnosticJournal? = { null }) {
     private val active = linkedMapOf<String, RunningImport>()
     private val stopping = mutableSetOf<String>()
     private val mutableRuns = MutableStateFlow<List<RunningImport>>(emptyList())
@@ -25,7 +25,7 @@ internal class ImportRuntime(private val diagnosticArea: DiagnosticArea = Diagno
     @Synchronized fun beginStart(batchId:String):Boolean{
         expireStarts()
         if(batchId in pending || active.values.any{it.batchId==batchId} || pending.size>=32)return false
-        pending[batchId]=clock();publishExecution();return true
+        pending[batchId]=clock();if(mutableError.value?.batchId==batchId)mutableError.value=null;publishExecution();return true
     }
     @Synchronized fun expireStarts(){
         val now=clock();val expired=pending.filterValues{now<it || now-it>=60_000L}.keys.toList()

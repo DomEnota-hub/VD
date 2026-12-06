@@ -59,7 +59,7 @@ internal fun AnnotationHub(catalog: CatalogDatabase,authorized: ()->Boolean,modi
         current=media
     }}
     Column(modifier,verticalArrangement=Arrangement.spacedBy(4.dp)) {
-        if(externalText==null)OutlinedTextField(typed,{typed=it.take(200)},placeholder={Text("Поиск закладок")},leadingIcon={Icon(Icons.Outlined.Search,null)},shape=RoundedCornerShape(13.dp),singleLine=true,modifier=Modifier.fillMaxWidth())
+        if(externalText==null)OutlinedTextField(typed,{typed=it.take(200)},placeholder={Text("Поиск закладок")},leadingIcon={Icon(Icons.Outlined.Search,null)},trailingIcon={SearchClear(typed){typed="";applied="";offset=0}},shape=RoundedCornerShape(13.dp),singleLine=true,modifier=Modifier.fillMaxWidth())
         Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
             FilterChip(selected=favorite,onClick={favorite=!favorite},label={Text("Избранное")})
             var menu by remember {mutableStateOf(false)}

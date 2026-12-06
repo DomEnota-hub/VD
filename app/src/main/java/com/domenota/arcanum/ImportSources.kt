@@ -145,12 +145,16 @@ internal class GallerySources(context: Context, private val isAuthorized: () -> 
     /** Read current metadata under current provider grants; never trust a retained URI as a grant. */
     suspend fun revalidate(sources:List<ImportSource>):List<ImportSource> = withContext(Dispatchers.IO){
         val valid=ArrayList<ImportSource>()
+        val available=scopes()
         for(source in sources){
             requireAccess()
             try{
                 requireGalleryGrant(source.kind)
                 val uri=Uri.parse(source.uri)
-                val current=resolver.query(uri,arrayOf("_display_name","mime_type","_size"),null,null,null)?.use{cursor->
+                val allowed=available.any{scope->scope.kind==source.kind && ContentUris.withAppendedId(collection(scope),galleryUriId(source.uri) ?: -1L)==uri}
+                if(!allowed)continue
+                val flags=buildList{if(Build.VERSION.SDK_INT>=29)add("is_pending = 0");if(Build.VERSION.SDK_INT>=30)add("is_trashed = 0")}.joinToString(" AND ").ifBlank{null}
+                val current=resolver.query(uri,arrayOf("_display_name","mime_type","_size"),flags,null,null)?.use{cursor->
                     if(!cursor.moveToFirst())null else {
                         val name=cursor.stringOrNull(0);val mime=cursor.stringOrNull(1)
                         if(name.isNullOrBlank() || mime==null || sourceKind(mime)!=source.kind)null
@@ -248,8 +252,9 @@ internal class GallerySources(context: Context, private val isAuthorized: () -> 
     private fun sortedCursor(q:SortedQuery,partition:String?,extra:String?=null,extraArgs:List<String> = emptyList(),
         order:String=q.order):Cursor {
         val where=listOfNotNull(q.where,partition?.let{"($it)"},extra?.let{"($it)"}).joinToString(" AND ")
+        val actualOrder=if(partition!=null && partition==q.unknown && order==q.order)"_id "+q.order.substringAfterLast(' ') else order
         return resolver.query(collection(q.scope),arrayOf("_id","_display_name","mime_type","_size","date_added"),
-            where,(q.args+extraArgs).toTypedArray(),order) ?: error("Gallery sort unavailable")
+            where,(q.args+extraArgs).toTypedArray(),actualOrder) ?: error("Gallery sort unavailable")
     }
     private fun partitions(q:SortedQuery):List<String?> = if(q.known==null)listOf(null) else listOf(q.known,q.unknown)
     private fun validSortedRow(cursor:Cursor,scope:GalleryScope):ImportSource?{
@@ -267,13 +272,12 @@ internal class GallerySources(context: Context, private val isAuthorized: () -> 
                 total+=cursor.count.toLong()
                 if(skipped>=cursor.count){skipped-=cursor.count;return@use}
                 if(remaining>0 && cursor.moveToPosition(skipped)){
-                    var scanned=0
                     do{
                         requireAccess()
                         // The SQL predicate and returned metadata must agree.
                         val row=validSortedRow(cursor,scope)
                         if(row!=null)items+=row
-                        scanned++;remaining--
+                        remaining--
                     }while(remaining>0 && cursor.moveToNext())
                 }
                 skipped=0
@@ -304,10 +308,27 @@ internal class GallerySources(context: Context, private val isAuthorized: () -> 
                     if(rank!=null && rank>=base && rank<total && cursor.moveToPosition((rank-base).toInt())){
                         foundId=cursor.getLong(0);foundDate=date(cursor);foundRank=rank
                     }else if(targetId!=null){
-                        // Stream metadata only, without collecting all IDs.
-                        while(cursor.moveToNext()){
-                            requireAccess()
-                            if(cursor.getLong(0)==targetId){foundId=targetId;foundDate=date(cursor);foundRank=(base+cursor.position).coerceAtMost(Int.MAX_VALUE.toLong()).toInt();break}
+                        val target=sortedCursor(q,partition,"_id=?",listOf(targetId.toString())).use{row->
+                            if(!row.moveToFirst())null else {
+                                val key=when(scope.sort){GallerySort.NAME->row.getString(1);GallerySort.SIZE->row.getLong(3).toString();else->row.getLong(4).toString()}
+                                Triple(row.getLong(0),date(row),key)
+                            }
+                        }
+                        if(target!=null){
+                            val mode=requireNotNull(scope.sort)
+                            val compare=if(mode.descending.xor(scope.reverse))">" else "<"
+                            val col=if(mode==GallerySort.NAME)"_display_name COLLATE NOCASE" else mode.column
+                            val idOnly=partition!=null && partition==q.unknown
+                            val preceding=if(idOnly)"_id $compare ?" else "$col $compare ? OR ($col = ? AND _id $compare ?)"
+                            val values=if(idOnly)listOf(target.first.toString()) else listOf(target.third,target.third,target.first.toString())
+                            val position=try{sortedCursor(q,partition,preceding,values).use{it.count}}
+                                catch(e:CancellationException){throw e}
+                                catch(_:Exception){
+                                    var index=-1
+                                    while(cursor.moveToNext()){requireAccess();if(cursor.getLong(0)==targetId){index=cursor.position;break}}
+                                    index
+                                }
+                            if(position>=0){foundId=target.first;foundDate=target.second;foundRank=(base+position).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()}
                         }
                     }
                 }

@@ -97,6 +97,7 @@ internal fun GalleryPickerScreen(
     LaunchedEffect(term) { kotlinx.coroutines.delay(220); searchQuery=term.trim() }
     var reload by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(true) }
+    var validatedRevision by remember(data){mutableStateOf<Int?>(null)}
     var bulkJob by remember { mutableStateOf<Job?>(null) }
     var bulkCount by remember { mutableIntStateOf(0) }
     var confirming by owner::confirming
@@ -114,7 +115,8 @@ internal fun GalleryPickerScreen(
     }
 
     LaunchedEffect(data, permissionRevision) {
-        // A permission change may revoke previously selected media. Force reselection.
+        // Recheck all retained sources when the authorized route is mounted or grants change.
+        validatedRevision=null
         val oldBulk = bulkJob
         oldBulk?.cancel()
         oldBulk?.join()
@@ -141,8 +143,9 @@ internal fun GalleryPickerScreen(
                 if(valid==previous)confirming=wasConfirming || owner.sourceIdentity==previous
                 else {owner.closeConfirmation();error=true}
             }
+            validatedRevision=permissionRevision
         } catch (cancelled: CancellationException) { throw cancelled }
-        catch (_: Exception) { error = true }
+        catch (_: Exception) { selection.clear();owner.closeConfirmation();error = true }
         finally { loading = false }
     }
 
@@ -192,7 +195,7 @@ internal fun GalleryPickerScreen(
         if(id!=null && isAuthorized())try{data.navigation(navScope,id=id)?.let{navRank=it.rank;navTotal=it.total}}catch(c:CancellationException){throw c}catch(_:Exception){}
     }}
     val refreshing = !showAlbums && media.loadState.refresh is LoadState.Loading
-    val busy = loading || refreshing || bulkJob != null || submitting || term.trim()!=searchQuery
+    val busy = loading || refreshing || bulkJob != null || submitting || term.trim()!=searchQuery || validatedRevision!=permissionRevision
     fun cancelOrBack() {
         when {
             submitting -> Unit
@@ -351,7 +354,7 @@ internal fun GalleryPickerScreen(
     }
 
     }
-    if (confirming) {
+    if (confirming && validatedRevision==permissionRevision && !loading && isAuthorized()) {
         fun submit(mode: ImportMode,plan: ImportSeriesPlan?,policy:ImportDuplicatePolicy=ImportDuplicatePolicy.ASK,assignments:ImportAssignments=ImportAssignments()) {
             if (!submitting) {
                 submitting = true
