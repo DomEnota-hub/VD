@@ -1,5 +1,11 @@
 package com.domenota.arcanum
 
+import androidx.compose.foundation.lazy.rememberLazyListState
+
+import androidx.compose.foundation.lazy.items
+
+import androidx.compose.foundation.lazy.LazyColumn
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
@@ -188,16 +194,13 @@ private fun FilterGroup(catalog: CatalogDatabase,kind: String,include: Set<Strin
     }
     OutlinedTextField(term,{term=it.take(120)},singleLine=true,modifier=Modifier.fillMaxWidth(),
         placeholder={Text(if(kind=="TAG")"Поиск тегов" else "Поиск людей")},leadingIcon={Icon(Icons.Outlined.Search,null)},trailingIcon={SearchClear(term){term=""}})
-    val filterScroll=rememberScrollState()
-    LaunchedEffect(term){filterScroll.scrollTo(0)}
-    LaunchedEffect(term,rows.size,limit,failure){
-        if(!failure && rows.size==limit && limit<Int.MAX_VALUE){
-            androidx.compose.runtime.snapshotFlow{filterScroll.maxValue!=Int.MAX_VALUE && filterScroll.maxValue-filterScroll.value<=96}.first{it}
-            if(authorized())limit=(limit.toLong()+16).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-        }
-    }
-    Column(Modifier.heightIn(max=240.dp).verticalScroll(filterScroll)) {
-        rows.forEach {row->
+    val filterScroll=rememberLazyListState()
+    LaunchedEffect(term){filterScroll.scrollToItem(0)}
+    val more=rows.size==limit && limit<Int.MAX_VALUE && !failure
+    AutoLoadAssignmentTail(filterScroll,rows.size,authorized() && !failure,
+        if(more){{limit=(limit.toLong()+16).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()}} else null,term)
+    LazyColumn(Modifier.heightIn(max=240.dp),state=filterScroll) {
+        items(rows,key={it.id}) {row->
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
                 Row(Modifier.weight(1f).heightIn(min=48.dp).clickable(enabled=authorized()){toggleFilterTag(row.id,include,exclude,false).let{(yes,no)->onChange(yes,no,mode)}},
                     verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -211,8 +214,8 @@ private fun FilterGroup(catalog: CatalogDatabase,kind: String,include: Set<Strin
             }
         }
 
-        if(failure)ErrorNotice("Не удалось загрузить")
-        else if(rows.isEmpty() && term.isNotBlank())Text("Нет совпадений",style=MaterialTheme.typography.bodySmall)
+        if(failure)item(key="error"){ErrorNotice("Не удалось загрузить")}
+        else if(rows.isEmpty() && term.isNotBlank())item(key="empty"){Text("Нет совпадений",style=MaterialTheme.typography.bodySmall)}
     }
     if(include.size>=2)Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
         FilterChip(mode==MatchMode.ALL,{if(authorized())onChange(include,exclude,MatchMode.ALL)},{Text("Все выбранные")})

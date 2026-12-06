@@ -87,7 +87,7 @@ internal fun DirectoryMaterialPicker(catalog:CatalogDatabase,kind:String,group:D
                         }
                     }
                 }
-                if(searchOpen || term.isNotBlank()) OutlinedTextField(term,{term=it.take(200)},singleLine=true,placeholder={Text("Поиск")},modifier=Modifier.fillMaxWidth(),enabled=!busy)
+                if(searchOpen || term.isNotBlank()) OutlinedTextField(term,{term=it.take(200)},singleLine=true,placeholder={Text("Поиск")},modifier=Modifier.fillMaxWidth(),enabled=!busy,trailingIcon={SearchClear(term,!busy){term=""}})
                 if(!serial)Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
                     LibraryKind.entries.filter{kind=="TAG" || it!=LibraryKind.PDF}.forEach{option->
                         FilterChip(mediaKind==option,{mediaKind=option},{Text(when(option){LibraryKind.ALL->"Все";LibraryKind.IMAGE->"Фото";LibraryKind.VIDEO->"Видео";LibraryKind.PDF->"PDF"})},enabled=!busy)

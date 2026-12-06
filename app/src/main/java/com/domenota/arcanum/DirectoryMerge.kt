@@ -40,7 +40,7 @@ internal fun DirectoryMerge(catalog: CatalogDatabase,kind: String,source: Direct
     }
     ArcanumAlertDialog(onDismissRequest={if(!busy)onClose()},title={Text("Объединить «${source.name}»")},text={Column {
         Text("Выберите основную запись. Её ID и имя сохранятся; запись «${source.name}» после переноса связей будет удалена.",style=MaterialTheme.typography.bodySmall)
-        OutlinedTextField(term,{term=it.take(120)},label={Text("Поиск основной записи")},singleLine=true,enabled=!busy)
+        OutlinedTextField(term,{term=it.take(120)},label={Text("Поиск основной записи")},singleLine=true,enabled=!busy,trailingIcon={SearchClear(term,!busy){term=""}})
         LazyColumn(Modifier.heightIn(max=160.dp)) {items(rows,key={it.id}) {row->
             TextButton(enabled=!busy,onClick={target=row}) {Text((if(target?.id==row.id)"✓ " else "")+row.name)}
         }}

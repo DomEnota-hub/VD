@@ -51,7 +51,7 @@ internal fun PdfSearchPanel(pdf: NativePdfSession,pages: Int,authorized: ()->Boo
     }
     Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         Text("Поиск в документе",style=MaterialTheme.typography.titleLarge)
-        OutlinedTextField(query,{generation++;job?.cancel();job=null;query=it.take(200);rows=emptyList();started=false;done=false},singleLine=true,label={Text("Текст")},modifier=Modifier.fillMaxWidth())
+        OutlinedTextField(query,{generation++;job?.cancel();job=null;query=it.take(200);rows=emptyList();started=false;done=false},singleLine=true,label={Text("Текст")},modifier=Modifier.fillMaxWidth(),trailingIcon={SearchClear(query){generation++;job?.cancel();job=null;query="";rows=emptyList();started=false;done=false;failed=false}})
         Row {
             CatalogAction(Icons.Outlined.Search,"Найти",enabled=query.isNotBlank() && job?.isActive!=true){search(true)}
             if(job?.isActive==true)CatalogAction(Icons.Outlined.Close,"Остановить"){generation++;job?.cancel();job=null}

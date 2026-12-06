@@ -159,3 +159,6 @@ UI run 47495577716: local SDK preparation succeeded, 35/36 tests passed; the rem
 
 ## App dependency recovery (05.12.2026)
 Run 47517176279 (CI145): Core passed; App 184 invocations, 153 failures all at Robolectric MavenArtifactFetcher before test logic. The SDK preparation previously applied only to UI. App and UI now share bounded preparation and run with the pinned local Robolectric SDK directory offline. Do not retry failed assertions or exclude tests. Retry only preparation; unavailable dependencies fail explicitly before executing the suite. No production changes. Retry App only; Core remains evidence for the unchanged core tree.
+
+## Explicit import-preview scope (Preview.17)
+[ci import-preview] or manual tier import-preview/all: release Build and existing release privacy/audit plus App selected import classes only (listed in tools/ci_stage.sh), shared SDK, UI-001 and host QA. For an explicitly requested narrow import-state iteration; no full Lint/Core/UI/emulator. Does not change [ci build], [ci preview], [ci app], [ci integration] or [ci full] coverage. Report exact scope and distinguish from full acceptance.

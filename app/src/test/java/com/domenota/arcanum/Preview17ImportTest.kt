@@ -61,6 +61,6 @@ class Preview17ImportTest{
         val next=pager.load(PagingSource.LoadParams.Append(requireNotNull(first.nextKey),100,false)) as PagingSource.LoadResult.Page<Long,ImportSource>
         val last=pager.load(PagingSource.LoadParams.Append(requireNotNull(next.nextKey),100,false)) as PagingSource.LoadResult.Page<Long,ImportSource>
         assertEquals(listOf(0,100,200),requested);assertEquals(rows,first.data+next.data+last.data);assertNull(last.nextKey)
-        assertEquals(100L,last.prevKey)
+        assertEquals(100L,requireNotNull(last.prevKey))
     }
 }
