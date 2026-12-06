@@ -13,6 +13,7 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -22,7 +23,7 @@ import androidx.compose.ui.window.SecureFlagPolicy
 
 @Composable internal fun ErrorNotice(message:String,modifier:Modifier=Modifier,onDismiss:(()->Unit)?=null) {
     val error=MaterialTheme.colorScheme.error
-    Surface(modifier.fillMaxWidth(),shape=RoundedCornerShape(12.dp),color=error.copy(alpha=.055f),
+    Surface(modifier.fillMaxWidth(),shape=RoundedCornerShape(12.dp),color=lerp(MaterialTheme.colorScheme.surface,error,.10f),
         border=BorderStroke(1.dp,error.copy(alpha=.55f))) {
         Row(Modifier.padding(12.dp),verticalAlignment=Alignment.Top,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
             Icon(Icons.Outlined.ErrorOutline,null,tint=error,modifier=Modifier.size(22.dp))

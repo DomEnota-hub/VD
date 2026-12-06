@@ -14,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import kotlinx.coroutines.delay
 
 internal data class ArcanumNotice(val id:Long,val text:String,val error:Boolean)
@@ -30,7 +31,7 @@ internal val LocalArcanumNotices=compositionLocalOf<ArcanumNotices?>{null}
 @Composable internal fun BoxScope.ArcanumNoticeHost(state:ArcanumNotices){
     val current=state.current
     val previous=state.previous
-    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().safeDrawingPadding().imePadding().padding(horizontal=16.dp,vertical=18.dp),contentAlignment=Alignment.BottomCenter){
+    Box(Modifier.align(Alignment.BottomCenter).zIndex(10f).fillMaxWidth().safeDrawingPadding().imePadding().padding(horizontal=16.dp,vertical=18.dp),contentAlignment=Alignment.BottomCenter){
         previous?.let{old->key(old.id){
             val transition=remember{Animatable(0f)}
             LaunchedEffect(old.id){transition.animateTo(1f,tween(260));state.retire(old.id)}

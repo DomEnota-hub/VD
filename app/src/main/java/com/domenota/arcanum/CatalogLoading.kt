@@ -10,6 +10,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -29,7 +30,7 @@ import kotlinx.coroutines.delay
     Box(modifier,contentAlignment=Alignment.Center) {
         Box(Modifier.size(116.dp).graphicsLayer{alpha=.14f*pulse;scaleX=.9f+.1f*pulse;scaleY=scaleX}
             .background(MaterialTheme.colorScheme.primary,CircleShape))
-        Image(painterResource(R.drawable.arcanum_logo),"Arcanum",Modifier.size(86.dp))
+        Image(painterResource(R.drawable.arcanum_logo),"Arcanum",Modifier.size(86.dp).clip(CircleShape))
     }
 }
 @Composable internal fun CatalogLoadingSkeleton(columns:Int,feed:Boolean,modifier:Modifier=Modifier) {

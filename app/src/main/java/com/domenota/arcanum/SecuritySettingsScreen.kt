@@ -3,7 +3,9 @@ package com.domenota.arcanum
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import android.os.Build
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -50,14 +52,15 @@ internal fun SecuritySettingsScreen(
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment=Alignment.CenterHorizontally) {
                 Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Outlined.Shield,null,tint=MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(stringResource(R.string.security_current_mode), style = MaterialTheme.typography.bodySmall)
                 }
-                Text(stringResource(modeTitle), style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(modeTitle), modifier=Modifier.fillMaxWidth(), textAlign=TextAlign.Center, style = MaterialTheme.typography.titleLarge)
                 OutlinedButton(onClick = security::beginChange, enabled = enabled,
-                    modifier = Modifier.fillMaxWidth()) {
+                    border=BorderStroke(1.dp,MaterialTheme.colorScheme.primary.copy(alpha=if(enabled) .65f else .25f)),
+                    shape=MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
                         Box(Modifier.size(24.dp)) { Icon(Icons.Outlined.Shield,null,Modifier.size(22.dp)); Surface(Modifier.align(Alignment.BottomEnd).size(12.dp),shape=androidx.compose.foundation.shape.CircleShape,color=MaterialTheme.colorScheme.surface) { Icon(Icons.Outlined.Settings,null,Modifier.fillMaxSize()) } };Spacer(Modifier.width(8.dp));Text(stringResource(R.string.security_change_mode))
                     }
                 if (access.mode.isProtected) Button(onClick = lock, enabled = enabled,

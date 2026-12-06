@@ -47,7 +47,7 @@ internal fun ArcanumMenu(expanded:Boolean,onDismissRequest:()->Unit,
 
 @Composable
 internal fun ArcanumMenuRow(label:String,selected:Boolean,onClick:()->Unit,
-    leading:@Composable ()->Unit,enabled:Boolean=true,choice:Boolean=true) {
+    leading:@Composable ()->Unit,enabled:Boolean=true,choice:Boolean=true,showLeading:Boolean=true) {
     val tint=if(selected)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
         .background(if(selected)Color(0xFF39331F) else Color.Transparent)
@@ -55,7 +55,7 @@ internal fun ArcanumMenuRow(label:String,selected:Boolean,onClick:()->Unit,
         .clickable(enabled=enabled,role=if(choice)Role.RadioButton else Role.Button,onClick=onClick)
         .heightIn(min=48.dp).padding(horizontal=12.dp,vertical=8.dp),
         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-        CompositionLocalProvider(LocalContentColor provides tint){Box(Modifier.size(24.dp),contentAlignment=Alignment.Center){leading()}}
+        if(showLeading)CompositionLocalProvider(LocalContentColor provides tint){Box(Modifier.size(24.dp),contentAlignment=Alignment.Center){leading()}}
         Text(label,Modifier.weight(1f),color=if(enabled)tint else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodyMedium)
         Box(Modifier.size(20.dp),contentAlignment=Alignment.Center) {

@@ -45,7 +45,7 @@ internal fun SettingsChoiceRow(title: String,value: String,values: List<Pair<Str
             }
             ArcanumMenu(expanded=open,onDismissRequest={open=false}) {
                 values.forEach {(id,label)->
-                    ArcanumMenuRow(label,value==id,{open=false;if(enabled)onChange(id)},leading={Icon(Icons.Outlined.RadioButtonUnchecked,null)},enabled=enabled)
+                    ArcanumMenuRow(label,value==id,{open=false;if(enabled)onChange(id)},leading={},enabled=enabled,showLeading=false)
                 }
             }
         }

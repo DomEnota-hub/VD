@@ -1,6 +1,9 @@
 package com.domenota.arcanum
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.outlined.MoreVert
+import kotlin.random.Random
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,6 +25,14 @@ import com.domenota.arcanum.database.*
 import com.domenota.arcanum.designsystem.AppSlider
 import kotlinx.coroutines.*
 
+internal fun randomCoverPosition(duration:Long,current:Long,random:Random=Random.Default):Long? {
+    if(duration<=0)return null
+    if(duration==1L)return 0L
+    val previous=current.coerceIn(0,duration-1)
+    val sample=random.nextLong(duration-1)
+    return if(sample>=previous)sample+1 else sample
+}
+
 @Composable internal fun VideoCoverEditor(item:MediaEntity,initialPosition:Long?,catalog:CatalogDatabase,authorized:()->Boolean,onClose:()->Unit,onSaved:(MediaEntity)->Unit) {
     if(!authorized())return
     val context=LocalContext.current
@@ -39,6 +50,7 @@ import kotlinx.coroutines.*
     var busy by remember{mutableStateOf(false)}
     var discard by remember{mutableStateOf(false)}
     var closing by remember{mutableStateOf(false)}
+    var coverMenu by remember(item.id){mutableStateOf(false)}
     val samples=remember(item.id,duration){if(duration>0)List(6){last/5*it+(last%5*it)/5}.distinct() else emptyList()}
     val sampleImages=remember(item.id){mutableStateMapOf<Long,Bitmap>()}
     LaunchedEffect(item.id,samples){
@@ -57,7 +69,16 @@ import kotlinx.coroutines.*
     if(!closing && !discard)ProtectedFullscreenWindow(onDismissRequest=::close){
         Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background){
             Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
-                Row(verticalAlignment=Alignment.CenterVertically){IconButton(onClick=::close,enabled=!busy){Icon(Icons.Outlined.ArrowBack,"Назад")};Text("Миниатюра видео",style=MaterialTheme.typography.titleLarge)}
+                Row(verticalAlignment=Alignment.CenterVertically){
+                    IconButton(onClick=::close,enabled=!busy){Icon(Icons.Outlined.ArrowBack,"Назад")}
+                    Text("Миниатюра видео",style=MaterialTheme.typography.titleLarge,modifier=Modifier.weight(1f))
+                    Box {
+                        IconButton(onClick={coverMenu=true},enabled=!busy){Icon(Icons.Outlined.MoreVert,"Действия")}
+                        ArcanumMenu(coverMenu,{coverMenu=false}){
+                            ArcanumMenuAction("Автоматическая миниатюра",{coverMenu=false;automatic=true;position=0L;dirty=true},{Icon(Icons.Outlined.MoreVert,null)})
+                        }
+                    }
+                }
                 Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(14.dp)).background(Color.Black),contentAlignment=Alignment.Center){
                     frame?.let{Image(it.asImageBitmap(),null,Modifier.fillMaxSize(),contentScale=ContentScale.Fit)}
                     if(readyAt==null && !error)CircularProgressIndicator()
@@ -72,13 +93,15 @@ import kotlinx.coroutines.*
                 if(duration>0)AppSlider(position.toFloat(),{choose(it.toLong())},Modifier.fillMaxWidth(),enabled=!busy,valueRange=0f..last.coerceAtLeast(1).toFloat())
                 Row(verticalAlignment=Alignment.CenterVertically){
                     Text(galleryVideoClock(position));Spacer(Modifier.weight(1f))
-                    TextButton(onClick={choose(position-1000)},enabled=!busy && duration>0){Text("−1 с")}
-                    TextButton(onClick={choose(position+1000)},enabled=!busy && duration>0){Text("+1 с")}
+                    val border=BorderStroke(1.dp,MaterialTheme.colorScheme.primary.copy(alpha=if(!busy && duration>0) .55f else .2f))
+                    OutlinedButton(onClick={choose(position-1000)},enabled=!busy && duration>0,modifier=Modifier.heightIn(min=48.dp),shape=RoundedCornerShape(12.dp),border=border,contentPadding=PaddingValues(horizontal=10.dp)){Text("−1 с")}
+                    Spacer(Modifier.width(6.dp))
+                    OutlinedButton(onClick={choose(position+1000)},enabled=!busy && duration>0,modifier=Modifier.heightIn(min=48.dp),shape=RoundedCornerShape(12.dp),border=border,contentPadding=PaddingValues(horizontal=10.dp)){Text("+1 с")}
                     Spacer(Modifier.weight(1f));Text(galleryVideoClock(duration))
                 }
                 HorizontalDivider()
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
-                    SecondaryAction(onClick={automatic=true;position=0L;dirty=true},enabled=!busy){Text("Автоматически")}
+                    SecondaryAction(onClick={randomCoverPosition(duration,position)?.let(::choose)},enabled=!busy && duration>0){Text("Случайно")}
                     PrimaryAction(onClick={
                         busy=true;scope.launch{
                             try{val result=VideoPresentationStore.save(context,catalog,item,if(automatic)null else position,if(automatic)null else frame,authorized);closing=true;onSaved(result)}
