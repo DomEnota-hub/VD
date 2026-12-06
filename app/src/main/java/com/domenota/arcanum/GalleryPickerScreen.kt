@@ -238,7 +238,7 @@ internal fun GalleryPickerScreen(
         }
 
         if (error) {
-            Text(stringResource(R.string.import_read_error), color = MaterialTheme.colorScheme.error)
+            ErrorNotice(stringResource(R.string.import_read_error))
             CatalogAction(Icons.Outlined.Refresh,stringResource(R.string.import_retry),enabled=!busy && active!=null){reload++}
         }
 
@@ -430,7 +430,7 @@ internal fun ImportConfirmationDialog(summary: SourceSummary, busy: Boolean,
         })
         return
     }
-    AlertDialog(onDismissRequest = { if (!busy) onDismiss() },
+    ArcanumAlertDialog(onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(stringResource(R.string.import_confirmation)) },
         text = {
             Column(Modifier.heightIn(max=480.dp).verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -483,12 +483,12 @@ internal fun ImportConfirmationDialog(summary: SourceSummary, busy: Boolean,
             }
         },
         confirmButton = {
-            Button(onClick = { if(onBatchConfirm!=null)onBatchConfirm(mode,plan,policy) else if(plan!=null)requireNotNull(onPlanConfirm).invoke(mode,plan) else onConfirm(mode) },
+            PrimaryAction(onClick = { if(onBatchConfirm!=null)onBatchConfirm(mode,plan,policy) else if(plan!=null)requireNotNull(onPlanConfirm).invoke(mode,plan) else onConfirm(mode) },
                 enabled = !busy && summary.count > 0 && (seriesId==null || plan!=null) && (mode!=ImportMode.MOVE || sources.isEmpty() || !TransferAcceptance.EXTERNAL_SOURCE_REMOVAL || preflight!=null),modifier=Modifier.testTag("import_confirm_batch")) {
                 Text(if(mode==ImportMode.MOVE)"Переместить" else "Копировать")
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) {
+        dismissButton = { SecondaryAction(onClick = onDismiss, enabled = !busy) {
             Text(stringResource(R.string.import_cancel))
         } })
 

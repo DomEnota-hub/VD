@@ -306,7 +306,7 @@ private fun MlCatalogInfo(item: MediaEntity,catalog: CatalogDatabase,authorized:
                 ViewerMetadataField.PEOPLE to people.joinToString(", "){it.name})
         } catch(c: CancellationException){throw c}catch(_: Exception){error=true}
     }
-    AlertDialog(onDismissRequest=onClose,title={Text("Сведения")},text={
+    ArcanumAlertDialog(onDismissRequest=onClose,title={Text("Сведения")},text={
         Column(Modifier.heightIn(max=400.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
             Text(item.originalName)
             if(item.title!=item.originalName)Text(item.title)
@@ -332,7 +332,7 @@ private fun MlCatalogInfo(item: MediaEntity,catalog: CatalogDatabase,authorized:
                 }
             }
             if(relations==null && !error)CircularProgressIndicator()
-            if(error)Text("Не удалось загрузить сведения",color=MaterialTheme.colorScheme.error)
+            if(error)ErrorNotice("Не удалось загрузить сведения")
         }
-    },confirmButton={TextButton(onClick=onClose){Text("Закрыть")}})
+    },confirmButton={PrimaryAction(onClick=onClose){Text("Закрыть")}})
 }

@@ -66,7 +66,7 @@ internal fun IncomingImportScreen(
         }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (failure) {
-            Text(stringResource(R.string.import_read_error), color = MaterialTheme.colorScheme.error)
+            ErrorNotice(stringResource(R.string.import_read_error))
             TextButton(onClick = { revision++ }, enabled = !busy && !loading && result == null) {
                 Text(stringResource(R.string.import_retry))
             }
@@ -77,8 +77,7 @@ internal fun IncomingImportScreen(
             if (result.temporaryUris.isNotEmpty())
                 Text(stringResource(R.string.import_temporary_warning), style = MaterialTheme.typography.bodySmall)
             if (result.rejected.isNotEmpty()) {
-                Text(stringResource(R.string.import_rejected_count, result.rejected.size),
-                    color = MaterialTheme.colorScheme.error)
+                ErrorNotice(stringResource(R.string.import_rejected_count, result.rejected.size))
                 result.rejected.groupingBy { it.reason }.eachCount().forEach { (reason, amount) ->
                     val label = when (reason) {
                         SourceRejection.INVALID_URI -> R.string.import_reject_uri

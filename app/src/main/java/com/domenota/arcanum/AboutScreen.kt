@@ -104,7 +104,7 @@ internal fun AboutScreen(authorized:()->Boolean,journal:DiagnosticJournal?,onExp
                                 AboutRow(noticeLabel(name),Icons.Outlined.Description){if(authorized())asset=name}
                             }
                         }
-                        if(names.isEmpty())item {Text("Сведения не найдены в этой сборке.",color=MaterialTheme.colorScheme.error)}
+                        if(names.isEmpty())item {ErrorNotice("Сведения не найдены в этой сборке.")}
                     }
                 }
             }

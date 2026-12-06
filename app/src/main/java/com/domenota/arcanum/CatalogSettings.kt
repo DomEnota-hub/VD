@@ -191,7 +191,7 @@ internal fun CatalogStorage(catalog: CatalogDatabase,authorized: ()->Boolean,mod
     }
     Column(modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         val groups=rows
-        if(failed)Text("Не удалось получить статистику",color=MaterialTheme.colorScheme.error)
+        if(failed)ErrorNotice("Не удалось получить статистику")
         else if(groups==null)Text("Загрузка…")
         else {
             fun size(bytes: Long)=Formatter.formatFileSize(context,bytes)
@@ -247,9 +247,9 @@ internal fun CatalogStorage(catalog: CatalogDatabase,authorized: ()->Boolean,mod
             message?.let {Text(it,style=MaterialTheme.typography.bodySmall)}
         }
     }
-    if(confirmClear) AlertDialog(onDismissRequest={confirmClear=false},
+    if(confirmClear) ArcanumAlertDialog(onDismissRequest={confirmClear=false},
         title={Text("Очистить миниатюры?")},
         text={Text("Удалить только кэш миниатюр?")},
-        confirmButton={TextButton(onClick={confirmClear=false;refresh(clear=true)}) {Text("Очистить")}},
-        dismissButton={TextButton(onClick={confirmClear=false}) {Text("Отмена")}})
+        confirmButton={PrimaryAction(onClick={confirmClear=false;refresh(clear=true)}) {Text("Очистить")}},
+        dismissButton={SecondaryAction(onClick={confirmClear=false}) {Text("Отмена")}})
 }

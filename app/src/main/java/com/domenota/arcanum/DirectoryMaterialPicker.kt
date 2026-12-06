@@ -93,7 +93,7 @@ internal fun DirectoryMaterialPicker(catalog:CatalogDatabase,kind:String,group:D
                         FilterChip(mediaKind==option,{mediaKind=option},{Text(when(option){LibraryKind.ALL->"Все";LibraryKind.IMAGE->"Фото";LibraryKind.VIDEO->"Видео";LibraryKind.PDF->"PDF"})},enabled=!busy)
                     }
                 }
-                if(failed)Text("Не удалось выполнить операцию",color=MaterialTheme.colorScheme.error)
+                if(failed)ErrorNotice("Не удалось выполнить операцию")
                 }
                 LazyVerticalGrid(GridCells.Adaptive(104.dp),Modifier.weight(1f),horizontalArrangement=Arrangement.spacedBy(4.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
                     items(paged.itemCount,key=paged.itemKey{it.id}){index->

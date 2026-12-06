@@ -213,7 +213,7 @@ internal fun ImportQueueScreen(
                 modifier = Modifier.weight(1f))
         }
         if (error) {
-            Text(stringResource(R.string.import_read_error), color = MaterialTheme.colorScheme.error)
+            ErrorNotice(stringResource(R.string.import_read_error))
             CatalogAction(Icons.Outlined.Refresh,stringResource(R.string.import_retry)){error=false;revision++}
         }
         val id = selected
@@ -250,8 +250,7 @@ internal fun ImportQueueScreen(
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
             Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-            if (serviceError?.batchId == id) Text(stringResource(R.string.import_service_error),
-                color = MaterialTheme.colorScheme.error)
+            if (serviceError?.batchId == id) ErrorNotice(stringResource(R.string.import_service_error))
             if (value != null) {
                 val handled = value.completedCount + value.retainedCount + value.failedCount + value.skippedCount
                 Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(14.dp)) {
@@ -370,8 +369,7 @@ internal fun ImportQueueScreen(
                                 Text(stringResource(importStatus(item, value?.mode)), style = MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
-                        if(item.seriesIssue!=null)Text("Номер не назначен",
-                            style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.error)
+                        if(item.seriesIssue!=null)ErrorNotice("Номер не назначен")
                         if (item.state == "FAILED" || (item.state == "CATALOG_COMMITTED" && item.errorCode != null)) {
                             CatalogAction(Icons.Outlined.Refresh,stringResource(R.string.import_retry),enabled=!busy && active==null){action {onRetry(id,item.id)}}
                         }
@@ -406,7 +404,7 @@ internal fun ImportQueueScreen(
                             Column(Modifier.weight(1f)) {
                                 Text(item.originalName,maxLines=1,overflow=TextOverflow.Ellipsis)
                                 Text(stringResource(importStatus(item,value?.mode)),style=MaterialTheme.typography.bodySmall)
-                                if(item.seriesIssue!=null)Text("Номер не назначен",color=MaterialTheme.colorScheme.error)
+                                if(item.seriesIssue!=null)ErrorNotice("Номер не назначен")
                             }
                         }
                     }
@@ -418,43 +416,43 @@ internal fun ImportQueueScreen(
         }
     }
     skipDecision?.let { expected ->
-        AlertDialog(onDismissRequest = { skipDecision = null },
+        ArcanumAlertDialog(onDismissRequest = { skipDecision = null },
             title = { Text("Оставить исходник?") },
             text = { Text("${expected.originalName}\n\nФайл останется и в исходной папке, и в Аркануме. Очередь продолжится; этот файл не будет засчитан как перемещённый.") },
-            confirmButton = { TextButton(onClick = {
+            confirmButton = { PrimaryAction(onClick = {
                 skipDecision = null
                 if (onSkipMove != null) action { onSkipMove(expected) }
             }) { Text("Оставить и продолжить") } },
-            dismissButton = { TextButton(onClick = { skipDecision = null }) { Text("Отмена") } })
+            dismissButton = { SecondaryAction(onClick = { skipDecision = null }) { Text("Отмена") } })
     }
-    if(cancelRemainder)AlertDialog(onDismissRequest={cancelRemainder=false},title={Text("Отменить необработанные файлы?")},
+    if(cancelRemainder)ArcanumAlertDialog(destructive=true,onDismissRequest={cancelRemainder=false},title={Text("Отменить необработанные файлы?")},
         text={Text("Файлы, которые ещё не начали обрабатываться, будут исключены из очереди. Уже сохранённые материалы, исходники и частичные файлы останутся.")},
-        confirmButton={TextButton(onClick={
+        confirmButton={PrimaryAction(destructive=true,onClick={
             cancelRemainder=false
             val id=selected
             if(id!=null && onCancelQueued!=null)action {onCancelQueued(id)}
-        }){Text("Отменить остаток")}},dismissButton={TextButton(onClick={cancelRemainder=false}){Text("Назад")}})
+        }){Text("Отменить остаток")}},dismissButton={SecondaryAction(onClick={cancelRemainder=false}){Text("Назад")}})
     duplicateSkip?.let {expected->
         var allSkip by remember(expected){mutableStateOf(false)}
-        AlertDialog(onDismissRequest={duplicateSkip=null},title={Text("Пропустить дубликат?")},
+        ArcanumAlertDialog(onDismissRequest={duplicateSkip=null},title={Text("Пропустить дубликат?")},
             text={Column {Text("Проверенная существующая копия и внешний исходник останутся. Будет удалена только лишняя внутренняя копия из этой очереди.")
                 if(onRemainingDuplicates!=null && ImportPolicyStore(context).read(expected.batchId)==ImportDuplicatePolicy.ASK)Row(verticalAlignment=Alignment.CenterVertically){Checkbox(allSkip,{allSkip=it});Text("Для остальных дубликатов этой операции")}
             }},
-            confirmButton={TextButton(onClick={duplicateSkip=null;if(allSkip && onRemainingDuplicates!=null)action {onRemainingDuplicates(expected,ImportDuplicatePolicy.SKIP)} else if(onSkipDuplicate!=null)action {onSkipDuplicate(expected)}}){Text("Пропустить")}},
-            dismissButton={TextButton(onClick={duplicateSkip=null}){Text("Назад")}})
+            confirmButton={PrimaryAction(onClick={duplicateSkip=null;if(allSkip && onRemainingDuplicates!=null)action {onRemainingDuplicates(expected,ImportDuplicatePolicy.SKIP)} else if(onSkipDuplicate!=null)action {onSkipDuplicate(expected)}}){Text("Пропустить")}},
+            dismissButton={SecondaryAction(onClick={duplicateSkip=null}){Text("Назад")}})
     }
     duplicateDecision?.let { expected ->
-        AlertDialog(onDismissRequest = { duplicateDecision = null },
+        ArcanumAlertDialog(onDismissRequest = { duplicateDecision = null },
             title = { Text(stringResource(R.string.import_keep_both)) },
             text = { Column {Text(stringResource(R.string.import_keep_both_notice))
                 if(onRemainingDuplicates!=null && ImportPolicyStore(context).read(expected.batchId)==ImportDuplicatePolicy.ASK)Row(verticalAlignment=Alignment.CenterVertically){Checkbox(applyAll,{applyAll=it});Text("Для остальных дубликатов этой операции")}
             } },
             confirmButton = {
-                Button(onClick = { duplicateDecision = null; action { if(applyAll && onRemainingDuplicates!=null)onRemainingDuplicates(expected,ImportDuplicatePolicy.KEEP_BOTH) else onKeepBoth(expected) } }, enabled = !busy) {
+                PrimaryAction(onClick = { duplicateDecision = null; action { if(applyAll && onRemainingDuplicates!=null)onRemainingDuplicates(expected,ImportDuplicatePolicy.KEEP_BOTH) else onKeepBoth(expected) } }, enabled = !busy) {
                     Text(stringResource(R.string.import_keep_both))
                 }
             },
-            dismissButton = { TextButton(onClick = { duplicateDecision = null }) {
+            dismissButton = { SecondaryAction(onClick = { duplicateDecision = null }) {
                 Text(stringResource(R.string.import_cancel))
             } })
     }

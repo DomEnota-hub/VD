@@ -221,7 +221,7 @@ fun ArcanumRoot(
                             importNotice?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }
                             importPanel?.invoke()
                         }
-                        if (catalogError) Text(stringResource(R.string.catalog_error), color = MaterialTheme.colorScheme.error)
+                        if (catalogError) ErrorNotice(stringResource(R.string.catalog_error))
                         else if (count == null) {
                             StartupBrandLoading(Modifier.fillMaxWidth().weight(1f))
                         }

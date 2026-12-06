@@ -112,9 +112,9 @@ internal fun AnnotationHub(catalog: CatalogDatabase,authorized: ()->Boolean,modi
         }
     }
     editing?.takeIf {authorized()}?.let {MetadataEditor(it,catalog,authorized,onClose={editing=null},onSaved={changed->current=changed;editing=null})}
-    removal?.let {row->AlertDialog(onDismissRequest={removal=null},title={Text("Удалить закладку?")},
-        text={Text("Исходный материал останется без изменений.")},confirmButton={TextButton(onClick={action {catalog.annotationDao().removeAnnotation(row.kind,row.id,row.mediaId,authorized);removal=null}}) {Text("Удалить")}},
-        dismissButton={TextButton(onClick={removal=null}) {Text("Отмена")}})}
+    removal?.let {row->ArcanumAlertDialog(destructive=true,onDismissRequest={removal=null},title={Text("Удалить закладку?")},
+        text={Text("Исходный материал останется без изменений.")},confirmButton={PrimaryAction(destructive=true,onClick={action {catalog.annotationDao().removeAnnotation(row.kind,row.id,row.mediaId,authorized);removal=null}}) {Text("Удалить")}},
+        dismissButton={SecondaryAction(onClick={removal=null}) {Text("Отмена")}})}
     val notices=LocalArcanumNotices.current
     error?.let {message->LaunchedEffect(message){notices?.show(message,true);error=null}}
 }

@@ -62,7 +62,7 @@ internal fun BulkActions(catalog: CatalogDatabase,session: String,query: Library
             IconButton(enabled=!busy && totals.count>0,onClick={menu=true}) {Icon(Icons.Outlined.MoreVert,"Действия")}
         }
         if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
-        if(error)Text("Операция завершена не полностью. Проверьте оставшиеся материалы.",color=MaterialTheme.colorScheme.error)
+        if(error)ErrorNotice("Операция завершена не полностью. Проверьте оставшиеся материалы.")
         removalResult?.let {Text(it,style=MaterialTheme.typography.bodySmall)}
     }
     if(menu) ModalBottomSheet(onDismissRequest={menu=false},sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),dragHandle=null) {
@@ -117,7 +117,7 @@ internal fun BulkActions(catalog: CatalogDatabase,session: String,query: Library
         text={Column {Text("${totals.count} материалов",style=MaterialTheme.typography.bodySmall);MaterialLinkChoices(catalog,"CATEGORY",setOfNotNull(categoryId),authorized,!busy,single=true){categoryId=it.firstOrNull()}}},
         confirmButton={PrimaryAction(enabled=!busy && categoryId!=null,onClick={action {bulk.category(session,requireNotNull(categoryId));categoryPicker=false}}) {Text("Применить")}},
         dismissButton={SecondaryAction(enabled=!busy,onClick={categoryPicker=false}) {Text("Отмена")}})
-    confirmation?.let {choice->AlertDialog(onDismissRequest={if(!busy)confirmation=null},title={Text("Применить к ${totals.count} материалам?")},
+    confirmation?.let {choice->ArcanumAlertDialog(onDismissRequest={if(!busy)confirmation=null},title={Text("Применить к ${totals.count} материалам?")},
         text={Text(when(choice) {
             "TRASH"->"Материалы переместятся в корзину с возможностью восстановления. Физические файлы останутся."
             "PURGE"->"Выбранные материалы будут удалены с устройства без возможности восстановления. Внешние файлы не затрагиваются."

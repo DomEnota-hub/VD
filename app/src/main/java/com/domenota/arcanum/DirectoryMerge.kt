@@ -38,7 +38,7 @@ internal fun DirectoryMerge(catalog: CatalogDatabase,kind: String,source: Direct
             requireCatalogAccess(authorized)
         }catch(c: CancellationException){throw c}catch(_: Exception){error=true}}
     }
-    AlertDialog(onDismissRequest={if(!busy)onClose()},title={Text("Объединить «${source.name}»")},text={Column {
+    ArcanumAlertDialog(onDismissRequest={if(!busy)onClose()},title={Text("Объединить «${source.name}»")},text={Column {
         Text("Выберите основную запись. Её ID и имя сохранятся; запись «${source.name}» после переноса связей будет удалена.",style=MaterialTheme.typography.bodySmall)
         OutlinedTextField(term,{term=it.take(120)},label={Text("Поиск основной записи")},singleLine=true,enabled=!busy)
         LazyColumn(Modifier.heightIn(max=160.dp)) {items(rows,key={it.id}) {row->
@@ -53,13 +53,13 @@ internal fun DirectoryMerge(catalog: CatalogDatabase,kind: String,source: Direct
             if(portraitConflict)Text("Сохранится фото основной записи. Байты обоих производных фото не удаляются.",style=MaterialTheme.typography.bodySmall)
             Row {Checkbox(confirmed,{confirmed=it},enabled=!busy);Text("Подтверждаю объединение связей и записей")}
         }
-        if(error)Text("Не удалось подготовить или выполнить объединение. Данные не изменены.",color=MaterialTheme.colorScheme.error)
+        if(error)ErrorNotice("Не удалось подготовить или выполнить объединение. Данные не изменены.")
         if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
-    }},confirmButton={TextButton(enabled=target!=null && counts!=null && confirmed && !busy && descriptions.length<=16000,onClick={
-        val chosen=target ?: return@TextButton
+    }},confirmButton={PrimaryAction(enabled=target!=null && counts!=null && confirmed && !busy && descriptions.length<=16000,onClick={
+        val chosen=target ?: return@PrimaryAction
         busy=true;scope.launch {try {
             if(kind=="PERSON")dao.mergePeople(source.id,chosen.id,authorized)else dao.mergeTags(source.id,chosen.id,authorized)
             requireCatalogAccess(authorized);onMerged()
         }catch(c: CancellationException){throw c}catch(_: Exception){error=true}finally{busy=false}}
-    }) {Text("Объединить")}},dismissButton={TextButton(enabled=!busy,onClick=onClose) {Text("Отмена")}})
+    }) {Text("Объединить")}},dismissButton={SecondaryAction(enabled=!busy,onClick=onClose) {Text("Отмена")}})
 }

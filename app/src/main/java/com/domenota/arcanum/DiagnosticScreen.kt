@@ -74,8 +74,8 @@ internal fun DiagnosticScreen(journal: DiagnosticJournal, authorized: () -> Bool
         }
         if(operation!=null)TextButton(onClick={operation=null;limit=100}) {Text("Сбросить фильтр операции")}
         val filtered=rows.filter {(!errors || it.event.level!=DiagnosticLevel.INFO) && (area==null || it.area==area) && (operation==null || it.operation==operation)}
-        if (dropped > 0) Text("Пропущено записей: $dropped", color = MaterialTheme.colorScheme.error)
-        if (failed) Text("Журнал недоступен", color = MaterialTheme.colorScheme.error)
+        if (dropped > 0) ErrorNotice("Пропущено записей: $dropped")
+        if (failed) ErrorNotice("Журнал недоступен")
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if(!crashDetails.isNullOrBlank())item { var expanded by remember {mutableStateOf(false)}; Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) { TextButton(onClick={expanded=!expanded}){Text(if(expanded)"Скрыть отчёт о сбое" else "Последний сбой",color=MaterialTheme.colorScheme.error)}; if(expanded)Text(crashDetails.orEmpty(),style=MaterialTheme.typography.bodySmall) } } }
             items(filtered.take(limit)) { row ->
@@ -99,17 +99,17 @@ internal fun DiagnosticScreen(journal: DiagnosticJournal, authorized: () -> Bool
             if(filtered.isEmpty())item {Text("Нет событий")}
         }
     }
-    if(export && onExport!=null)AlertDialog(onDismissRequest={export=false},title={Text("Экспорт диагностики")},
+    if(export && onExport!=null)ArcanumAlertDialog(onDismissRequest={export=false},title={Text("Экспорт диагностики")},
         text={Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
             Text("Отчёт содержит диагностические события, версию и модель устройства. Выберите место сохранения.")
             OutlinedButton(onClick={export=false;if(authorized())onExport(DiagnosticFormat.MARKDOWN)},
                 modifier=Modifier.fillMaxWidth()){Text("Markdown (.md)")}
             OutlinedButton(onClick={export=false;if(authorized())onExport(DiagnosticFormat.JSON)},
                 modifier=Modifier.fillMaxWidth()){Text("JSON (.json)")}
-        }},confirmButton={TextButton(onClick={export=false}){Text("Отмена")}})
-    if (clear) AlertDialog(onDismissRequest = { clear = false }, title = { Text("Очистить диагностику?") },
+        }},confirmButton={SecondaryAction(onClick={export=false}){Text("Отмена")}})
+    if (clear) ArcanumAlertDialog(destructive=true,onDismissRequest = { clear = false }, title = { Text("Очистить диагностику?") },
         text = { Text("Журнал операций и материалы сохранятся.") },
-        confirmButton = { TextButton(onClick = {
+        confirmButton = { PrimaryAction(destructive=true,onClick = {
             clear = false
             if (authorized()) scope.launch {
                 try { withContext(Dispatchers.IO) { journal.clear() }; if (authorized()) { rows = emptyList(); crashDetails=null } }
@@ -117,7 +117,7 @@ internal fun DiagnosticScreen(journal: DiagnosticJournal, authorized: () -> Bool
                 catch (_: Exception) { failed = true }
             }
         }) { Text("Очистить") } },
-        dismissButton = { TextButton(onClick = { clear = false }) { Text("Отмена") } })
+        dismissButton = { SecondaryAction(onClick = { clear = false }) { Text("Отмена") } })
 }
 
 private fun diagnosticAreaLabel(area:DiagnosticArea)=when(area) {

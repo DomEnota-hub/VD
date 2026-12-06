@@ -82,9 +82,9 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
             CatalogAction(Icons.Outlined.ArrowBack,"Назад",onClick={if(selected!=null)selected=null else onClose()})
             Text("Экспорт",style=MaterialTheme.typography.titleLarge)
         }
-        failure?.let { Text(it,color=MaterialTheme.colorScheme.error);CatalogAction(Icons.Outlined.Close,"Закрыть сообщение"){failure=null} }
+        failure?.let { ErrorNotice(it);CatalogAction(Icons.Outlined.Close,"Закрыть сообщение"){failure=null} }
         if(serviceError?.batchId==selected)serviceError?.let {
-            Text("Экспорт приостановлен: "+it.code,color=MaterialTheme.colorScheme.error)
+            ErrorNotice("Экспорт приостановлен: "+it.code)
         }
         if(runs.isNotEmpty())Text("Выполняется",style=MaterialTheme.typography.bodySmall)
         val editing = (draft.mediaIds.isNotEmpty() || draft.selectionId!=null) && !added
@@ -92,7 +92,7 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
             Text("Выбрано: ${draftTotals.count} · ${Formatter.formatFileSize(context,draftTotals.bytes)}")
             if(!draft.copyOnly && TransferAcceptance.PRIVATE_SOURCE_REMOVAL)
                 SettingsChoiceRow("Операция",mode,listOf("COPY" to "Копировать","MOVE" to "Переместить"),authorized()){mode=it}
-            if(mode=="MOVE") Text("Внутренние оригиналы и связи будут удалены после проверки.",color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
+            if(mode=="MOVE") ErrorNotice("Внутренние оригиналы и связи будут удалены после проверки.")
             SettingsChoiceRow("Имя файла",naming,listOf("ORIGINAL" to "Исходное","CATALOG" to "Название каталога"),authorized()){naming=it}
             SettingsChoiceRow("Структура",layout,listOf("FLAT" to "В одну папку","KIND" to "По типу","CATEGORY" to "По категории",
                 "COLLECTION" to "По коллекции","SERIES" to "По циклу / сезону"),authorized()){layout=it}
@@ -162,7 +162,7 @@ internal fun ExportScreen(draft: ExportDraft,catalog: CatalogDatabase,authorized
                         Text("Сохранено: "+Formatter.formatFileSize(context,p.publishedBytes),style=MaterialTheme.typography.bodySmall)
                         if(p.retained>0)Text("Исходники сохранены: ${p.retained}")
                         if(p.skipped>0)Text("Пропущено: ${p.skipped}")
-                        if(p.review>0)Text("Требуется проверка: ${p.review}",color=MaterialTheme.colorScheme.error)
+                        if(p.review>0)ErrorNotice("Требуется проверка: ${p.review}")
                     }
                 }
             }
@@ -237,7 +237,7 @@ private fun ExportQueueRow(row:ExportItemEntity,context:android.content.Context,
                                 CatalogAction(Icons.Outlined.OpenInNew,"Открыть"){action {shareExport(context,catalog,row,authorized,true)}}
                             }
                         }
-                        if(row.state=="REVIEW_REQUIRED") Text("Результат провайдера не определён. Не повторяйте удаление или запись; сверяйте папку и журнал.",color=MaterialTheme.colorScheme.error)
+                        if(row.state=="REVIEW_REQUIRED") ErrorNotice("Результат провайдера не определён. Не повторяйте удаление или запись; сверяйте папку и журнал.")
                     }
                 }
 }

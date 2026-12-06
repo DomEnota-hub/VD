@@ -237,19 +237,19 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
     }
     choosingCover?.let {row->CollectionCoverPicker(catalog,row,photos,authorized,onClose={choosingCover=null})}
     adding?.let {row->DirectoryMaterialPicker(catalog,kind,row,authorized,onClose={adding=null;revision++})}
-    if(createType)AlertDialog(onDismissRequest={createType=false},title={Text("Новая коллекция")},text={Column {
+    if(createType)ArcanumAlertDialog(onDismissRequest={createType=false},title={Text("Новая коллекция")},text={Column {
         listOf(false to "Обычная коллекция",true to "Цикл").forEach {(serial,label)->
             TextButton(onClick={initialSeries=serial;createType=false;editor=""},modifier=Modifier.fillMaxWidth()) {
                 Icon(if(serial)Icons.Outlined.VideoLibrary else Icons.Outlined.Collections,null);Spacer(Modifier.width(10.dp));Text(label)
             }
         }
-    }},confirmButton={TextButton(onClick={createType=false}){Text("Отмена")}})
+    }},confirmButton={SecondaryAction(onClick={createType=false}){Text("Отмена")}})
     merge?.let {row->DirectoryMerge(catalog,kind,row,authorized,onClose={merge=null},onMerged={merge=null;selected=null;revision++})}
     editor?.let { id -> DirectoryEditor(catalog,kind,id,authorized,onClose={editor=null},onSaved={editor=null;revision++},initialSeries=initialSeries) }
-    deletion?.let {row -> AlertDialog(onDismissRequest={deletion=null},title={Text("Удалить «${row.name}»?")},
+    deletion?.let {row -> ArcanumAlertDialog(destructive=true,onDismissRequest={deletion=null},title={Text("Удалить «${row.name}»?")},
         text={Text("Файлы не удаляются. Убираются запись и её связи; дочерние подборки сохранятся отдельно.")},
-        confirmButton={TextButton(onClick={action {dao.deleteDirectory(kind,row.id,authorized);deletion=null}}) {Text("Удалить запись")}},
-        dismissButton={TextButton(onClick={deletion=null}) {Text("Отмена")}}) }
+        confirmButton={PrimaryAction(destructive=true,onClick={action {dao.deleteDirectory(kind,row.id,authorized);deletion=null}}) {Text("Удалить запись")}},
+        dismissButton={SecondaryAction(onClick={deletion=null}) {Text("Отмена")}}) }
 }
 
 @Composable
@@ -302,7 +302,7 @@ private fun DirectoryEditor(catalog: CatalogDatabase,kind: String,id: String,aut
                 OutlinedButton(enabled=!saving,onClick={choosePortrait=true}) {Text(if(portrait==null)"Выбрать фото" else "Изменить фото")}
                 if(portrait!=null)CatalogAction(Icons.Outlined.DeleteOutline,"Убрать фото",enabled=!saving){portrait=null;dirty=true}
             }
-            if(kind=="PERSON" && sameNames>0)Text("Совпадений имени: $sameNames",color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
+            if(kind=="PERSON" && sameNames>0)ErrorNotice("Совпадений имени: $sameNames")
             if(kind=="CATEGORY") Row {listOf("Folder","Movie","Image","Book").forEach {value ->
                 FilterChip(icon==value,{icon=value;dirty=true},{Icon(when(value) {"Movie"->Icons.Default.Movie;"Image"->Icons.Default.Image;"Book"->Icons.Default.MenuBook;else->Icons.Default.Folder},null)})
             }}
@@ -392,7 +392,7 @@ private fun CollectionCoverPicker(catalog:CatalogDatabase,row:DirectoryRow,photo
             catch(c:CancellationException){throw c}catch(_:Exception){failed=true}finally{busy=false}
         }
     }
-    AlertDialog(onDismissRequest={if(!busy)onClose()},title={Text("Обложка")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+    ArcanumAlertDialog(onDismissRequest={if(!busy)onClose()},title={Text("Обложка")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
         OutlinedTextField(term,{term=it.take(120);offset=0},placeholder={Text("Поиск")},singleLine=true)
         LazyVerticalGrid(GridCells.Fixed(3),Modifier.fillMaxWidth().heightIn(max=300.dp),
             horizontalArrangement=Arrangement.spacedBy(4.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
@@ -405,7 +405,7 @@ private fun CollectionCoverPicker(catalog:CatalogDatabase,row:DirectoryRow,photo
             CatalogAction(Icons.Outlined.ChevronLeft,"Назад",enabled=offset>0 && !busy){offset=(offset-60).coerceAtLeast(0)}
             CatalogAction(Icons.Outlined.ChevronRight,"Далее",enabled=rows.size==60 && !busy){offset+=60}
         }
-        if(failed)Text("Не удалось выбрать обложку",color=MaterialTheme.colorScheme.error)
-    }},confirmButton={TextButton(enabled=!busy,onClick={choose(null)}){Text("Автоматически")}},
-        dismissButton={TextButton(enabled=!busy,onClick=onClose){Text("Отмена")}})
+        if(failed)ErrorNotice("Не удалось выбрать обложку")
+    }},confirmButton={PrimaryAction(enabled=!busy,onClick={choose(null)}){Text("Автоматически")}},
+        dismissButton={SecondaryAction(enabled=!busy,onClick=onClose){Text("Отмена")}})
 }

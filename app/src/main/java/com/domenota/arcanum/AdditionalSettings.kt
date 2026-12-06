@@ -249,7 +249,7 @@ internal fun SettingsChoiceRow(title: String,value: String,values: List<Pair<Str
             Icon(Icons.Outlined.Info,null,Modifier.size(18.dp));Spacer(Modifier.width(8.dp));Text("Подробнее")
         }
     }
-    if(help)AlertDialog(onDismissRequest={help=false},title={Text("Разрешения")},text={
+    if(help)ArcanumAlertDialog(onDismissRequest={help=false},title={Text("Разрешения")},text={
         Text("Доступ к отдельным документам и папкам выдаётся при их выборе. Галерея может быть ограничена выбранными фото и видео. Доступ к исходным байтам зависит от разрешения на метаданные. Управление медиаданными сокращает системные подтверждения, но не отменяет проверку каждого исходника. При отказе используйте системный выбор файлов.")
-    },confirmButton={TextButton(onClick={help=false}){Text("Закрыть")}})
+    },confirmButton={PrimaryAction(onClick={help=false}){Text("Закрыть")}})
 }

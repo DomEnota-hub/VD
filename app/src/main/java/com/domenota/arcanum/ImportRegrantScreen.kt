@@ -56,7 +56,7 @@ internal fun RegrantImportScreen(pending: RegrantResult, isAuthorized: () -> Boo
         Text(stringResource(R.string.import_regrant), style = MaterialTheme.typography.titleLarge)
         Text(pending.item.originalName)
         Text(stringResource(R.string.import_regrant_notice))
-        if (failed) Text(stringResource(R.string.import_regrant_failed), color = MaterialTheme.colorScheme.error)
+        if (failed) ErrorNotice(stringResource(R.string.import_regrant_failed))
         Button(enabled = !busy, onClick = {
             if (!isAuthorized()) return@Button
             busy = true
