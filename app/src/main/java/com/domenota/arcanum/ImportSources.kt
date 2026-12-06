@@ -373,13 +373,17 @@ internal class ImportSelectionQueue(private val dao: ImportDao, private val isAu
                                     private val now: () -> Long = System::currentTimeMillis) {
     suspend fun enqueue(sources: Collection<ImportSource>, mode: ImportMode = ImportMode.MOVE,
                         requestId: String = UUID.randomUUID().toString(),
-                        series: com.domenota.arcanum.database.ImportSeriesPlan?=null): String {
+                        series: com.domenota.arcanum.database.ImportSeriesPlan?=null,
+                        assignments:com.domenota.arcanum.database.ImportAssignments=com.domenota.arcanum.database.ImportAssignments()): String {
         if (!isAuthorized()) throw ImportAccessDenied()
         require(Regex("[A-Za-z0-9_-]{1,100}").matches(requestId))
         val distinct=sources.distinctBy {it.uri}
         val selected=if(series==null)distinct else orderedSeriesSources(distinct)
         require(selected.isNotEmpty())
-        val batch = ImportBatchEntity(requestId, mode.name, now(),seriesId=series?.seriesId,season=series?.season,firstEpisode=series?.firstEpisode)
+        assignments.validate()
+        val batch = ImportBatchEntity(requestId, mode.name, now(),seriesId=series?.seriesId,season=series?.season,firstEpisode=series?.firstEpisode,
+            assignmentTagIds=com.domenota.arcanum.database.ImportAssignments.encode(assignments.tagIds),
+            assignmentPersonIds=com.domenota.arcanum.database.ImportAssignments.encode(assignments.personIds),assignmentCollectionId=assignments.collectionId)
         val items = selected.mapIndexed { index, source ->
             val itemId = UUID.nameUUIDFromBytes("$requestId:$index".toByteArray(Charsets.UTF_8)).toString()
             ImportItemEntity(itemId, requestId, index, source.uri,

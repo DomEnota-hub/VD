@@ -168,6 +168,34 @@ abstract class ImportDao {
     @Query("UPDATE import_items SET seriesIssue=:reason WHERE id=:id")
     protected abstract suspend fun seriesIssue(id: String,reason: String?): Int
 
+    @Query("SELECT COUNT(*) FROM tags WHERE id=:id")
+    protected abstract suspend fun assignmentTagExists(id:String):Int
+    @Query("SELECT COUNT(*) FROM people WHERE id=:id")
+    protected abstract suspend fun assignmentPersonExists(id:String):Int
+    @Insert(onConflict=androidx.room.OnConflictStrategy.IGNORE)
+    protected abstract suspend fun linkImportedTag(row:MediaTagEntity):Long
+    @Insert(onConflict=androidx.room.OnConflictStrategy.IGNORE)
+    protected abstract suspend fun linkImportedPerson(row:MediaPersonEntity):Long
+
+    private suspend fun validateAssignments(assignment:ImportAssignments,hasPdf:Boolean) {
+        assignment.validate()
+        require(!hasPdf || (assignment.personIds.isEmpty() && assignment.collectionId==null))
+        for(id in assignment.tagIds)check(assignmentTagExists(id)==1){"IMPORT_ASSIGNMENT_UNAVAILABLE"}
+        for(id in assignment.personIds)check(assignmentPersonExists(id)==1){"IMPORT_ASSIGNMENT_UNAVAILABLE"}
+        assignment.collectionId?.let{check(seriesKind(it)=="PLAIN"){"IMPORT_ASSIGNMENT_UNAVAILABLE"}}
+    }
+
+    private suspend fun attachAssignments(row:ImportItemEntity,parent:ImportBatchEntity) {
+        val assignment=parent.assignments()
+        if(assignment.isEmpty())return
+        // Inside the same Room transaction as media publication. Missing targets
+        // fail closed: source removal must not begin on a failed catalog commit.
+        validateAssignments(assignment,row.kind=="PDF")
+        for(id in assignment.tagIds)linkImportedTag(MediaTagEntity(row.id,id))
+        for(id in assignment.personIds)linkImportedPerson(MediaPersonEntity(row.id,id))
+        assignment.collectionId?.let{linkEpisode(MediaCollectionEntity(row.id,it))}
+    }
+
     private suspend fun attachEpisode(row: ImportItemEntity,parent: ImportBatchEntity) {
         val series=parent.seriesId ?: return
         val season=requireNotNull(parent.season)
@@ -194,6 +222,7 @@ abstract class ImportDao {
             it.verifiedSha256 == null && it.errorCode == null })
         require(items.map { it.sourceUri }.distinct().size == items.size)
         require(items.all {it.seriesIssue==null})
+        validateAssignments(batch.assignments(),items.any{it.kind=="PDF"})
         val series=batch.seriesId
         if(series!=null) {
             val season=requireNotNull(batch.season);val start=requireNotNull(batch.firstEpisode)
@@ -220,7 +249,7 @@ abstract class ImportDao {
             return
         }
         check(existing.mode == request.mode && existing.seriesId==request.seriesId &&
-            existing.season==request.season && existing.firstEpisode==request.firstEpisode && requestedItems.isNotEmpty())
+            existing.season==request.season && existing.firstEpisode==request.firstEpisode && existing.assignments()==request.assignments() && requestedItems.isNotEmpty())
         val saved = items(request.id)
         check(saved.size == requestedItems.size)
         check(saved.zip(requestedItems).all { (old, requested) ->
@@ -295,7 +324,9 @@ abstract class ImportDao {
             previous.sizeBytes == size && previous.sha256 == sha && previous.trashedAt == null) {
             "Catalog ID conflict"
         }
-        attachEpisode(row,requireNotNull(batch(row.batchId)))
+        val parent=requireNotNull(batch(row.batchId))
+        attachAssignments(row,parent)
+        attachEpisode(row,parent)
         check(markCatalogCommitted(id) == 1)
     }
 
