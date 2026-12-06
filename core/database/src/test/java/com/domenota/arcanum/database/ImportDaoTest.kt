@@ -28,6 +28,52 @@ class ImportDaoTest {
     private fun row(id: String = "i", batch: String = "b", ordinal: Int = 0, size: Long? = 5_000_000_000L) =
         ImportItemEntity(id, batch, ordinal, "content://test/$id", "$id.mp4", "video/mp4", "VIDEO", size)
 
+    @Test fun batchAssignmentsCommitOnlyVerifiedMaterialsAndSurviveRetry() = runBlocking<Unit> {
+        val relations=db.relationsDao()
+        val tag=relations.createOrSelectAssignment("TAG","Imported tag"){true}
+        val person=relations.createOrSelectAssignment("PERSON","Imported person"){true}
+        val collection=relations.createOrSelectAssignment("COLLECTION","Imported collection"){true}
+        val assignments=ImportAssignments(setOf(tag),setOf(person),collection)
+        val planned=batch(mode=ImportMode.COPY).copy(assignmentTagIds=ImportAssignments.encode(assignments.tagIds),
+            assignmentPersonIds=ImportAssignments.encode(assignments.personIds),assignmentCollectionId=collection)
+        val items=listOf(row("one",size=9),row("two",ordinal=1,size=9))
+        dao.enqueueOnce(planned,items)
+        assertEquals(assignments,dao.batch("b")?.assignments())
+        assertNull(db.mediaDao().find("one"))
+        dao.claimNext("b");dao.markVerified("one",9,hash);dao.commitVerified("one",2);dao.finishCopy("one")
+        dao.claimNext("b");dao.failBeforeCommit("two","TEST_FAILURE")
+        assertNull(db.mediaDao().find("two"))
+        assertTrue(db.organizationDao().tagIds("two").isEmpty())
+        assertEquals(setOf(tag),db.organizationDao().tagIds("one").toSet())
+        assertEquals(listOf(person),relations.materialPeople("one").map{it.id})
+        assertEquals(listOf(collection),relations.memberships("one").map{it.collectionId})
+        dao.enqueueOnce(planned,items)
+        assertTrue(runCatching{dao.enqueueOnce(planned.copy(assignmentTagIds=null),items)}.isFailure)
+        assertTrue(dao.retrySelectedFailure("b","two"))
+        dao.claimNext("b");dao.markVerified("two",9,hash);dao.commitVerified("two",3)
+        assertEquals(setOf(tag),db.organizationDao().tagIds("two").toSet())
+        assertEquals(listOf(person),relations.materialPeople("two").map{it.id})
+        assertEquals(listOf(collection),relations.memberships("two").map{it.collectionId})
+    }
+
+    @Test fun removedAssignmentTargetPreventsPublicationAndMoveCheckpoint() = runBlocking<Unit> {
+        val tag=db.relationsDao().createOrSelectAssignment("TAG","Temporary"){true}
+        dao.enqueue(batch().copy(assignmentTagIds=ImportAssignments.encode(setOf(tag))),listOf(row(size=9)))
+        db.relationsDao().deleteDirectory("TAG",tag){true}
+        dao.claimNext("b");dao.markVerified("i",9,hash)
+        assertTrue(runCatching{dao.commitVerified("i",2)}.isFailure)
+        assertNull(db.mediaDao().find("i"))
+        assertEquals("VERIFIED",dao.item("i")?.state)
+        assertNull(dao.nextMoveConfirmation("b"))
+    }
+
+    @Test fun assignmentEncodingRetainsOpaqueIdsAndRejectsBrokenValues() {
+        val ids=setOf("a:b","тег-2","123:abc")
+        assertEquals(ids,ImportAssignments.decode(ImportAssignments.encode(ids)))
+        assertEquals(emptySet<String>(),ImportAssignments.decode(null))
+        assertTrue(runCatching{ImportAssignments.decode("5:abc")}.isFailure)
+    }
+
     @Test fun directSeasonImportUsesCommittedOrdinalAndPreservesConcurrentOccupant() = runBlocking<Unit> {
         val relations=db.relationsDao()
         relations.saveCollection(CollectionEntity("series","Series",kind="SERIES")){true}

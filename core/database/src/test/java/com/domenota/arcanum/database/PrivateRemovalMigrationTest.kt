@@ -47,7 +47,7 @@ class PrivateRemovalMigrationTest {
                 old.version=4
             }
             val migrated=Room.databaseBuilder(context,CatalogDatabase::class.java,name)
-                .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7).build()
+                .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8).build()
             try {
                 val exports=migrated.exportDao()
                 assertEquals("KEEP_BOTH",exports.batch("b")?.conflictPolicy)
