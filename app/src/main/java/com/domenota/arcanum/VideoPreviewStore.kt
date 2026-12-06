@@ -22,7 +22,8 @@ import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 
 private const val PREVIEW_CACHE_LIMIT=128L*1024*1024
-private const val MAX_PREVIEW_BYTES=16L*1024*1024
+internal const val MAX_PREVIEW_BYTES=16L*1024*1024
+private const val PREVIEW_SPACE_RESERVE=32L*1024*1024
 // Stable diagnostic stage numbers; never log source paths or exception messages.
 internal enum class VideoPreviewStage(val code:Long) {
     ACCESS(1),TRANSFER(2),SOURCE(3),CACHE(4),PROBE(5),PLAN(6),POWER(7),SPACE(8),TEMP(9),ENCODE(10),VERIFY(11),PUBLISH(12)
@@ -44,8 +45,8 @@ private fun probe(file:File):VideoProbe {
 @OptIn(UnstableApi::class)
 internal object VideoPreviewStore {
     private val worker=Mutex()
-    private fun entries(context:Context):List<File> =
-        videoDerivedDirectory(context,true,false).listFiles()?.filter{it.name.matches(Regex("[0-9a-f]{64}-[0-9a-f]{64}\\.mp4")) && Files.isRegularFile(it.toPath(),NOFOLLOW_LINKS)}.orEmpty()
+    private fun entries(context:Context,prepared:Boolean=false):List<File> =
+        (if(prepared)preparedPreviewDirectory(context,false) else videoDerivedDirectory(context,true,false)).listFiles()?.filter{it.name.matches(Regex("[0-9a-f]{64}-[0-9a-f]{64}\\.mp4")) && Files.isRegularFile(it.toPath(),NOFOLLOW_LINKS)}.orEmpty()
     private fun prune(context:Context,keep:File?) {
         val files=entries(context).sortedBy{it.lastModified()}
         var total=files.sumOf{it.length()}
@@ -58,7 +59,36 @@ internal object VideoPreviewStore {
         entries(context).forEach{requireCatalogAccess(authorized);val length=it.length();if(it.delete())bytes+=length}
         bytes
     }}
-    suspend fun prepare(context:Context,catalog:CatalogDatabase,item:MediaEntity,authorized:()->Boolean):File=worker.withLock {
+    suspend fun preparedBytes(context:Context,authorized:()->Boolean):Long=withContext(Dispatchers.IO){worker.withLock{
+        requireCatalogAccess(authorized);entries(context,true).sumOf{it.length()}
+    }}
+    suspend fun clearPrepared(context:Context,authorized:()->Boolean):Long=withContext(Dispatchers.IO){worker.withLock{
+        requireCatalogAccess(authorized)
+        var bytes=0L
+        entries(context,true).forEach{requireCatalogAccess(authorized);val length=it.length();if(it.delete())bytes+=length}
+        bytes
+    }}
+    private fun valid(file:File)=Files.isRegularFile(file.toPath(),NOFOLLOW_LINKS) && file.length() in 1..MAX_PREVIEW_BYTES
+    private fun nameFor(item:MediaEntity,plan:String)="${videoDigest(item.id)}-${videoDigest(plan)}.mp4"
+    private fun knownName(item:MediaEntity):String? {
+        val plan=item.previewPlan ?: return null
+        val duration=plan.split('|',limit=4).getOrNull(2)?.toLongOrNull()?.takeIf{it>0} ?: return null
+        return if(decodeVideoPlan(item,duration,plan)!=null)nameFor(item,plan)else null
+    }
+    suspend fun prepared(context:Context,item:MediaEntity,authorized:()->Boolean):Boolean=withContext(Dispatchers.IO){worker.withLock{
+        requireCatalogAccess(authorized)
+        knownName(item)?.let{valid(File(preparedPreviewDirectory(context,false),it))} ?: false
+    }}
+    // Keep persistent previews separate from the bounded LRU. A same-filesystem
+    // rename promotes an existing verified cache entry without transcoding.
+    private fun promote(context:Context,cached:File,target:File,authorized:()->Boolean):File {
+        requireCatalogAccess(authorized)
+        if(valid(target))return target
+        check(valid(cached))
+        check(cached.renameTo(target))
+        return target
+    }
+    suspend fun prepare(context:Context,catalog:CatalogDatabase,item:MediaEntity,authorized:()->Boolean,persistent:Boolean=false):File=worker.withLock {
         val journal=(context.applicationContext as? ArcanumApplication)?.diagnostics
         val started=android.os.SystemClock.elapsedRealtime()
         var stage=VideoPreviewStage.ACCESS
@@ -74,14 +104,23 @@ internal object VideoPreviewStore {
             check(current.trashedAt==null && videoIdentity(current)==videoIdentity(item))
             val source=withContext(Dispatchers.IO){ownedViewerFile(context,current,"VIDEO")}
             stage=VideoPreviewStage.CACHE
-            val root=withContext(Dispatchers.IO){videoDerivedDirectory(context,true).also{dir->
+            val root=withContext(Dispatchers.IO){(if(persistent)preparedPreviewDirectory(context) else videoDerivedDirectory(context,true)).also{dir->
                 dir.listFiles()?.filter{it.name.startsWith("preview-") && it.name.endsWith(".part.mp4") && Files.isRegularFile(it.toPath(),NOFOLLOW_LINKS)}?.forEach{it.delete()}
             }}
             val oldPlan=current.previewPlan
             val storedDuration=oldPlan?.split('|',limit=4)?.getOrNull(2)?.toLongOrNull()?.takeIf{it>0}
             if(storedDuration!=null && decodeVideoPlan(current,storedDuration,oldPlan)!=null){
-                val cached=File(root,"${videoDigest(current.id)}-${videoDigest(requireNotNull(oldPlan))}.mp4")
-                if(withContext(Dispatchers.IO){Files.isRegularFile(cached.toPath(),NOFOLLOW_LINKS) && cached.length() in 1..MAX_PREVIEW_BYTES}){
+                val name=nameFor(current,requireNotNull(oldPlan))
+                val cached=withContext(Dispatchers.IO){
+                    val durable=File(preparedPreviewDirectory(context,false),name)
+                    val temporary=File(videoDerivedDirectory(context,true,false),name)
+                    when {
+                        valid(durable)->durable
+                        persistent && valid(temporary)->promote(context,temporary,File(root,name),authorized)
+                        else->File(root,name)
+                    }
+                }
+                if(withContext(Dispatchers.IO){valid(cached)}){
                     requireCatalogAccess(authorized);withContext(Dispatchers.IO){cached.setLastModified(System.currentTimeMillis())};journal?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIDEO_PREVIEW_READY,value=1,durationMs=android.os.SystemClock.elapsedRealtime()-started);return@withLock cached
                 }
             }
@@ -96,7 +135,7 @@ internal object VideoPreviewStore {
                 check(catalog.mediaDao().updateVideoPreviewPlan(current.id,requireNotNull(current.sha256),current.sizeBytes,current.previewPlan,encoded)==1)
                 requireCatalogAccess(authorized)
             }
-            val file=File(root,"${videoDigest(current.id)}-${videoDigest(encoded)}.mp4")
+            val file=File(root,nameFor(current,encoded))
             if(withContext(Dispatchers.IO){Files.isRegularFile(file.toPath(),NOFOLLOW_LINKS) && file.length() in 1..MAX_PREVIEW_BYTES}) {
                 requireCatalogAccess(authorized)
                 withContext(Dispatchers.IO){file.setLastModified(System.currentTimeMillis())}
@@ -106,7 +145,7 @@ internal object VideoPreviewStore {
             stage=VideoPreviewStage.POWER
             check(context.getSystemService(PowerManager::class.java)?.isPowerSaveMode!=true){"POWER_SAVER"}
             stage=VideoPreviewStage.SPACE
-            check(withContext(Dispatchers.IO){root.usableSpace}>32L*1024*1024){"PREVIEW_STORAGE_LOW"}
+            check(withContext(Dispatchers.IO){root.usableSpace}>PREVIEW_SPACE_RESERVE+MAX_PREVIEW_BYTES){"PREVIEW_STORAGE_LOW"}
             stage=VideoPreviewStage.TEMP
             val temp=withContext(Dispatchers.IO){File.createTempFile("preview-", ".part.mp4",root).also{check(it.delete())}}
             try {
@@ -143,7 +182,10 @@ internal object VideoPreviewStore {
                     check(latest.trashedAt==null && videoIdentity(latest)==videoIdentity(current) && latest.previewPlan==encoded)
                     requireCatalogAccess(authorized)
                     stage=VideoPreviewStage.PUBLISH
-                    check(temp.renameTo(file));file.setLastModified(System.currentTimeMillis());prune(context,file)
+                    check(!persistent || root.usableSpace>PREVIEW_SPACE_RESERVE)
+                    check(temp.renameTo(file));file.setLastModified(System.currentTimeMillis())
+                    if(!persistent)prune(context,file)
+                    else entries(context,true).filter{it!=file && it.name.startsWith(videoDigest(current.id)+"-")}.forEach{requireCatalogAccess(authorized);it.delete()}
                 }
                 journal?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIDEO_PREVIEW_READY,value=0,durationMs=android.os.SystemClock.elapsedRealtime()-started)
                 file

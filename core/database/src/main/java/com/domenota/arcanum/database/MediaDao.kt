@@ -14,6 +14,10 @@ interface MediaDao {
     @Query("SELECT * FROM media WHERE id = :id") suspend fun find(id: String): MediaEntity?
     @Query("UPDATE media SET trashedAt = :deletedAt WHERE id = :id")
     suspend fun setTrashed(id: String, deletedAt: Long?)
+    @Query("""SELECT * FROM media WHERE kind='VIDEO' AND trashedAt IS NULL AND sha256 IS NOT NULL
+        AND (:after IS NULL OR id>:after) AND NOT EXISTS(SELECT 1 FROM private_removals r WHERE r.mediaId=media.id AND r.state='PENDING')
+        ORDER BY id LIMIT :limit""")
+    suspend fun previewCandidates(after:String?=null,limit:Int=100):List<MediaEntity>
     @Query("SELECT COUNT(*) FROM media WHERE trashedAt IS NULL") suspend fun activeCount(): Int
     @Query("SELECT COUNT(*) FROM media WHERE trashedAt IS NULL") fun observeActiveCount(): Flow<Int>
 

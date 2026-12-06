@@ -40,7 +40,7 @@ internal fun CatalogSettings(catalog: CatalogDatabase,authorized: ()->Boolean,se
         when(page) {
             "SECURITY" -> security?.invoke()
             "DISPLAY" -> DisplayOptions(authorized)
-            "VIDEO" -> VideoOptions(authorized)
+            "VIDEO" -> VideoOptions(catalog,authorized)
             "STORAGE" -> CatalogStorage(catalog,authorized,Modifier.weight(1f))
             "TRASH" -> TrashOptions(catalog,authorized)
             "TRANSFER" -> TransferOptions(authorized)
@@ -123,15 +123,16 @@ private data class SettingLink(val key: String,val title: String,val subtitle: S
         OptionSwitch("Показывать названия",labels) {if(authorized()){labels=it;prefs.edit().putBoolean("labels",it).apply()}}
     }
 }
-@Composable private fun VideoOptions(authorized: ()->Boolean) {
+@Composable private fun VideoOptions(catalog:CatalogDatabase,authorized: ()->Boolean) {
     val context=LocalContext.current
     val prefs=remember(context) {context.getSharedPreferences("viewer_options",Context.MODE_PRIVATE)}
     var next by remember {mutableStateOf(prefs.getBoolean("series_auto_next",true))}
     var previews by remember {mutableStateOf(prefs.getBoolean("video_previews",true))}
     var seek by remember {mutableIntStateOf(prefs.getInt("seek_seconds",10).let {if(it in listOf(5,10,15,30))it else 10})}
     var hide by remember {mutableIntStateOf(prefs.getInt("hide_seconds",3).let {if(it in listOf(3,5,10))it else 3})}
-    Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         OptionSwitch("Видеопревью",previews){if(authorized()){previews=it;prefs.edit().putBoolean("video_previews",it).apply()}}
+        BulkPreviewOptions(catalog,authorized,previews)
         OptionSwitch("Автопереход",next) {if(authorized()){next=it;prefs.edit().putBoolean("series_auto_next",it).apply()}}
         SettingsChoiceRow("Перемотка",seek.toString(),listOf(5,10,15,30).map{it.toString() to "$it сек."},authorized()) {
             if(authorized()){seek=it.toInt();prefs.edit().putInt("seek_seconds",seek).apply()}
@@ -154,6 +155,8 @@ internal fun CatalogStorage(catalog: CatalogDatabase,authorized: ()->Boolean,mod
     var rows by remember {mutableStateOf<List<CatalogStorageGroup>?>(null)}
     var usage by remember {mutableStateOf<CatalogDiskUsage?>(null)}
     var cache by remember {mutableStateOf<Long?>(null)}
+    var prepared by remember{mutableStateOf<Long?>(null)}
+    var confirmPrepared by remember{mutableStateOf(false)}
     var failed by remember {mutableStateOf(false)}
     var refreshing by remember {mutableStateOf(false)}
     var confirmClear by remember {mutableStateOf(false)}
@@ -164,8 +167,9 @@ internal fun CatalogStorage(catalog: CatalogDatabase,authorized: ()->Boolean,mod
         requireCatalogAccess(authorized)
         usage=measureCatalogDiskUsage(context,authorized)
         cache=photos.diskCacheBytes()+VideoPreviewStore.bytes(context,authorized)
+        prepared=VideoPreviewStore.preparedBytes(context,authorized)
     }
-    fun refresh(clear: Boolean=false) {
+    fun refresh(clear: Boolean=false,clearPrepared:Boolean=false) {
         if(refreshing || !authorized())return
         refreshing=true
         scope.launch {
@@ -174,6 +178,7 @@ internal fun CatalogStorage(catalog: CatalogDatabase,authorized: ()->Boolean,mod
                     val removed=photos.clearDiskCache()+VideoPreviewStore.clear(context,authorized)
                     message="Размер удалённых миниатюр и видеопревью: "+Formatter.formatFileSize(context,removed)
                 }
+                if(clearPrepared){val removed=VideoPreviewStore.clearPrepared(context,authorized);message="Удалено видеопревью: "+Formatter.formatFileSize(context,removed)}
                 refreshUsage()
             }catch(c: CancellationException){throw c}
             catch(_: Exception){message="Не удалось обновить статистику или очистить кэш."}
@@ -229,7 +234,8 @@ internal fun CatalogStorage(catalog: CatalogDatabase,authorized: ()->Boolean,mod
                             add("Служебные данные" to disk.serviceBytes)
                             add("Кэш приложения" to disk.cacheBytes)
                         }
-                        cache?.let{add("Миниатюры" to it)}
+                        cache?.let{add("Миниатюры и временные превью" to it)}
+                        prepared?.let{add("Подготовленные видеопревью" to it)}
                     }
                     metrics.forEach{(label,bytes)->Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                         Text(label,Modifier.weight(1f));Spacer(Modifier.width(8.dp));Text(size(bytes),color=MaterialTheme.colorScheme.onSurfaceVariant)
@@ -237,6 +243,9 @@ internal fun CatalogStorage(catalog: CatalogDatabase,authorized: ()->Boolean,mod
                     HorizontalDivider()
                     ListItem(headlineContent={Text("Очистить миниатюры")},leadingContent={Icon(Icons.Outlined.DeleteSweep,null)},
                         trailingContent={Icon(Icons.Default.ChevronRight,null)},modifier=Modifier.clickable(enabled=!refreshing && authorized() && (cache ?: 0L)>0L){confirmClear=true},
+                        colors=ListItemDefaults.colors(containerColor=MaterialTheme.colorScheme.surface))
+                    ListItem(headlineContent={Text("Удалить подготовленные превью")},leadingContent={Icon(Icons.Outlined.DeleteSweep,null)},
+                        trailingContent={Icon(Icons.Default.ChevronRight,null)},modifier=Modifier.clickable(enabled=!refreshing && authorized() && (prepared ?: 0L)>0L){confirmPrepared=true},
                         colors=ListItemDefaults.colors(containerColor=MaterialTheme.colorScheme.surface))
                 }
             }
@@ -247,6 +256,7 @@ internal fun CatalogStorage(catalog: CatalogDatabase,authorized: ()->Boolean,mod
             message?.let {Text(it,style=MaterialTheme.typography.bodySmall)}
         }
     }
+    if(confirmPrepared) ArcanumAlertDialog(onDismissRequest={confirmPrepared=false},title={Text("Удалить подготовленные превью?")},text={Text("Видео и выбранные интервалы сохранятся. Фрагменты можно подготовить повторно.")},confirmButton={PrimaryAction(onClick={confirmPrepared=false;refresh(clearPrepared=true)}){Text("Удалить")}},dismissButton={SecondaryAction(onClick={confirmPrepared=false}){Text("Отмена")}})
     if(confirmClear) ArcanumAlertDialog(onDismissRequest={confirmClear=false},
         title={Text("Очистить миниатюры?")},
         text={Text("Удалить только кэш миниатюр?")},

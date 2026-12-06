@@ -56,6 +56,13 @@ internal fun videoDerivedDirectory(context:Context,cache:Boolean,create:Boolean=
     check(root.canonicalFile==root.absoluteFile && (!root.exists() || Files.isDirectory(root.toPath(),NOFOLLOW_LINKS)))
     return root
 }
+internal fun preparedPreviewDirectory(context:Context,create:Boolean=true):File {
+    val parent=context.filesDir.canonicalFile
+    val root=File(parent,"prepared-video-previews")
+    if(create && !root.isDirectory)check(root.mkdirs() || root.isDirectory)
+    check(root.canonicalFile==root.absoluteFile && (!root.exists() || Files.isDirectory(root.toPath(),NOFOLLOW_LINKS)))
+    return root
+}
 internal fun coverFile(context:Context,item:MediaEntity,revision:Long):File =
     File(videoDerivedDirectory(context,false),"${videoDigest(item.id)}-${videoDigest(videoIdentity(item))}-$revision.jpg")
 
@@ -103,8 +110,7 @@ internal object VideoPresentationStore {
     suspend fun remove(context:Context,id:String,authorized:()->Boolean)=withContext(Dispatchers.IO){lock.withLock{
         requireCatalogAccess(authorized)
         val prefix=videoDigest(id)+"-"
-        for(cache in listOf(false,true)){
-            val root=videoDerivedDirectory(context,cache,false)
+        for(root in listOf(videoDerivedDirectory(context,false,false),videoDerivedDirectory(context,true,false),preparedPreviewDirectory(context,false))){
             root.listFiles()?.filter{it.name.startsWith(prefix) && Files.isRegularFile(it.toPath(),NOFOLLOW_LINKS)}?.forEach{
                 requireCatalogAccess(authorized);check(it.delete() || !it.exists())
             }
