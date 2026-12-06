@@ -3,6 +3,7 @@ package com.domenota.arcanum.database
 import androidx.test.core.app.ApplicationProvider
 import androidx.room.Room
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -20,6 +21,42 @@ class CatalogDatabaseTest {
             .allowMainThreadQueries().build()
     }
     @After fun close() = db.close()
+    @Test fun tagSortUsesGlobalCountsDatesAndStableUnknownTail()=runBlocking<Unit>{
+        val org=db.organizationDao()
+        val dao=db.relationsDao()
+        org.insertTag(TagEntity("a","Альфа","альфа",20L))
+        org.insertTag(TagEntity("b","Бета","бета",10L))
+        org.insertTag(TagEntity("z","Я","я",null))
+        for(i in 0..2)db.mediaDao().insert(MediaEntity("sort$i","IMAGE","sort$i.jpg","Фото","photo.jpg","image/jpeg",9L,1L))
+        org.addTag(MediaTagEntity("sort0","b"));org.addTag(MediaTagEntity("sort1","b"))
+        org.addTag(MediaTagEntity("sort2","a"));db.mediaDao().setTrashed("sort1",50L)
+        suspend fun ids(sort:String,reverse:Boolean=false)=dao.tagDirectory("",200,0,false,sort,reverse).first().map{it.id}
+        assertEquals(listOf("a","b","z"),ids("NAME"))
+        assertEquals(listOf("z","b","a"),ids("NAME",true))
+        assertEquals(listOf("a","b","z"),ids("DATE"))
+        assertEquals(listOf("b","a","z"),ids("DATE",true))
+        assertEquals(listOf("a","b","z"),ids("COUNT"))
+        assertEquals(listOf("z","a","b"),ids("COUNT",true))
+        assertEquals("z",dao.tagDirectory("",1,0,false,"COUNT",true).first().single().id)
+        assertEquals(listOf("z"),dao.tagDirectory("",200,0,true,"DATE").first().map{it.id})
+        dao.saveTag("a","Новое имя",emptyList(),emptyList()){true}
+        assertEquals(20L,dao.tag("a")!!.createdAt)
+        dao.saveTag("z","Старый тег",emptyList(),emptyList()){true}
+        assertNull(dao.tag("z")!!.createdAt)
+        dao.saveTag("new","Создан",emptyList(),emptyList()){true}
+        assertNotNull(dao.tag("new")!!.createdAt)
+    }
+
+    @Test fun previewCandidatesExcludeTrashAndNonVideoAndPageById()=runBlocking<Unit>{
+        for(id in listOf("a","b","c","d","e")){
+            db.mediaDao().insert(MediaEntity(id,if(id=="d")"IMAGE" else "VIDEO","$id.bin",id,id,"video/mp4",9L,1L,
+                sha256=if(id=="e")null else "a".repeat(64),trashedAt=if(id=="c")100L else null))
+        }
+        assertEquals(listOf("a"),db.mediaDao().previewCandidates(null,1).map{it.id})
+        assertEquals(listOf("b"),db.mediaDao().previewCandidates("a",10).map{it.id})
+        assertTrue(db.mediaDao().previewCandidates("b",10).isEmpty())
+    }
+
     @Test fun categoryDeletionPreservesMediaAndBytes() = runBlocking {
         db.organizationDao().insertCategory(CategoryEntity("c", "Архив"))
         db.mediaDao().insert(MediaEntity("m", "IMAGE", "m.jpg", "Фото", "photo.jpg", "image/jpeg",

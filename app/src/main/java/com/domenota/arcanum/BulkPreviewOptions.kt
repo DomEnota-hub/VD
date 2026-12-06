@@ -88,9 +88,9 @@ internal fun BulkPreviewOptions(catalog:CatalogDatabase,authorized:()->Boolean,e
                     }catch(_:Exception){errors++}
                     progress=BulkPreviewProgress(initial.total,ready.coerceAtMost(initial.total),errors)
                 }
-                status=if(errors==0)"Подготовка завершена" else "Не удалось подготовить: $errors"
                 refresh()
                 progress=progress?.copy(errors=errors)
+                status=if(errors==0 && progress?.let{it.ready==it.total}==true)"Подготовка завершена" else if(errors>0)"Не удалось подготовить: $errors" else "Есть неподготовленные видео"
             }catch(e:CancellationException){if(status==null)status="Подготовка остановлена";throw e}
             catch(_:Exception){status="Не удалось завершить подготовку"}
             finally{job=null}

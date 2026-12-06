@@ -42,7 +42,7 @@ internal fun TimedTrashNotice(message:String,epoch:Int,enabled:Boolean,onUndo:()
             }
             Spacer(Modifier.width(8.dp))
             Text(message,Modifier.weight(1f),style=MaterialTheme.typography.bodySmall)
-            TextButton(enabled=enabled && !consumed,onClick={consumed=true;onUndo()},contentPadding=PaddingValues(horizontal=6.dp)){Text("Отменить")}
+            TextButton(enabled=enabled && !consumed,onClick={onUndo()},contentPadding=PaddingValues(horizontal=6.dp)){Text("Отменить")}
             IconButton(enabled=enabled && !consumed,onClick={consumed=true;onDismiss()}){Icon(Icons.Default.Close,"Закрыть уведомление")}
         }
     }

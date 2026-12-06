@@ -105,9 +105,6 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
         if(mainLibrary && handledSearch!=searchRequest) {handledSearch=searchRequest;searchOpen=!searchOpen}
     }
     var annotationResults by session.annotationResults
-    val gridState=remember(session){androidx.compose.foundation.lazy.grid.LazyGridState()}
-    var restoring by remember(session){mutableStateOf(true)}
-    var restoreOffset by remember(session){mutableIntStateOf(0)}
     var columns by remember(preferences) { mutableIntStateOf(preferences.getInt("grid", 2).coerceIn(2, 4)) }
     var feed by remember(preferences) { mutableStateOf(preferences.getBoolean("feed", false)) }
     var labels by remember(preferences) { mutableStateOf(preferences.getBoolean("labels", true)) }
@@ -150,6 +147,9 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
             tagId=tagId ?: advanced.tagId,collectionId=collectionId ?: advanced.collectionId,personId=personId ?: advanced.personId,
             withoutCategory=if(categoryId!=null) false else withoutCategory || advanced.withoutCategory,ascending=ascending,personLinks=personLinks,visualOnly=visualOnly,seasonNumber=seriesSeason)
     }
+    val gridState=remember(session,query){androidx.compose.foundation.lazy.grid.LazyGridState()}
+    var restoring by remember(session,query){mutableStateOf(true)}
+    var restoreOffset by remember(session,query){mutableIntStateOf(0)}
     val additionalFilters=query.additionalFilterCount(categoryId,collectionId,personId,tagId,withoutCategory)
     val nestedContext=categoryId!=null || tagId!=null || collectionId!=null || personId!=null || withoutCategory
     val hasSearchConstraints=typed.isNotBlank() || kind!=LibraryKind.ALL || additionalFilters>0
@@ -166,6 +166,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     LaunchedEffect(session,query){
         restoring=true
         try{
+            requireCatalogAccess(isAuthorized)
             val same=session.lastQuery==query
             val previousId=if(same)session.firstId else null
             val oldIndex=if(same)session.firstIndex else 0
@@ -179,7 +180,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 val index=if(rank>0)rank-1 else oldIndex.coerceIn(0,(total-1).coerceAtLeast(0))
                 val target=if(rank>0)previous else gridNavigator.at(query,index)
                 if(target!=null){anchor=index to target.id;jumpRevision++}else restoring=false
-            }else {gridState.scrollToItem(0);restoring=false}
+            }else restoring=false
         }catch(e:CancellationException){throw e}catch(_:Exception){restoring=false}
     }
     val flow = remember(catalog, query,jumpRevision) {
@@ -189,10 +190,10 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
         }.flow
     }
     val media = flow.collectAsLazyPagingItems()
-    LaunchedEffect(query,media.loadState.refresh,jumpRevision){
+    LaunchedEffect(query,media,media.loadState.refresh,jumpRevision){
         if(!isAuthorized())return@LaunchedEffect
         try{val count=catalog.mediaDao().libraryCount(query.build(count=true));requireCatalogAccess(isAuthorized);navTotal=count}catch(c:CancellationException){throw c}catch(_:Exception){navTotal=0;return@LaunchedEffect}
-        if(media.loadState.refresh is LoadState.NotLoading){anchor?.let{target->val i=media.itemSnapshotList.items.indexOfFirst{it.id==target.second};if(i>=0){gridState.scrollToItem(i,if(restoring)restoreOffset else 0);navRank=target.first;anchor=null;restoring=false}else if(restoring && media.itemCount==0){anchor=null;restoring=false}}}
+        if(media.loadState.refresh is LoadState.NotLoading){anchor?.let{target->val i=media.itemSnapshotList.items.indexOfFirst{it.id==target.second};if(i>=0){gridState.scrollToItem(i,if(restoring)restoreOffset else 0);navRank=target.first;anchor=null;restoring=false}else if(restoring){anchor=null;restoring=false}}}
     }
     LaunchedEffect(session,query,media,restoring){
         if(!restoring)snapshotFlow{
@@ -370,11 +371,11 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
             BulkActions(catalog,session.selectionId,query,isAuthorized,onClose=::closeSelection,onExportSelection=onExportSelection,
                 seriesId=collectionId.takeIf {seriesContext},rangeMode=rangeMode,
                 onRange={rangeMode=!rangeMode;rangeAnchor=null},trashAction=trashAction,onTrashActionConsumed={trashAction=null},
+                onTrashCommitted={bulkUndoEpoch++;bulkNotice=true},
                 onSelectionProcessed={empty,message->
                     rangeMode=false;rangeAnchor=null;trashAction=null
                     if(empty){selecting=false;selectedVisible=emptySet()}
-                    if(message?.startsWith("В корзину: ")==true){bulkUndoEpoch++;bulkNotice=true}
-                    else if(message!=null)notices?.show(message)
+                    if(message!=null && !message.startsWith("В корзину: "))notices?.show(message)
                 })
             if(rangeMode)Text(if(rangeAnchor==null)"Выберите начало диапазона" else "Выберите конец диапазона",style=MaterialTheme.typography.bodySmall)
         }

@@ -145,7 +145,7 @@ internal object VideoPreviewStore {
             stage=VideoPreviewStage.POWER
             check(context.getSystemService(PowerManager::class.java)?.isPowerSaveMode!=true){"POWER_SAVER"}
             stage=VideoPreviewStage.SPACE
-            check(withContext(Dispatchers.IO){root.usableSpace}>PREVIEW_SPACE_RESERVE+MAX_PREVIEW_BYTES){"PREVIEW_STORAGE_LOW"}
+            check(withContext(Dispatchers.IO){root.usableSpace}>PREVIEW_SPACE_RESERVE+(if(persistent)MAX_PREVIEW_BYTES else 0L)){"PREVIEW_STORAGE_LOW"}
             stage=VideoPreviewStage.TEMP
             val temp=withContext(Dispatchers.IO){File.createTempFile("preview-", ".part.mp4",root).also{check(it.delete())}}
             try {

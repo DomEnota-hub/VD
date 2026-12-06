@@ -23,7 +23,7 @@ private data class BulkTile(val label:String,val icon:ImageVector,val run:()->Un
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun BulkActions(catalog: CatalogDatabase,session: String,query: LibraryQuery,authorized: ()->Boolean,
-    onClose: ()->Unit,onExportSelection: ((String,Boolean)->Unit)?,seriesId: String?=null,rangeMode:Boolean=false,onRange:()->Unit={},trashAction:String?=null,onTrashActionConsumed:()->Unit={},onSelectionProcessed:(Boolean,String?)->Unit={_,_->}) {
+    onClose: ()->Unit,onExportSelection: ((String,Boolean)->Unit)?,seriesId: String?=null,rangeMode:Boolean=false,onRange:()->Unit={},trashAction:String?=null,onTrashActionConsumed:()->Unit={},onSelectionProcessed:(Boolean,String?)->Unit={_,_->},onTrashCommitted:()->Unit={}) {
     val totals by catalog.selectionDao().totals(session).collectAsState(SelectionTotals(0,0))
     val context=LocalContext.current
     var removalResult by remember {mutableStateOf<String?>(null)}
@@ -127,7 +127,7 @@ internal fun BulkActions(catalog: CatalogDatabase,session: String,query: Library
             val before=catalog.selectionDao().count(session)
             var message:String?=null
             when(choice){
-                "TRASH"->{val moved=bulk.trash(session);message="В корзину: $moved из $before"}
+                "TRASH"->{val moved=bulk.trash(session);if(moved>0)onTrashCommitted();message="В корзину: $moved из $before"}
                 "RESTORE"->{val restored=bulk.restore(session,false);message="Восстановлено: $restored из $before"}
                 "FAVORITE"->bulk.favorite(session,true);"UNFAVORITE"->bulk.favorite(session,false);"NO_CATEGORY"->bulk.category(session,null)
                 "PURGE"->{

@@ -29,6 +29,7 @@ internal fun PersonDetails(catalog: CatalogDatabase,person: DirectoryRow,authori
     onExportSelection: ((String,Boolean)->Unit)?=null) {
     var tab by rememberNavigationState("person:${person.id}:tab"){"MEDIA"}
     var links by rememberNavigationState("person:${person.id}:links"){"ALL"}
+    var collectionValidated by remember(person.id){mutableStateOf(false)}
     var collection by rememberNavigationState<DirectoryRow?>("person:${person.id}:collection"){null}
     var offset by rememberNavigationState("person:${person.id}:offset"){0}
     var rows by remember(person.id) {mutableStateOf(emptyList<DirectoryRow>())}
@@ -52,11 +53,14 @@ internal fun PersonDetails(catalog: CatalogDatabase,person: DirectoryRow,authori
         }
     }
     LaunchedEffect(person.id){
-        val saved=collection ?: return@LaunchedEffect
-        requireCatalogAccess(authorized)
-        val current=catalog.relationsDao().collection(saved.id)
-        requireCatalogAccess(authorized)
-        collection=if(current==null)null else saved.copy(name=current.name)
+        val saved=collection
+        if(saved!=null)try{
+            requireCatalogAccess(authorized)
+            val current=catalog.relationsDao().collection(saved.id)
+            requireCatalogAccess(authorized)
+            collection=if(current==null)null else saved.copy(name=current.name)
+        }catch(e:CancellationException){throw e}catch(_:Exception){collection=null;failed=true}
+        collectionValidated=true
     }
     val listState=rememberedListPosition("person:${person.id}:collections:$offset",rows.isNotEmpty() && collection==null)
     val selecting=LocalRootChrome.current?.selecting==true
@@ -93,7 +97,7 @@ internal fun PersonDetails(catalog: CatalogDatabase,person: DirectoryRow,authori
                     onExport=onExport,onShare=onShare,onExportSelection=onExportSelection,compactAnnotationToggle=true)}
             }
             else -> {
-                val group=collection
+                val group=collection.takeIf{collectionValidated}
                 if(group!=null) {
                     BackHandler {collection=null}
                     if(!selecting) Row(verticalAlignment=Alignment.CenterVertically) {
@@ -105,7 +109,7 @@ internal fun PersonDetails(catalog: CatalogDatabase,person: DirectoryRow,authori
                 }else {
                     if(failed)ErrorNotice("Не удалось загрузить коллекции")
                     else if(rows.isEmpty())ArcanumEmptyState("Нет связанных коллекций","",Icons.Default.Collections)
-                    LazyColumn(Modifier.weight(1f),state=listState) {
+                    if(rows.isNotEmpty())LazyColumn(Modifier.weight(1f),state=listState) {
                         items(rows,key={it.id}) {row->
                             OutlinedCard(onClick={if(authorized())collection=row},modifier=Modifier.fillMaxWidth().padding(vertical=3.dp)) {
                                 Column(Modifier.padding(12.dp)) {

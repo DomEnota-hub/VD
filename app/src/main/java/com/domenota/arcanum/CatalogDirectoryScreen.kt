@@ -38,6 +38,7 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
     var term by rememberNavigationState("directory:$kind:term"){""}
     var offset by rememberNavigationState("directory:$kind:offset"){0}
     var rows by remember(kind) { mutableStateOf(emptyList<DirectoryRow>()) }
+    var loadedKey by remember(kind){mutableStateOf<String?>(null)}
     var selected by rememberNavigationState<DirectoryRow?>("directory:$kind:selected"){null}
     var selectionValidated by remember(kind){mutableStateOf(selected==null)}
     var editor by remember(kind) { mutableStateOf<String?>(null) }
@@ -76,8 +77,9 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
             catch(c: CancellationException) { throw c }
             catch(_: Exception) { failure=true } }
     }
+    val viewportKey="$kind:$term:$offset:$unused:$tagSort:$tagReverse"
     LaunchedEffect(kind,term,offset,revision,unused,tagSort,tagReverse) {
-        failure=false
+        failure=false;loadedKey=null;rows=emptyList()
         try {
             requireCatalogAccess(authorized)
             val flow=when(kind) {
@@ -86,7 +88,7 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
                 "PERSON"->dao.people(catalogKey(term),200,offset,unused)
                 else->dao.collections(catalogKey(term),200,offset)
             }
-            flow.collect { requireCatalogAccess(authorized);rows=it }
+            flow.collect { requireCatalogAccess(authorized);rows=it;loadedKey=viewportKey }
         } catch(c: CancellationException) {throw c} catch(_: Exception) {failure=true}
     }
     LaunchedEffect(kind){
@@ -106,10 +108,9 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
     }
     fun openGroup(row:DirectoryRow){if(authorized()){if(selected?.id!=row.id)seasonNumber=null;selected=row}}
     val group=selected?.takeIf{selectionValidated}?.let {current->rows.firstOrNull{it.id==current.id} ?: current}
-    val viewportKey="$kind:$term:$offset:$unused:$tagSort:$tagReverse"
-    val tagScroll=rememberedScrollPosition(viewportKey,rows.isNotEmpty() && group==null)
-    val directoryList=rememberedListPosition(viewportKey,rows.isNotEmpty() && group==null)
-    val directoryGrid=rememberedGridPosition(viewportKey,rows.isNotEmpty() && group==null)
+    val tagScroll=rememberedScrollPosition(viewportKey,loadedKey==viewportKey && rows.isNotEmpty() && group==null)
+    val directoryList=rememberedListPosition(viewportKey,loadedKey==viewportKey && rows.isNotEmpty() && group==null)
+    val directoryGrid=rememberedGridPosition(viewportKey,loadedKey==viewportKey && rows.isNotEmpty() && group==null)
     HideRootChrome(group!=null)
     val selecting=LocalRootChrome.current?.selecting==true
     if(group!=null) {
@@ -189,8 +190,8 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
         }
         if(kind=="CATEGORY") OutlinedButton(onClick={openGroup(DirectoryRow("__uncategorized","Без категории",0))}) {Text("Без категории")}
         if(failure) TextButton(onClick={revision++}) {Text("Не удалось загрузить. Повторить")}
-        val visible=rows
-        if(visible.isEmpty() && !failure) ArcanumEmptyState(
+        val visible=if(loadedKey==viewportKey)rows else emptyList()
+        if(loadedKey==viewportKey && visible.isEmpty() && !failure) ArcanumEmptyState(
             title=if(term.isNotBlank()) "Ничего не найдено" else if(unused) {if(kind=="TAG")"Нет неиспользуемых тегов" else "Нет людей без материалов"} else when(kind) {
                 "TAG" -> "Нет тегов"; "PERSON" -> "Нет людей"; "COLLECTION" -> "Нет коллекций"; else -> "Нет категорий"
             },
@@ -200,7 +201,7 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
                 "TAG" -> "Новый тег"; "PERSON" -> "Добавить человека"; "COLLECTION" -> "Новая коллекция"; else -> "Новая категория"
             } else null,
             onAction={if(authorized()){if(kind=="COLLECTION")createType=true else editor=""}})
-        if(kind=="TAG") Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(tagScroll)) {
+        if(visible.isNotEmpty()) { if(kind=="TAG") Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(tagScroll)) {
             // The database page is capped at 200; wrapping never loads an unbounded directory.
             FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 visible.forEach {row->key(row.id) {
@@ -304,7 +305,8 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
                 }
             }
         }
-        if(offset>0 || rows.size==200) Row {
+        }
+        if(loadedKey==viewportKey && (offset>0 || rows.size==200)) Row {
             CatalogAction(Icons.Outlined.ChevronLeft,"Предыдущие",enabled=offset>0){offset=(offset-200).coerceAtLeast(0)}
             CatalogAction(Icons.Outlined.ChevronRight,"Следующие",enabled=rows.size==200){offset+=200}
         }

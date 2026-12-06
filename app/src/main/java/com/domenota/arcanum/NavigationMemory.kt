@@ -5,6 +5,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.*
 import androidx.lifecycle.ViewModel
+import kotlinx.coroutines.flow.first
 
 /** Process-local only: never serialize private IDs, searches or row objects into a Bundle. */
 internal class NavigationMemory:ViewModel(){
@@ -43,7 +44,12 @@ internal val LocalNavigationPrefix=compositionLocalOf{""}
 }
 @Composable internal fun rememberedScrollPosition(key:String,ready:Boolean=true):ScrollState{
     val saved=rememberNavigationState("scroll:$key"){0}
-    val state=remember(key){ScrollState(saved.value)}
-    LaunchedEffect(state,ready){if(ready)snapshotFlow{if(state.maxValue!=Int.MAX_VALUE && state.maxValue>0)state.value else null}.collect{if(it!=null)saved.value=it}}
+    val state=remember(key){ScrollState(0)}
+    LaunchedEffect(state,ready){if(ready){
+        val position=saved.value
+        snapshotFlow{state.maxValue}.first{it!=Int.MAX_VALUE && it>0}
+        state.scrollTo(position.coerceAtMost(state.maxValue))
+        snapshotFlow{if(state.maxValue>0)state.value else null}.collect{if(it!=null)saved.value=it}
+    }}
     return state
 }
