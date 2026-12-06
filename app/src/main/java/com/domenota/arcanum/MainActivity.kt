@@ -451,11 +451,7 @@ class MainActivity : FragmentActivity() {
                                     moveNotice=moveOwner.message.takeIf {moveOwner.target==null},
                                     moveNoticeBatch=moveOwner.messageBatch,
                                     onDismissMoveNotice={moveOwner.message=null;moveOwner.messageBatch=null},
-                                    onBatchSelected={queueBatch=it},onContinueImport={
-                                        if(canUseImportUi() && !importInbox.hasPending && !moveOwner.busy && moveOwner.prepared==null){
-                                            moveOwner.message=null;moveOwner.messageBatch=null;queueOpen=false;queueBatch=null;chooseSource=true
-                                        }
-                                    })
+                                    onBatchSelected={queueBatch=it},onContinueImport=::continueImport)
                             }
                         } else {
                             ArcanumRoot(arcanum.catalog,
@@ -740,6 +736,22 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    private fun continueImport() {
+        if (!canUseImportUi() || importInbox.hasPending || moveOwner.busy || moveOwner.prepared != null) return
+        moveOwner.message = null
+        moveOwner.messageBatch = null
+        // Keep the completed queue underneath the picker. Cancelling returns to it.
+        when (moveOwner.continueImportSource(queueBatch)) {
+            ContinueImportSource.FILES -> openDocuments()
+            ContinueImportSource.GALLERY -> gallerySession = java.util.UUID.randomUUID().toString()
+            null -> { // Older history and external shares have no known picker.
+                queueOpen = false
+                queueBatch = null
+                chooseSource = true
+            }
+        }
+    }
+
     private fun openDocuments() {
         if (!canUseImportUi() || importInbox.hasPending) return
         importNotice = null
@@ -766,6 +778,7 @@ class MainActivity : FragmentActivity() {
         // No suspension between consuming the durable request and issuing the run.
         // On cancellation during the transaction the request can replay idempotently.
         if (!importInbox.consume(request.id)) return
+        moveOwner.rememberImportSource(batch, if (request.kind == IncomingImportKind.DOCUMENTS) ContinueImportSource.FILES else null)
         queueBatch = batch
         queueOpen = true
         moveOwner.autoBatch=if(mode==com.domenota.arcanum.database.ImportMode.MOVE)batch else null
@@ -780,6 +793,7 @@ class MainActivity : FragmentActivity() {
         val batch = ImportSelectionQueue(arcanum.catalog.importDao(), ::canUseImportUi)
             .enqueue(sources.sortedBy { it.uri }, mode, requestId = session,series=series,assignments=assignments)
         if (gallerySession != session) return
+        moveOwner.rememberImportSource(batch, ContinueImportSource.GALLERY)
         gallerySession = null
         queueBatch = batch
         queueOpen = true

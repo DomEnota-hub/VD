@@ -15,6 +15,23 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[35])
 class Preview17ImportTest{
+    @Test fun continueImportUsesExplicitSourceOfSelectedBatch(){
+        val owner=MoveOwner()
+        owner.rememberImportSource("files",ContinueImportSource.FILES)
+        owner.rememberImportSource("gallery",ContinueImportSource.GALLERY)
+        owner.rememberImportSource("share",null)
+        owner.queueBatch="gallery"
+        assertEquals(ContinueImportSource.GALLERY,owner.continueImportSource(owner.queueBatch))
+        owner.queueBatch="files"
+        assertEquals(ContinueImportSource.FILES,owner.continueImportSource(owner.queueBatch))
+        assertNull(owner.continueImportSource("share"))
+        assertNull(owner.continueImportSource("old"))
+        assertNull(owner.continueImportSource(null))
+        owner.rememberImportSource("files",null)
+        assertNull(owner.continueImportSource("files"))
+        assertEquals(ContinueImportSource.GALLERY,owner.continueImportSource("gallery"))
+    }
+
     @Test fun retainedDraftKeepsUnconfirmedValuesAndNewSessionClearsThem(){
         val owner=GalleryDraftOwner()
         owner.change("same")

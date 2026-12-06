@@ -7,6 +7,8 @@ import androidx.compose.runtime.*
 import androidx.lifecycle.ViewModel
 import com.domenota.arcanum.database.ImportItemEntity
 
+internal enum class ContinueImportSource { FILES, GALLERY }
+
 /** One foreground owner. No proofs, source URIs or pending intents in saved state.
  * A dead process leaves a durable UNKNOWN attempt; it never replays deletion. */
 internal class MoveOwner: ViewModel() {
@@ -15,6 +17,12 @@ internal class MoveOwner: ViewModel() {
     // Opaque navigation state, process memory only; never restores a deletion permit.
     var queueOpen by mutableStateOf(false)
     var queueBatch by mutableStateOf<String?>(null)
+    // Only opaque batch IDs and picker types, retained across Activity recreation.
+    private val importSources = linkedMapOf<String, ContinueImportSource>()
+    fun rememberImportSource(batch: String, source: ContinueImportSource?) {
+        if (source == null) importSources.remove(batch) else importSources[batch] = source
+    }
+    fun continueImportSource(batch: String?): ContinueImportSource? = importSources[batch]
     var prepared: PreparedMove? by mutableStateOf(null)
     var preparedBatch: List<PreparedMove> by mutableStateOf(emptyList())
     var resultCode: Int? by mutableStateOf(null)
