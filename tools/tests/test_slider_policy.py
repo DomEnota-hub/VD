@@ -38,11 +38,12 @@ class SliderPolicyTest(unittest.TestCase):
 
     def test_audited_component_cannot_restore_default_or_vertical_handle(self):
         for changed in [
-            APPROVED_SOURCE.replace("CircleShape))", "androidx.compose.foundation.shape.RectangleShape))"),
+            APPROVED_SOURCE.replace("drawCircle(color,radius,center)", "drawRect(color)"),
             APPROVED_SOURCE.replace("size(12.dp)", "size(2.dp, 28.dp)"),
             APPROVED_SOURCE.replace("height(12.dp)", "height(16.dp)"),
-            APPROVED_SOURCE.replace("strokeWidth = 4.dp.toPx()", "strokeWidth = 16.dp.toPx()"),
-            APPROVED_SOURCE.replace("thumb = { Box(Modifier.size(12.dp).background(color, CircleShape)) },", ""),
+            APPROVED_SOURCE.replace("strokeWidth=4.dp.toPx()", "strokeWidth=16.dp.toPx()"),
+            APPROVED_SOURCE.replace("thumb={Box(Modifier.size(12.dp))},", ""),
+            APPROVED_SOURCE.replace("val center=Offset(x,centerY)", "val center=Offset(x,centerY-4f)"),
         ]:
             with self.subTest(changed=changed):
                 self.assertNotEqual(APPROVED_SOURCE, changed)
