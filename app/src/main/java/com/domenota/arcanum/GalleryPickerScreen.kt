@@ -202,7 +202,7 @@ internal fun GalleryPickerScreen(
             CatalogAction(Icons.Outlined.GridView,"Столбцов: $columns",enabled=!busy){columns=if(columns==4)2 else columns+1}
         }
         Column(Modifier.fillMaxWidth().then(compactHeader),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-        if (searchOpen || term.isNotBlank()) OutlinedTextField(term,{term=it.take(160)},modifier=Modifier.fillMaxWidth(),singleLine=true,enabled=bulkJob==null && !submitting,placeholder={Text("Название файла")},trailingIcon={IconButton(onClick={term="";searchOpen=false},enabled=bulkJob==null && !submitting){Icon(Icons.Outlined.Close,"Очистить поиск")}})
+        if (searchOpen || term.isNotBlank()) OutlinedTextField(term,{term=it.take(160)},modifier=Modifier.fillMaxWidth(),singleLine=true,enabled=bulkJob==null && !submitting,placeholder={Text("Название файла")},trailingIcon={SearchClear(term,bulkJob==null && !submitting){term="";searchQuery=""}})
         if (grants.images == GalleryAccess.SELECTED || grants.videos == GalleryAccess.SELECTED) {
             Text(stringResource(R.string.import_partial_access), style = MaterialTheme.typography.bodySmall)
         }

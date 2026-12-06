@@ -150,7 +150,7 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
         }
     } else Column(modifier,verticalArrangement=Arrangement.spacedBy(6.dp)) {
         if(searchOpen || term.isNotBlank() || !mainCollections) Row(verticalAlignment=Alignment.CenterVertically) {
-            OutlinedTextField(term,{term=it.take(120);offset=0},singleLine=true,placeholder={Text("Поиск")},leadingIcon={Icon(Icons.Default.Search,null)},shape=RoundedCornerShape(13.dp),modifier=Modifier.weight(1f))
+            OutlinedTextField(term,{term=it.take(120);offset=0},singleLine=true,placeholder={Text("Поиск")},leadingIcon={Icon(Icons.Default.Search,null)},trailingIcon={SearchClear(term){term="";offset=0}},shape=RoundedCornerShape(13.dp),modifier=Modifier.weight(1f))
             if(!mainCollections) IconButton(onClick={if(authorized()){if(kind=="COLLECTION")createType=true else editor=""}}) {Icon(Icons.Default.Add,"Создать")}
             if(kind=="PERSON") IconButton(onClick={peopleGrid=!peopleGrid}) {Icon(if(peopleGrid) Icons.Default.ViewList else Icons.Default.GridView,"Вид")}
         }
@@ -400,7 +400,7 @@ private fun DirectoryEditor(catalog: CatalogDatabase,kind: String,id: String,aut
                             parents.forEach {row ->ArcanumMenuRow(row.name,parent==row.id,{parent=row.id;parentLabel=row.name;menu=false;dirty=true},{Icon(Icons.Outlined.Folder,null)})}
                         }
                     }
-                    OutlinedTextField(parentTerm,{parentTerm=it.take(120)},label={Text("Поиск родительской подборки")},singleLine=true)
+                    OutlinedTextField(parentTerm,{parentTerm=it.take(120)},label={Text("Поиск родительской подборки")},singleLine=true,trailingIcon={SearchClear(parentTerm){parentTerm=""}})
                 }
             }
             error?.let {ErrorNotice(it)}
@@ -469,7 +469,7 @@ private fun CollectionCoverPicker(catalog:CatalogDatabase,row:DirectoryRow,photo
         }
     }
     ArcanumAlertDialog(onDismissRequest={if(!busy)onClose()},title={Text("Обложка")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
-        OutlinedTextField(term,{term=it.take(120);offset=0},placeholder={Text("Поиск")},singleLine=true)
+        OutlinedTextField(term,{term=it.take(120);offset=0},placeholder={Text("Поиск")},singleLine=true,trailingIcon={SearchClear(term){term="";offset=0}})
         LazyVerticalGrid(GridCells.Fixed(3),Modifier.fillMaxWidth().heightIn(max=300.dp),
             horizontalArrangement=Arrangement.spacedBy(4.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
             items(rows,key={it.id}){media->Card(onClick={choose(media.id)},enabled=!busy){

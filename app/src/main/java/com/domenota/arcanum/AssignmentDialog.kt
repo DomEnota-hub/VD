@@ -4,6 +4,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.rememberUpdatedState
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.semantics.Role
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.foundation.layout.*
@@ -81,6 +84,7 @@ internal fun AssignmentResults(kind:String,rows:List<DirectoryRow>,enabled:Boole
     if(expandedModifier!=null){
         val state=rememberLazyListState()
         LaunchedEffect(searchKey){state.scrollToItem(if(listSearch!=null && listHeader!=null && searchKey.isNotEmpty())1 else 0)}
+        AutoLoadAssignmentTail(state,rows.size,enabled && authorized() && !failed && !loading,more,searchKey)
         LazyColumn(expandedModifier.fillMaxWidth().testTag("assignment_results"),state=state,
             verticalArrangement=Arrangement.spacedBy(3.dp),contentPadding=PaddingValues(bottom=4.dp)){
             if(listHeader!=null)item(key="header"){listHeader()}
@@ -98,7 +102,7 @@ internal fun AssignmentResults(kind:String,rows:List<DirectoryRow>,enabled:Boole
             items(rows,key={"row:"+it.id}){row->
                 ExpandedAssignmentRow(kind,row.id,row.name,false,enabled,portraitCatalog,authorized){onSelect(row)}
             }
-            if(more!=null)item(key="more"){TextButton(enabled=enabled,onClick=more,modifier=Modifier.fillMaxWidth()){Text("Показать ещё")}}
+
             if(failed)item(key="error"){ErrorNotice("Не удалось загрузить записи")}
             else if(loading && rows.isEmpty())item(key="loading"){Text("Поиск…",style=MaterialTheme.typography.bodySmall,modifier=Modifier.padding(8.dp))}
             else if(rows.isEmpty() && selectedRows.isEmpty() && createLabel==null)item(key="empty"){
@@ -109,7 +113,9 @@ internal fun AssignmentResults(kind:String,rows:List<DirectoryRow>,enabled:Boole
     }
     // Keep a small, constant results viewport across debounce, empty and create states.
     // In a short IME viewport the parent body scrolls; never resize the window per result.
-    LazyColumn(Modifier.fillMaxWidth().height(if(dense)76.dp else if(compact)128.dp else 180.dp).testTag("assignment_results")) {
+    val state=rememberLazyListState()
+    AutoLoadAssignmentTail(state,rows.size,enabled && !failed && !loading,more,searchKey)
+    LazyColumn(Modifier.fillMaxWidth().height(if(dense)76.dp else if(compact)128.dp else 180.dp).testTag("assignment_results"),state=state) {
         if(createLabel!=null && onCreate!=null)item(key="create") {
             ListItem(headlineContent={Text(createLabel,maxLines=2,overflow=TextOverflow.Ellipsis)},
                 leadingContent={Icon(Icons.Default.Add,null,tint=MaterialTheme.colorScheme.primary)},
@@ -121,7 +127,7 @@ internal fun AssignmentResults(kind:String,rows:List<DirectoryRow>,enabled:Boole
                 trailingContent={Icon(Icons.Default.Add,null)},
                 modifier=Modifier.clickable(enabled=enabled){onSelect(row)})
         }
-        if(more!=null)item(key="more"){TextButton(enabled=enabled,onClick=more){Text("Показать ещё")}}
+
         if(failed)item(key="error"){ErrorNotice("Не удалось загрузить записи")}
         else if(loading && rows.isEmpty())item(key="loading"){Text("Поиск…",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(8.dp))}
         else if(rows.isEmpty() && createLabel==null)item(key="empty"){Text(emptyLabel ?: "Нет доступных записей",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(8.dp))}
@@ -148,5 +154,20 @@ private fun ExpandedAssignmentRow(kind:String,id:String,name:String,selected:Boo
             Icon(if(selected)Icons.Default.Check else Icons.Default.Add,
                 if(selected)"Убрать" else "Добавить",Modifier.size(20.dp),tint=if(selected)accent else colors.onSurfaceVariant)
         }
+    }
+}
+
+/** One request per observed page size; effects re-arm only when results advance. */
+@Composable
+private fun AutoLoadAssignmentTail(state:androidx.compose.foundation.lazy.LazyListState,
+    count:Int,enabled:Boolean,more:(()->Unit)?,searchKey:String){
+    val latest by androidx.compose.runtime.rememberUpdatedState(more)
+    LaunchedEffect(state,count,enabled,more!=null,searchKey){
+        if(!enabled || more==null)return@LaunchedEffect
+        snapshotFlow{
+            val info=state.layoutInfo
+            info.totalItemsCount>0 && info.visibleItemsInfo.lastOrNull()?.index?.let{it>=info.totalItemsCount-4}==true
+        }.first{it}
+        latest?.invoke()
     }
 }

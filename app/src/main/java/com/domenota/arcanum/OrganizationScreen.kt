@@ -134,8 +134,9 @@ internal fun MetadataEditor(item: MediaEntity, catalog: CatalogDatabase, authori
         } catch(c: CancellationException) {throw c} catch(_: Exception) {failure="Не удалось прочитать карточку"}
     }
     val names=tags.lineSequence().map(::catalogName).filter {it.isNotEmpty()}.toList()
-    if(!discard)AssignmentDialog(onDismissRequest=::close,compact=field!=ViewerMetadataField.ALL,
-        expanded=field==ViewerMetadataField.ALL,title={Text(when(field) {
+    val expandedSingle=field in setOf(ViewerMetadataField.TAGS,ViewerMetadataField.PEOPLE,ViewerMetadataField.COLLECTIONS)
+    if(!discard)AssignmentDialog(onDismissRequest=::close,compact=field!=ViewerMetadataField.ALL && !expandedSingle,
+        expanded=field==ViewerMetadataField.ALL || expandedSingle,title={if(expandedSingle)GroupAssignmentTitle(when(field){ViewerMetadataField.TAGS->"Теги";ViewerMetadataField.PEOPLE->"Люди";else->"Коллекции"},when(field){ViewerMetadataField.TAGS->names.size;ViewerMetadataField.PEOPLE->people.size;else->collections.size}) else Text(when(field) {
         ViewerMetadataField.ALL->"Изменить сведения";ViewerMetadataField.CATEGORY->"Категория"
         ViewerMetadataField.TAGS->"Теги";ViewerMetadataField.COLLECTIONS->"Коллекции";ViewerMetadataField.PEOPLE->"Люди"
     })},text={
@@ -188,6 +189,23 @@ internal fun MetadataEditor(item: MediaEntity, catalog: CatalogDatabase, authori
                         }
                     }
                 }
+            }
+        }else if(expandedSingle){
+            val status:@Composable ()->Unit={if(!ready && failure==null)Text("Загрузка…");failure?.let{ErrorNotice(it)}}
+            if(field==ViewerMetadataField.TAGS){
+                BoxWithConstraints(Modifier.fillMaxSize()){
+                    val orientation=LocalConfiguration.current.orientation
+                    val scrollHeader=remember(orientation){orientation==Configuration.ORIENTATION_LANDSCAPE || maxHeight<220.dp}
+                    Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                        if(!scrollHeader)status()
+                        TagNameChoices(catalog,names,tagInput,{tagInput=it},ready && !saving,authorized,expandedModifier=Modifier.weight(1f),
+                            listHeader=if(scrollHeader)status else null,searchInList=scrollHeader){tags=it.joinToString("\n");dirty=true}
+                    }
+                }
+            }else if(item.kind!="PDF"){
+                val person=field==ViewerMetadataField.PEOPLE
+                GroupAssignmentBody(catalog,if(person)"PERSON" else "COLLECTION",if(person)people else collections,authorized,ready && !saving,
+                    allowCreate=true,header=status,onCreatingChanged={creatingLink=it}){if(person)people=it else collections=it;dirty=true}
             }
         }else Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
             if(!ready && failure==null)Text("Загрузка…")

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Traced from arcanum_logo.png: ring, angular A and original curved crossbar.
+     No opaque background, bevel, gradient or baked glow. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="86dp" android:height="86dp"
+    android:viewportWidth="880" android:viewportHeight="880">
+    <path android:strokeColor="#FFC000" android:strokeWidth="10" android:fillColor="#00000000"
+        android:pathData="M440,27 A413,413 0,1 1,440 853 A413,413 0,1 1,440 27 Z"/>
+    <path android:fillColor="#FFC000"
+        android:pathData="M442,132 L699,664 L634,664 L441,244 L249,664 L184,664 Z"/>
+    <path android:fillColor="#FFC000"
+        android:pathData="M153,556 Q440,324 727,556 Q440,369 153,556 Z"/>
+</vector>

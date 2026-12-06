@@ -17,6 +17,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import com.domenota.arcanum.database.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -145,7 +146,7 @@ internal fun FilterDirectoryChoice(catalog: CatalogDatabase,kind: String,selecte
         Icon(if(expanded)Icons.Default.ExpandLess else Icons.Default.ExpandMore,null)
     }
     if(expanded) {
-        OutlinedTextField(term,{term=it.take(120)},singleLine=true,label={Text("Поиск")})
+        OutlinedTextField(term,{term=it.take(120)},singleLine=true,label={Text("Поиск")},trailingIcon={SearchClear(term){term=""}})
         Column(Modifier.heightIn(max=180.dp).verticalScroll(rememberScrollState())) {
             if(!direct)TextButton(onClick={onChange(null);expanded=false}) {Text("Любая")}
             rows.forEach {row->
@@ -186,8 +187,16 @@ private fun FilterGroup(catalog: CatalogDatabase,kind: String,include: Set<Strin
             colors=InputChipDefaults.inputChipColors(selectedLabelColor=if(id in exclude)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary))}
     }
     OutlinedTextField(term,{term=it.take(120)},singleLine=true,modifier=Modifier.fillMaxWidth(),
-        placeholder={Text(if(kind=="TAG")"Поиск тегов" else "Поиск людей")},leadingIcon={Icon(Icons.Outlined.Search,null)})
-    Column(Modifier.heightIn(max=240.dp).verticalScroll(rememberScrollState())) {
+        placeholder={Text(if(kind=="TAG")"Поиск тегов" else "Поиск людей")},leadingIcon={Icon(Icons.Outlined.Search,null)},trailingIcon={SearchClear(term){term=""}})
+    val filterScroll=rememberScrollState()
+    LaunchedEffect(term){filterScroll.scrollTo(0)}
+    LaunchedEffect(term,rows.size,limit,failure){
+        if(!failure && rows.size==limit && limit<Int.MAX_VALUE){
+            androidx.compose.runtime.snapshotFlow{filterScroll.maxValue!=Int.MAX_VALUE && filterScroll.maxValue-filterScroll.value<=96}.first{it}
+            if(authorized())limit=(limit.toLong()+16).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        }
+    }
+    Column(Modifier.heightIn(max=240.dp).verticalScroll(filterScroll)) {
         rows.forEach {row->
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
                 Row(Modifier.weight(1f).heightIn(min=48.dp).clickable(enabled=authorized()){toggleFilterTag(row.id,include,exclude,false).let{(yes,no)->onChange(yes,no,mode)}},
@@ -201,7 +210,7 @@ private fun FilterGroup(catalog: CatalogDatabase,kind: String,include: Set<Strin
                     colors=FilterChipDefaults.filterChipColors(selectedLabelColor=MaterialTheme.colorScheme.error))
             }
         }
-        if(rows.size==limit && limit<Int.MAX_VALUE)TextButton(onClick={limit=(limit.toLong()+16).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()}){Text("Показать ещё")}
+
         if(failure)ErrorNotice("Не удалось загрузить")
         else if(rows.isEmpty() && term.isNotBlank())Text("Нет совпадений",style=MaterialTheme.typography.bodySmall)
     }

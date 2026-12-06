@@ -30,7 +30,7 @@ import kotlinx.coroutines.delay
     Box(modifier,contentAlignment=Alignment.Center) {
         Box(Modifier.size(116.dp).graphicsLayer{alpha=.14f*pulse;scaleX=.9f+.1f*pulse;scaleY=scaleX}
             .background(MaterialTheme.colorScheme.primary,CircleShape))
-        Image(painterResource(R.drawable.arcanum_logo),"Arcanum",Modifier.size(86.dp).clip(CircleShape))
+        Image(painterResource(R.drawable.arcanum_startup_mark),"Arcanum",Modifier.size(86.dp))
     }
 }
 @Composable internal fun CatalogLoadingSkeleton(columns:Int,feed:Boolean,modifier:Modifier=Modifier) {
