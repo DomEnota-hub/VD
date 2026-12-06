@@ -109,8 +109,8 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
     fun openGroup(row:DirectoryRow){if(authorized()){if(selected?.id!=row.id)seasonNumber=null;selected=row}}
     val group=selected?.takeIf{selectionValidated}?.let {current->rows.firstOrNull{it.id==current.id} ?: current}
     val tagScroll=rememberedScrollPosition(viewportKey,loadedKey==viewportKey && rows.isNotEmpty() && group==null)
-    val directoryList=rememberedListPosition(viewportKey,loadedKey==viewportKey && rows.isNotEmpty() && group==null)
-    val directoryGrid=rememberedGridPosition(viewportKey,loadedKey==viewportKey && rows.isNotEmpty() && group==null)
+    val directoryList=rememberedListPosition(viewportKey,loadedKey==viewportKey && rows.isNotEmpty() && group==null && kind!="TAG" && !(kind=="COLLECTION" && collectionGrid) && !(kind=="PERSON" && peopleGrid),rows.map{it.id})
+    val directoryGrid=rememberedGridPosition(viewportKey,loadedKey==viewportKey && rows.isNotEmpty() && group==null && ((kind=="COLLECTION" && collectionGrid) || (kind=="PERSON" && peopleGrid)),rows.map{it.id})
     HideRootChrome(group!=null)
     val selecting=LocalRootChrome.current?.selecting==true
     if(group!=null) {

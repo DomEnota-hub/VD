@@ -62,7 +62,7 @@ internal fun PersonDetails(catalog: CatalogDatabase,person: DirectoryRow,authori
         }catch(e:CancellationException){throw e}catch(_:Exception){collection=null;failed=true}
         collectionValidated=true
     }
-    val listState=rememberedListPosition("person:${person.id}:collections:$offset",rows.isNotEmpty() && collection==null)
+    val listState=rememberedListPosition("person:${person.id}:collections:$offset",rows.isNotEmpty() && collection==null && tab=="COLLECTIONS",rows.map{it.id})
     val selecting=LocalRootChrome.current?.selecting==true
     Column(modifier,verticalArrangement=Arrangement.spacedBy(4.dp)) {
         if(!selecting) Row(verticalAlignment=Alignment.CenterVertically) {

@@ -155,6 +155,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     val hasSearchConstraints=typed.isNotBlank() || kind!=LibraryKind.ALL || additionalFilters>0
     val latestQuery by rememberUpdatedState(query)
     var anchor by remember(query){mutableStateOf<Pair<Int,String>?>(null)}
+    var initialResolved by remember(session,query){mutableStateOf(false)}
     var jumpRevision by remember(query){mutableIntStateOf(0)}
     var calendarBounds by remember(query){mutableStateOf<Pair<java.time.LocalDate,java.time.LocalDate>?>(null)}
     var navTotal by remember(query){mutableIntStateOf(0)}
@@ -182,8 +183,10 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 if(target!=null){anchor=index to target.id;jumpRevision++}else restoring=false
             }else restoring=false
         }catch(e:CancellationException){throw e}catch(_:Exception){restoring=false}
+        finally{initialResolved=true}
     }
-    val flow = remember(catalog, query,jumpRevision) {
+    val flow = remember(catalog, query,jumpRevision,initialResolved) {
+        if(!initialResolved) kotlinx.coroutines.flow.flowOf(androidx.paging.PagingData.empty<MediaEntity>()) else
         Pager(PagingConfig(pageSize = 60, prefetchDistance = 12, enablePlaceholders = false,
             maxSize = 240),initialKey=anchor?.first) {
             catalog.mediaDao().libraryPages(query.build())
@@ -191,7 +194,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     }
     val media = flow.collectAsLazyPagingItems()
     LaunchedEffect(query,media,media.loadState.refresh,jumpRevision){
-        if(!isAuthorized())return@LaunchedEffect
+        if(!isAuthorized() || !initialResolved)return@LaunchedEffect
         try{val count=catalog.mediaDao().libraryCount(query.build(count=true));requireCatalogAccess(isAuthorized);navTotal=count}catch(c:CancellationException){throw c}catch(_:Exception){navTotal=0;return@LaunchedEffect}
         if(media.loadState.refresh is LoadState.NotLoading){anchor?.let{target->val i=media.itemSnapshotList.items.indexOfFirst{it.id==target.second};if(i>=0){gridState.scrollToItem(i,if(restoring)restoreOffset else 0);navRank=target.first;anchor=null;restoring=false}else if(restoring){anchor=null;restoring=false}}}
     }
@@ -397,7 +400,8 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
         if(!selecting && annotationResults && section!=LibraryScope.TRASH) {
             AnnotationHub(catalog,isAuthorized,Modifier.weight(1f),context=query.copy(text=""),externalText=applied,onShare=onShare)
         } else {
-        when (media.loadState.refresh) {
+        if(!initialResolved)CatalogLoadingSkeleton(if(seriesContext)1 else columns,feed || seriesContext,Modifier.fillMaxWidth().weight(1f))
+        else when (media.loadState.refresh) {
             is LoadState.Loading -> if(media.itemCount==0)CatalogLoadingSkeleton(if(seriesContext)1 else columns,feed || seriesContext,Modifier.fillMaxWidth().weight(1f)) else Unit
             is LoadState.Error -> TextButton(onClick = { media.retry() }) {
                 Text(stringResource(R.string.import_retry))
@@ -412,7 +416,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                     else->Icons.Outlined.GridView
                 }) }
         }
-        if(media.itemCount>0) Row(Modifier.fillMaxWidth().weight(1f).pointerInput(Unit){awaitEachGesture {awaitFirstDown(requireUnconsumed=false,pass=androidx.compose.ui.input.pointer.PointerEventPass.Initial);previewId=null}}) {
+        if(initialResolved && media.itemCount>0) Row(Modifier.fillMaxWidth().weight(1f).pointerInput(Unit){awaitEachGesture {awaitFirstDown(requireUnconsumed=false,pass=androidx.compose.ui.input.pointer.PointerEventPass.Initial);previewId=null}}) {
         LazyVerticalGrid(columns = GridCells.Fixed(if (feed || seriesContext) 1 else columns), state=gridState, modifier = Modifier.weight(1f).fillMaxHeight(),
             verticalArrangement = Arrangement.spacedBy(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(media.itemCount, key = media.itemKey { it.id }) { index ->

@@ -21,7 +21,7 @@ import com.domenota.arcanum.database.*
 import kotlinx.coroutines.*
 
 internal data class BulkPreviewProgress(val total:Int=0,val ready:Int=0,val errors:Int=0)
-private suspend fun scanPreviews(context:Context,catalog:CatalogDatabase,authorized:()->Boolean,visit:suspend (MediaEntity)->Unit){
+private suspend fun scanPreviews(catalog:CatalogDatabase,authorized:()->Boolean,visit:suspend (MediaEntity)->Unit){
     var after:String?=null
     while(true){
         requireCatalogAccess(authorized)
@@ -46,9 +46,13 @@ internal fun BulkPreviewOptions(catalog:CatalogDatabase,authorized:()->Boolean,e
     var job by remember{mutableStateOf<Job?>(null)}
     val running=job?.isActive==true
     fun access()=latestGate() && latestEnabled && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+    fun powerLimited():Boolean {
+        val power=context.getSystemService(PowerManager::class.java)
+        return power?.isPowerSaveMode==true || (android.os.Build.VERSION.SDK_INT>=29 && (power?.currentThermalStatus ?: 0)>=PowerManager.THERMAL_STATUS_SEVERE)
+    }
     suspend fun refresh(){
         var total=0;var ready=0
-        scanPreviews(context,catalog,{latestGate()}){row->total++;if(VideoPreviewStore.prepared(context,row){latestGate()})ready++}
+        scanPreviews(catalog,{latestGate()}){row->total++;if(VideoPreviewStore.prepared(context,row){latestGate()})ready++}
         progress=BulkPreviewProgress(total,ready)
         bytes=VideoPreviewStore.preparedBytes(context){latestGate()}
     }
@@ -67,15 +71,14 @@ internal fun BulkPreviewOptions(catalog:CatalogDatabase,authorized:()->Boolean,e
                 refresh()
                 val initial=progress ?: return@launch
                 var ready=initial.ready;var errors=0
-                scanPreviews(context,catalog,::access){row->
+                scanPreviews(catalog,::access){row->
                     if(VideoPreviewStore.prepared(context,row,::access))return@scanPreviews
-                    val power=context.getSystemService(PowerManager::class.java)
-                    if(power?.isPowerSaveMode==true || (android.os.Build.VERSION.SDK_INT>=29 && (power?.currentThermalStatus ?: 0)>=PowerManager.THERMAL_STATUS_SEVERE)){
+                    if(powerLimited()){
                         status="Подготовка приостановлена: энергосбережение или нагрев"
                         throw CancellationException("PREVIEW_POWER")
                     }
                     try {
-                        VideoPreviewStore.prepare(context,catalog,row,::access,persistent=true)
+                        VideoPreviewStore.prepare(context,catalog,row,{access() && !powerLimited()},persistent=true)
                         ready++
                     }catch(e:TimeoutCancellationException){errors++}
                     catch(e:CancellationException){throw e}
@@ -91,7 +94,7 @@ internal fun BulkPreviewOptions(catalog:CatalogDatabase,authorized:()->Boolean,e
                 refresh()
                 progress=progress?.copy(errors=errors)
                 status=if(errors==0 && progress?.let{it.ready==it.total}==true)"Подготовка завершена" else if(errors>0)"Не удалось подготовить: $errors" else "Есть неподготовленные видео"
-            }catch(e:CancellationException){if(status==null)status="Подготовка остановлена";throw e}
+            }catch(e:CancellationException){if(status==null)status=if(powerLimited())"Подготовка приостановлена: энергосбережение или нагрев" else "Подготовка остановлена";throw e}
             catch(_:Exception){status="Не удалось завершить подготовку"}
             finally{job=null}
         }

@@ -26,20 +26,43 @@ internal val LocalNavigationPrefix=compositionLocalOf{""}
     val prefix=LocalNavigationPrefix.current
     return remember(owner,prefix,key){owner?.state("$prefix/$key",initial) ?: mutableStateOf(initial())}
 }
-@Composable internal fun rememberedListPosition(key:String,ready:Boolean):LazyListState{
-    val saved=rememberNavigationState("list:$key"){0 to 0}
-    val state=remember(key){LazyListState(saved.value.first,saved.value.second)}
-    LaunchedEffect(state,ready){if(ready)snapshotFlow{
-        if(state.layoutInfo.totalItemsCount>0)state.firstVisibleItemIndex to state.firstVisibleItemScrollOffset else null
-    }.collect{if(it!=null)saved.value=it}}
+internal data class ViewportAnchor(val id:String?=null,val index:Int=0,val offset:Int=0){
+    fun resolve(keys:List<String>):Int=(id?.let{keys.indexOf(it)}?.takeIf{it>=0} ?: index).coerceIn(0,(keys.size-1).coerceAtLeast(0))
+}
+@Composable internal fun rememberedListPosition(key:String,ready:Boolean,keys:List<String>?=null):LazyListState{
+    val saved=rememberNavigationState("list:$key"){ViewportAnchor()}
+    val state=remember(key){LazyListState()}
+    val liveKeys by rememberUpdatedState(keys)
+    LaunchedEffect(state,ready){if(ready){
+        val count=snapshotFlow{state.layoutInfo.totalItemsCount}.first{it>0}
+        val position=saved.value
+        val index=liveKeys?.let{position.resolve(it)} ?: position.index.coerceIn(0,count-1)
+        state.scrollToItem(index.coerceAtMost(count-1),position.offset)
+        snapshotFlow{
+            if(state.layoutInfo.totalItemsCount>0){
+                val i=state.firstVisibleItemIndex
+                ViewportAnchor(state.layoutInfo.visibleItemsInfo.firstOrNull{it.index==i}?.key as? String,i,state.firstVisibleItemScrollOffset)
+            }else null
+        }.collect{if(it!=null)saved.value=it}
+    }}
     return state
 }
-@Composable internal fun rememberedGridPosition(key:String,ready:Boolean):LazyGridState{
-    val saved=rememberNavigationState("grid:$key"){0 to 0}
-    val state=remember(key){LazyGridState(saved.value.first,saved.value.second)}
-    LaunchedEffect(state,ready){if(ready)snapshotFlow{
-        if(state.layoutInfo.totalItemsCount>0)state.firstVisibleItemIndex to state.firstVisibleItemScrollOffset else null
-    }.collect{if(it!=null)saved.value=it}}
+@Composable internal fun rememberedGridPosition(key:String,ready:Boolean,keys:List<String>?=null):LazyGridState{
+    val saved=rememberNavigationState("grid:$key"){ViewportAnchor()}
+    val state=remember(key){LazyGridState()}
+    val liveKeys by rememberUpdatedState(keys)
+    LaunchedEffect(state,ready){if(ready){
+        val count=snapshotFlow{state.layoutInfo.totalItemsCount}.first{it>0}
+        val position=saved.value
+        val index=liveKeys?.let{position.resolve(it)} ?: position.index.coerceIn(0,count-1)
+        state.scrollToItem(index.coerceAtMost(count-1),position.offset)
+        snapshotFlow{
+            if(state.layoutInfo.totalItemsCount>0){
+                val i=state.firstVisibleItemIndex
+                ViewportAnchor(state.layoutInfo.visibleItemsInfo.firstOrNull{it.index==i}?.key as? String,i,state.firstVisibleItemScrollOffset)
+            }else null
+        }.collect{if(it!=null)saved.value=it}
+    }}
     return state
 }
 @Composable internal fun rememberedScrollPosition(key:String,ready:Boolean=true):ScrollState{

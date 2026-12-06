@@ -69,6 +69,7 @@ class CatalogFeatureMigrationTest {
                 assertEquals(listOf("t"), migrated.organizationDao().tagIds("m"))
                 assertEquals("SOURCE_RETAINED", migrated.importDao().item("m")!!.state)
                 assertEquals("UNKNOWN", migrated.sourceRemovalDao().forItem("m")!!.state)
+                assertNull(migrated.relationsDao().tag("t")!!.createdAt)
                 val sql = migrated.openHelper.writableDatabase
                 sql.query("SELECT normalizedName FROM categories WHERE id='c'").use {
                     assertTrue(it.moveToFirst()); assertEquals(catalogKey("Архив"), it.getString(0))

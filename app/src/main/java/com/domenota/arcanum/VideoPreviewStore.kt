@@ -81,7 +81,7 @@ internal object VideoPreviewStore {
     }}
     // Keep persistent previews separate from the bounded LRU. A same-filesystem
     // rename promotes an existing verified cache entry without transcoding.
-    private fun promote(context:Context,cached:File,target:File,authorized:()->Boolean):File {
+    private fun promote(cached:File,target:File,authorized:()->Boolean):File {
         requireCatalogAccess(authorized)
         if(valid(target))return target
         check(valid(cached))
@@ -116,7 +116,7 @@ internal object VideoPreviewStore {
                     val temporary=File(videoDerivedDirectory(context,true,false),name)
                     when {
                         valid(durable)->durable
-                        persistent && valid(temporary)->promote(context,temporary,File(root,name),authorized)
+                        persistent && valid(temporary)->promote(temporary,File(root,name),authorized)
                         else->File(root,name)
                     }
                 }

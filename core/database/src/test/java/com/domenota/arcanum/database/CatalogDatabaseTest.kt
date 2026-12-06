@@ -27,20 +27,20 @@ class CatalogDatabaseTest {
         org.insertTag(TagEntity("a","Альфа","альфа",20L))
         org.insertTag(TagEntity("b","Бета","бета",10L))
         org.insertTag(TagEntity("z","Я","я",null))
-        for(i in 0..2)db.mediaDao().insert(MediaEntity("sort$i","IMAGE","sort$i.jpg","Фото","photo.jpg","image/jpeg",9L,1L))
+        for(i in 0..3)db.mediaDao().insert(MediaEntity("sort$i","IMAGE","sort$i.jpg","Фото","photo.jpg","image/jpeg",9L,1L))
         org.addTag(MediaTagEntity("sort0","b"));org.addTag(MediaTagEntity("sort1","b"))
-        org.addTag(MediaTagEntity("sort2","a"));db.mediaDao().setTrashed("sort1",50L)
+        org.addTag(MediaTagEntity("sort2","a"));org.addTag(MediaTagEntity("sort3","b"));db.mediaDao().setTrashed("sort1",50L)
         suspend fun ids(sort:String,reverse:Boolean=false)=dao.tagDirectory("",200,0,false,sort,reverse).first().map{it.id}
         assertEquals(listOf("a","b","z"),ids("NAME"))
         assertEquals(listOf("z","b","a"),ids("NAME",true))
         assertEquals(listOf("a","b","z"),ids("DATE"))
         assertEquals(listOf("b","a","z"),ids("DATE",true))
-        assertEquals(listOf("a","b","z"),ids("COUNT"))
+        assertEquals(listOf("b","a","z"),ids("COUNT"))
         assertEquals(listOf("z","a","b"),ids("COUNT",true))
         assertEquals("z",dao.tagDirectory("",1,0,false,"COUNT",true).first().single().id)
         assertEquals(listOf("z"),dao.tagDirectory("",200,0,true,"DATE").first().map{it.id})
         dao.saveTag("a","Новое имя",emptyList(),emptyList()){true}
-        assertEquals(20L,dao.tag("a")!!.createdAt)
+        assertEquals(20L,requireNotNull(dao.tag("a")!!.createdAt))
         dao.saveTag("z","Старый тег",emptyList(),emptyList()){true}
         assertNull(dao.tag("z")!!.createdAt)
         dao.saveTag("new","Создан",emptyList(),emptyList()){true}
