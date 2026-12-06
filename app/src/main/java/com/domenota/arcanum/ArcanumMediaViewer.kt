@@ -93,8 +93,8 @@ internal fun ArcanumMediaViewer(
     var fullscreen by rememberSaveable(item.id) { mutableStateOf(false) }
     var locked by rememberSaveable(item.id) { mutableStateOf(false) }
     LaunchedEffect(chrome,locked) {
-        if(chrome && !locked) {chromeOpacity.snapTo(0f);chromeOpacity.animateTo(1f,tween(180))}
-        else chromeOpacity.snapTo(0f)
+        if(chrome && !locked) chromeOpacity.animateTo(1f,tween(180))
+        else if(locked)chromeOpacity.snapTo(0f) else chromeOpacity.animateTo(0f,tween(120))
     }
     var landscape by rememberSaveable(item.id) { mutableStateOf(false) }
     var menu by remember(item.id) { mutableStateOf(false) }

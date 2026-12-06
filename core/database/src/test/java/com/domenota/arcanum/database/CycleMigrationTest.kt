@@ -48,6 +48,9 @@ class CycleMigrationTest {
             try {
                 val dao=migrated.relationsDao()
                 assertEquals("SEASONS",dao.collection("old")?.cycleLayout)
+                val retained=requireNotNull(migrated.mediaDao().find("m"))
+                assertNull(retained.coverTimeMs);assertEquals(0L,retained.coverRevision);assertNull(retained.previewPlan)
+                assertEquals(100L,retained.sizeBytes)
                 assertEquals(MediaCollectionEntity("m","old",0,0,3),dao.memberships("m").single())
                 assertEquals("new",dao.createOrSelectCycle("new","Фильмы","SEQUENCE"){true})
                 assertEquals("SEQUENCE",dao.collection("new")?.cycleLayout)
