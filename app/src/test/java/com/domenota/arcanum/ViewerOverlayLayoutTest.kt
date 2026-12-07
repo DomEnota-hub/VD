@@ -36,6 +36,30 @@ class ViewerOverlayLayoutTest {
         compose.onNodeWithContentDescription("Ещё").assertHasClickAction().assertIsDisplayed()
     }
 
+    @Test fun hiddenChromeShowsOnlyTemporarySeekTimelineAndClearsItOnFinishOrLock() {
+        var seeking by mutableStateOf(false)
+        var locked by mutableStateOf(false)
+        compose.setContent {
+            Box(Modifier.fillMaxSize()) {
+                GalleryVideoChrome(false,locked,false,true,2000,60000,false,true,
+                    {},{},{},{},{},opacity=0f,showSeekTimeline=seeking)
+                ViewerActionOverlay(false,true,false,"5 декабря 2026","16:31",false,
+                    {},{},{},{},{},{},{})
+            }
+        }
+        compose.onNodeWithTag("viewer_timeline").assertDoesNotExist()
+        compose.runOnIdle { seeking=true }
+        compose.onNodeWithTag("viewer_timeline").assertIsDisplayed()
+        compose.onNodeWithTag("viewer_header").assertDoesNotExist()
+        compose.onNodeWithTag("viewer_action_bar").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Пауза").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Заблокировать управление").assertDoesNotExist()
+        compose.runOnIdle { seeking=false }
+        compose.onNodeWithTag("viewer_timeline").assertDoesNotExist()
+        compose.runOnIdle { seeking=true;locked=true }
+        compose.onNodeWithTag("viewer_timeline").assertDoesNotExist()
+    }
+
     @Test fun portraitVideoActionsTimelineAndViewportDoNotOverlapOrResize() {
         var visible by mutableStateOf(true)
         compose.setContent {

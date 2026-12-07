@@ -83,6 +83,7 @@ internal fun GalleryVideoChrome(
     onScrubState: (Boolean)->Unit = {},
     opacity:Float=1f,
     fullscreen:Boolean=false,
+    showSeekTimeline:Boolean=false,
 ) {
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     var scrubbing by remember { mutableStateOf<Float?>(null) }
@@ -110,13 +111,16 @@ internal fun GalleryVideoChrome(
                 }
             }
 
+        }
+        // A canvas seek can expose the timeline without changing global chrome.
+        if (!locked && (visible || showSeekTimeline)) {
             // One slim, contiguous timeline; no Material3 track gap or thick pill.
             // The complete 48dp timeline band handles scrubbing, not just its 4dp stroke.
             Row(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().alpha(opacity)
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().alpha(if (visible) opacity else 1f)
                     .then(if (landscape) Modifier.background(viewerOverlayColor) else Modifier)
                     .navigationBarsPadding()
-                    .padding(bottom = if(landscape || fullscreen)8.dp else viewerActionBarHeight)
+                    .padding(bottom = if(landscape || fullscreen || !visible)8.dp else viewerActionBarHeight)
                     .then(if (landscape) Modifier else Modifier.background(viewerOverlayColor))
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                     .height(48.dp).testTag("viewer_timeline")

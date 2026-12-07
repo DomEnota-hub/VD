@@ -228,6 +228,7 @@ internal fun LocalVideoPlayer(
     var playbackSpeed by remember(uri) { mutableStateOf(1f) }
     var playbackEnded by remember(uri) { mutableStateOf(false) }
     var scrubPositionMs by remember(uri) { mutableStateOf<Long?>(null) }
+    val gestureScrubbing = scrubPositionMs != null
     val localChromeState=remember(uri) { mutableStateOf(true) }
     var chromeVisible by (galleryChromeState ?: localChromeState)
     var unlockVisible by remember(uri) { mutableStateOf(false) }
@@ -239,8 +240,8 @@ internal fun LocalVideoPlayer(
     val liveGallerySwipe by rememberUpdatedState(onGallerySwipe)
     val liveTrackCount by rememberUpdatedState(onAudioTrackCountChanged)
     LaunchedEffect(chromeVisible,controlsLocked) { liveVisibility(chromeVisible && !controlsLocked) }
-    LaunchedEffect(isPlaying,chromeVisible,controlsLocked,controlRevision,menuOpen,aspectPanelOpen,showTracks,showTimePicker,timelineDragging) {
-        if(isPlaying && chromeVisible && !controlsLocked && !menuOpen && !aspectPanelOpen && !showTracks && !showTimePicker && !timelineDragging) {
+    LaunchedEffect(isPlaying,chromeVisible,controlsLocked,controlRevision,menuOpen,aspectPanelOpen,showTracks,showTimePicker,timelineDragging,gestureScrubbing) {
+        if(isPlaying && chromeVisible && !controlsLocked && !menuOpen && !aspectPanelOpen && !showTracks && !showTimePicker && !timelineDragging && !gestureScrubbing) {
             delay(controllerTimeout.toLong())
             chromeVisible=false
         }
@@ -555,7 +556,7 @@ internal fun LocalVideoPlayer(
                                     else if(playbackOwnsGestures()) VideoGesturePolicy.galleryHorizontalMode(gestureOrigin.y,size.height.toFloat(),liveGallerySwipe!=null)
                                     else if(liveGallerySwipe!=null)GalleryHorizontalMode.SWITCH_VIDEO else GalleryHorizontalMode.NONE
                                 if(mode==GalleryHorizontalMode.SEEK && playableDurationMs<=0L)mode=GalleryHorizontalMode.NONE
-                                if(mode==GalleryHorizontalMode.SEEK){scrubPositionMs=startPosition;chromeVisible=true}
+                                if(mode==GalleryHorizontalMode.SEEK) scrubPositionMs=startPosition
                             },
                             onHorizontalDrag={change,_->
                                 if(holdSpeed.active)change.consume()
@@ -648,11 +649,9 @@ internal fun LocalVideoPlayer(
                                 when (gestureMode) {
                                     VideoGestureMode.SEEK -> {
                                         if (playableDurationMs > 0L) {
-                                            chromeVisible = true
                                             startPosition = player.currentPosition.coerceAtLeast(0L)
                                             scrubPositionMs = startPosition
                                             horizontalDistance = totalX
-                                            run { chromeVisible=true;controlRevision++ }
                                         }
                                     }
                                     VideoGestureMode.BRIGHTNESS -> {
@@ -679,7 +678,6 @@ internal fun LocalVideoPlayer(
                                     val target = VideoScrubPolicy.target(startPosition,
                                         horizontalDistance, size.width, playableDurationMs)
                                     scrubPositionMs = target
-                                    run { chromeVisible=true;controlRevision++ }
                                 }
                                 VideoGestureMode.BRIGHTNESS -> {
                                     verticalDistance = totalY
@@ -756,7 +754,8 @@ internal fun LocalVideoPlayer(
             onSeekTo={if(authorized()){player.seekTo(it);controlRevision++}},
             onScrubState={timelineDragging=it;controlRevision++},
             onLockChange={if(authorized())onControlsLockedChange(it)},
-            centerControlsVisible=scrubPositionMs==null,opacity=galleryChromeOpacity(),fullscreen=fullscreen)
+            centerControlsVisible=!gestureScrubbing,opacity=galleryChromeOpacity(),fullscreen=fullscreen,
+            showSeekTimeline=gestureScrubbing)
         if (!controlsLocked) scrubPositionMs?.let { position ->
             Text("${formatVideoTime(position)} / ${formatVideoTime(playableDurationMs)}",
                 color = androidx.compose.ui.graphics.Color.White,
