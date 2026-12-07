@@ -72,6 +72,7 @@ internal fun PersonDetails(catalog: CatalogDatabase,person: DirectoryRow,authori
                 if(aliases.isNotEmpty())Text(aliases.joinToString(", "),style=MaterialTheme.typography.bodySmall,maxLines=2,overflow=TextOverflow.Ellipsis)
             }
         }
+        if(!selecting) PersonExtrasActions(catalog,person.id,authorized)
         val tabs=listOf("MEDIA" to "Материалы","COLLECTIONS" to "Коллекции")
         if(!selecting) TabRow(selectedTabIndex=tabs.indexOfFirst {it.first==tab}.coerceAtLeast(0),containerColor=MaterialTheme.colorScheme.background) {
             tabs.forEach {(value,label)->

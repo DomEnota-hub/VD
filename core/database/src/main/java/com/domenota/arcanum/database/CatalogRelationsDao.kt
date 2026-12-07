@@ -157,7 +157,7 @@ abstract class CatalogRelationsDao {
     @Query("""SELECT t.id,t.name,COUNT(DISTINCT m.id) AS count,'' AS kind,'' AS description FROM tags t
         LEFT JOIN (SELECT tagId,mediaId FROM media_tags UNION SELECT l.tagId,v.mediaId FROM marker_tags l JOIN video_markers v ON v.id=l.markerId UNION SELECT l.tagId,b.mediaId FROM bookmark_tags l JOIN pdf_bookmarks b ON b.id=l.bookmarkId) l ON l.tagId=t.id LEFT JOIN media m ON m.id=l.mediaId AND m.trashedAt IS NULL
         WHERE (:term='' OR instr(replace(t.normalizedName,'ё','е'),:term)>0 OR EXISTS(SELECT 1 FROM tag_aliases a WHERE a.tagId=t.id AND instr(a.normalizedName,:term)>0))
-        AND (:unused=0 OR (NOT EXISTS(SELECT 1 FROM media_tags WHERE tagId=t.id) AND NOT EXISTS(SELECT 1 FROM marker_tags WHERE tagId=t.id) AND NOT EXISTS(SELECT 1 FROM bookmark_tags WHERE tagId=t.id)))
+        AND (:unused=0 OR (NOT EXISTS(SELECT 1 FROM media_tags WHERE tagId=t.id) AND NOT EXISTS(SELECT 1 FROM marker_tags WHERE tagId=t.id) AND NOT EXISTS(SELECT 1 FROM bookmark_tags WHERE tagId=t.id) AND NOT EXISTS(SELECT 1 FROM person_auto_tags WHERE tagId=t.id)))
         GROUP BY t.id ORDER BY
         CASE WHEN :sort='DATE' THEN t.createdAt IS NULL ELSE 0 END,
         CASE WHEN :sort='DATE' AND :reverse=0 THEN t.createdAt END DESC,
@@ -179,7 +179,7 @@ abstract class CatalogRelationsDao {
         }
         requireCatalogAccess(authorized)
     }
-    @Query("SELECT (SELECT COUNT(*) FROM media_tags WHERE tagId=:id)+(SELECT COUNT(*) FROM marker_tags WHERE tagId=:id)+(SELECT COUNT(*) FROM bookmark_tags WHERE tagId=:id)")
+    @Query("SELECT (SELECT COUNT(*) FROM media_tags WHERE tagId=:id)+(SELECT COUNT(*) FROM marker_tags WHERE tagId=:id)+(SELECT COUNT(*) FROM bookmark_tags WHERE tagId=:id)+(SELECT COUNT(*) FROM person_auto_tags WHERE tagId=:id)")
     abstract suspend fun tagUsage(id: String): Int
     @Query("SELECT (SELECT COUNT(*) FROM media_people WHERE personId=:id)+(SELECT COUNT(*) FROM marker_people WHERE personId=:id)+(SELECT COUNT(*) FROM collection_people WHERE personId=:id)")
     abstract suspend fun personUsage(id: String): Int
@@ -262,11 +262,18 @@ abstract class CatalogRelationsDao {
     @Query("INSERT OR IGNORE INTO bookmark_tags(bookmarkId,tagId) SELECT bookmarkId,:target FROM bookmark_tags WHERE tagId=:source")
     protected abstract suspend fun copyTagBookmarkLinks(source: String,target: String)
 
+    @Query("INSERT OR IGNORE INTO person_auto_tags(personId,tagId) SELECT personId,:target FROM person_auto_tags WHERE tagId=:source")
+    protected abstract suspend fun copyAutoTagReferences(source:String,target:String)
+    @Query("INSERT OR IGNORE INTO person_auto_tags(personId,tagId) SELECT :target,tagId FROM person_auto_tags WHERE personId=:source")
+    protected abstract suspend fun copyPersonTemplates(source:String,target:String)
+    @Query("INSERT OR IGNORE INTO person_sources(personId,url,title) SELECT :target,url,title FROM person_sources WHERE personId=:source")
+    protected abstract suspend fun copyPersonSources(source:String,target:String)
+
     @Transaction
     open suspend fun mergeTags(source: String,target: String, authorized: () -> Boolean) {
         requireCatalogAccess(authorized); require(source != target)
         val from=requireNotNull(tag(source)); requireNotNull(tag(target))
-        copyTagLinks(source,target); copyTagMarkerLinks(source,target); copyTagBookmarkLinks(source,target)
+        copyTagLinks(source,target); copyTagMarkerLinks(source,target); copyTagBookmarkLinks(source,target); copyAutoTagReferences(source,target)
         (tagAliases(source).map { it.name } + from.name).forEach { insertTagAlias(TagAliasEntity(target,catalogKey(it),it)) }
         deleteTagRow(source); requireCatalogAccess(authorized)
     }
@@ -275,6 +282,7 @@ abstract class CatalogRelationsDao {
         requireCatalogAccess(authorized); require(source != target)
         val from=requireNotNull(person(source)); val to=requireNotNull(person(target))
         copyPersonLinks(source,target); copyPersonMarkerLinks(source,target);copyCollectionPersonLinks(source,target)
+        copyPersonTemplates(source,target);copyPersonSources(source,target)
         (personAliases(source).map { it.name } + from.name).forEach { insertPersonAlias(PersonAliasEntity(target,catalogKey(it),it)) }
         val notes=listOf(to.description,from.description).filter { it.isNotBlank() }.distinct().joinToString("\n\n")
         check(notes.length<=16000) { "MERGE_DESCRIPTION_TOO_LONG" }

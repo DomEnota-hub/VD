@@ -32,7 +32,7 @@ case "$stage" in
       # Private device iterations: only the installable release variant.
       # Do not change global lint configuration or explicit full acceptance.
       "${gradle[@]}" :app:assembleRelease -x :app:lintVitalRelease
-    elif [[ "$tier" == resume || "$tier" == import-preview || "$tier" == documents-preview ]]; then
+    elif [[ "$tier" == resume || "$tier" == import-preview || "$tier" == documents-preview || "$tier" == people-preview ]]; then
       "${gradle[@]}" :app:assembleRelease
     else
       "${gradle[@]}" :app:assembleDebug :app:assembleRelease
@@ -44,6 +44,10 @@ case "$stage" in
   Core)
     if [[ "$scope" != model ]]; then prepare_robolectric_sdk; fi
     local_sdk=(-ParcanumLocalRobolectric=true -ParcanumPreparedRobolectric=true)
+    if [[ "$tier" == people-preview ]]; then
+      "${gradle[@]}" "${local_sdk[@]}" :core:database:testDebugUnitTest
+      exit 0
+    fi
     case "$scope" in
       all) "${gradle[@]}" "${local_sdk[@]}" :core:model:test :core:database:testDebugUnitTest :core:storage:testDebugUnitTest :core:security:testDebugUnitTest :core:designsystem:testDebugUnitTest :core:pdf:testDebugUnitTest ;;
       model) "${gradle[@]}" :core:model:test ;;
@@ -53,7 +57,11 @@ case "$stage" in
     ;;
   App)
     prepare_robolectric_sdk
-    if [[ "$tier" == documents-preview ]]; then
+    if [[ "$tier" == people-preview ]]; then
+      "${gradle[@]}" -ParcanumLocalRobolectric=true -ParcanumPreparedRobolectric=true :app:testDebugUnitTest \
+        --tests com.domenota.arcanum.ImportServiceTest \
+        --tests com.domenota.arcanum.AssignmentDialogLayoutTest
+    elif [[ "$tier" == documents-preview ]]; then
       "${gradle[@]}" -ParcanumLocalRobolectric=true -ParcanumPreparedRobolectric=true :app:testDebugUnitTest \
         --tests com.domenota.arcanum.ImportIngressTest
     elif [[ "$tier" == import-preview ]]; then
