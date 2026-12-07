@@ -1,3 +1,9 @@
+# Arcanum 1.0.0 — 07.12.2026
+
+Owner considers the current product the first full 1.x version and explicitly requests removal of the preview suffix and build-only CI. VersionName 1.0.0, versionCode 21 (previous signed Preview.19 code20), unchanged applicationId com.domenota.arcanum and signing certificate. Includes b33f311: separate temporary gesture-seek timeline from global viewer chrome, preserve hidden action panels, suspend chrome auto-hide while scrubbing, add targeted overlay regression (not executed yet). Requested [ci build] only: no repeated tests, lint, Robolectric or emulator. This is the owner's private device build, not a declaration of completed full functional/security acceptance or a public distribution; existing pending device checks remain open. No signing before exact-SHA assembly and provenance verification.
+
+---
+
 # Preview.17 — signed
 
 
