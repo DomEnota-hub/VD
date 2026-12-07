@@ -13,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.domenota.arcanum.database.*
@@ -61,7 +62,7 @@ internal fun PersonExtrasActions(catalog:CatalogDatabase,personId:String,authori
 }
 
 @Composable
-private fun PersonSourcesDialog(dao:PersonExtrasDao,personId:String,rows:List<PersonSourceEntity>,authorized:()->Boolean,onClose:()->Unit){
+internal fun PersonSourcesDialog(dao:PersonExtrasDao,personId:String,rows:List<PersonSourceEntity>,authorized:()->Boolean,onClose:()->Unit){
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
     var editing by remember{mutableStateOf(false)}
@@ -106,29 +107,31 @@ private fun PersonSourcesDialog(dao:PersonExtrasDao,personId:String,rows:List<Pe
             }){Text("Сохранить")}},dismissButton={SecondaryAction(enabled=!busy,onClick=::closeEdit){Text("Отмена")}})
         else -> AssignmentDialog(onDismissRequest={if(!busy)onClose()},expanded=true,
             title={Text("Источники · "+rows.size)},text={
-                failure?.let{ErrorNotice(it)}
-                if(rows.isEmpty())Text("Добавьте ссылку на профиль актёра или медиаресурс",style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                LazyColumn(Modifier.weight(1f).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)){
-                    items(rows,key={it.url}){row->
-                        OutlinedCard(Modifier.fillMaxWidth(),shape=RoundedCornerShape(12.dp)){
-                            Row(Modifier.fillMaxWidth().padding(start=10.dp,top=6.dp,bottom=6.dp),verticalAlignment=Alignment.CenterVertically){
-                                Icon(Icons.Outlined.Link,null,tint=MaterialTheme.colorScheme.primary)
-                                Column(Modifier.weight(1f).padding(start=8.dp)){
-                                    Text(row.title,maxLines=2,overflow=TextOverflow.Ellipsis)
-                                    Text(row.url,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                IconButton(enabled=!busy,onClick={
-                                    if(authorized())try{
-                                        val address=requireNotNull(validPersonSourceUrl(row.url))
-                                        context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(address)).addCategory(Intent.CATEGORY_BROWSABLE))
-                                    }catch(_:Exception){failure="Не удалось открыть ссылку"}
-                                }){Icon(Icons.Outlined.OpenInNew,"Открыть источник")}
-                                var menu by remember(row.url){mutableStateOf(false)}
-                                Box{
-                                    IconButton(enabled=!busy,onClick={if(authorized())menu=true}){Icon(Icons.Outlined.MoreVert,"Действия источника")}
-                                    ArcanumMenu(menu,{menu=false}){
-                                        ArcanumMenuAction("Изменить",{menu=false;start(row)},{Icon(Icons.Outlined.Edit,null)})
-                                        ArcanumMenuAction("Удалить",{menu=false;if(authorized())removing=row},{Icon(Icons.Outlined.DeleteOutline,null,tint=MaterialTheme.colorScheme.error)})
+                Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                    failure?.let{ErrorNotice(it)}
+                    if(rows.isEmpty())Text("Добавьте ссылку на профиль актёра или медиаресурс",style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("person_sources_list"),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                        items(rows,key={it.url}){row->
+                            OutlinedCard(Modifier.fillMaxWidth(),shape=RoundedCornerShape(12.dp)){
+                                Row(Modifier.fillMaxWidth().padding(start=10.dp,top=6.dp,bottom=6.dp),verticalAlignment=Alignment.CenterVertically){
+                                    Icon(Icons.Outlined.Link,null,tint=MaterialTheme.colorScheme.primary)
+                                    Column(Modifier.weight(1f).padding(start=8.dp)){
+                                        Text(row.title,maxLines=2,overflow=TextOverflow.Ellipsis)
+                                        Text(row.url,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    IconButton(enabled=!busy,onClick={
+                                        if(authorized())try{
+                                            val address=requireNotNull(validPersonSourceUrl(row.url))
+                                            context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(address)).addCategory(Intent.CATEGORY_BROWSABLE))
+                                        }catch(_:Exception){failure="Не удалось открыть ссылку"}
+                                    }){Icon(Icons.Outlined.OpenInNew,"Открыть источник")}
+                                    var menu by remember(row.url){mutableStateOf(false)}
+                                    Box{
+                                        IconButton(enabled=!busy,onClick={if(authorized())menu=true}){Icon(Icons.Outlined.MoreVert,"Действия источника")}
+                                        ArcanumMenu(menu,{menu=false}){
+                                            ArcanumMenuAction("Изменить",{menu=false;start(row)},{Icon(Icons.Outlined.Edit,null)})
+                                            ArcanumMenuAction("Удалить",{menu=false;if(authorized())removing=row},{Icon(Icons.Outlined.DeleteOutline,null,tint=MaterialTheme.colorScheme.error)})
+                                        }
                                     }
                                 }
                             }

@@ -7,6 +7,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.domenota.arcanum.database.DirectoryRow
+import com.domenota.arcanum.database.CatalogDatabase
+import com.domenota.arcanum.database.PersonSourceEntity
+import androidx.room.Room
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -21,6 +24,25 @@ class AssignmentDialogLayoutTest {
 
     @Test fun resultCountAndCreateRowDoNotMoveTitleSearchOrFooter()=assertStableResults(false)
     @Test fun compactSearchDoesNotJumpDuringDebounceOrCreate()=assertStableResults(true)
+
+    @Test fun personSourcesListStaysAboveFooterAndCanOpenAddForm() {
+        val db=Room.inMemoryDatabaseBuilder(compose.activity,CatalogDatabase::class.java).build()
+        try {
+            val rows=List(30){PersonSourceEntity("p","https://example.org/"+it,"Источник "+it)}
+            compose.setContent {
+                PersonSourcesDialog(db.personExtrasDao(),"p",rows,{true},{})
+            }
+            val list=compose.onNodeWithTag("person_sources_list").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val footer=compose.onNodeWithTag("assignment_footer").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertTrue(list.height>0f && list.bottom<=footer.top+1f)
+            compose.onNodeWithText("Источник 0").assertIsDisplayed()
+            compose.onNodeWithText("Добавить").performClick()
+            compose.onNodeWithText("Добавить источник").assertIsDisplayed()
+            compose.onNodeWithText("Адрес сайта").assertIsDisplayed()
+            compose.onNodeWithText("Отмена").performClick()
+            compose.onNodeWithTag("person_sources_list").assertIsDisplayed()
+        } finally { db.close() }
+    }
 
     private fun assertStableResults(compact:Boolean) {
         var term by mutableStateOf("")
