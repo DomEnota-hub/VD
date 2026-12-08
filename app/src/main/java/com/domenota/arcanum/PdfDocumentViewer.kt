@@ -54,6 +54,8 @@ internal fun PrivatePdfViewer(item: MediaEntity,authorized: ()->Boolean,onClose:
     var controls by remember {mutableStateOf(true)}
     var rotation by remember {mutableIntStateOf(0)}
     var zoom by remember(item.id) {mutableFloatStateOf(1f)};var pan by remember(item.id) {mutableStateOf(Offset.Zero)}
+    var horizontalLocked by remember(item.id){mutableStateOf(false)}
+    var crop by remember(item.id){mutableStateOf(PdfCrop())}
     val list=rememberLazyListState();val row=rememberLazyListState()
     val state=if(horizontal)row else list
     val current by remember(state) {derivedStateOf {state.firstVisibleItemIndex}}
@@ -129,14 +131,14 @@ internal fun PrivatePdfViewer(item: MediaEntity,authorized: ()->Boolean,onClose:
             restored=true
         }
     }
-    LaunchedEffect(current) {if(restored && current!=requestedPage)pan=Offset.Zero}
+    // Scale and lateral alignment belong to the reading session, not a single list item.
     suspend fun savePosition() {
         if(catalog!=null && item.trashedAt==null && pages>0 && authorized() && restored)
             catalog.annotationDao().savePdfPosition(item.id,current.coerceIn(0,pages-1),pages,fraction,zoom,System.currentTimeMillis(),authorized,pan.x,pan.y)
     }
     LaunchedEffect(current,fraction,zoom,pan,restored) {delay(700);savePosition()}
     fun close() {scope.launch {try {savePosition()} catch(c: CancellationException) {throw c} catch(_: Exception) {} finally {onClose()}}}
-    fun go(page: Int,offset: Float=0f,nextZoom: Float=1f,nextPan: Offset=Offset.Zero) {
+    fun go(page: Int,offset: Float=0f,nextZoom: Float=zoom,nextPan: Offset=pan) {
         if(!authorized() || page !in 0 until pages)return
         requestedPage=page;zoom=nextZoom;pan=nextPan
         scope.launch {state.scrollToItem(page);val size=state.layoutInfo.visibleItemsInfo.firstOrNull {it.index==page}?.size
@@ -167,17 +169,17 @@ internal fun PrivatePdfViewer(item: MediaEntity,authorized: ()->Boolean,onClose:
                 else->{
                     val viewportHeight=with(LocalDensity.current) {LocalConfiguration.current.screenHeightDp.dp.toPx().roundToInt()}
                     val content: @Composable LazyItemScope.(Int)->Unit={index->
-                        PdfNativePage(pdf,index,if(index==current)zoom else 1f,if(index==current)pan else Offset.Zero,night,rotation,
+                        PdfNativePage(pdf,index,zoom,pan,night,rotation,
                             if(horizontal)Modifier.fillParentMaxSize() else Modifier.fillParentMaxWidth(),
-                            onTap={controls=!controls},onTransform={z,p->if(index==current){zoom=z;pan=p}},
+                            onTap={controls=!controls},onTransform={z,p->if(authorized()){zoom=z;pan=p}},
                             matches=if(selectingText)textSelection?.takeIf {it.page==index}?.boxes.orEmpty()
                                 else selectedMatch?.takeIf {it.page==index}?.boxes.orEmpty(),
-                            visibleOffset=if(index==current && !horizontal)state.firstVisibleItemScrollOffset else 0,
+                            visibleOffset=if(!horizontal)(-(state.layoutInfo.visibleItemsInfo.firstOrNull{it.index==index}?.offset ?: 0)).coerceAtLeast(0) else 0,
                             viewportHeight=viewportHeight,vertical=!horizontal,selectingText=selectingText,
-                            onTextPoint={x,y->selectPoint(pdf,index,x,y)})
+                            onTextPoint={x,y->selectPoint(pdf,index,x,y)},crop=crop,horizontalLocked=horizontalLocked)
                     }
                     if(horizontal)LazyRow(state=row,modifier=Modifier.fillMaxSize(),userScrollEnabled=zoom<=1.01f) {items(pages,key={it},itemContent=content)}
-                    else LazyColumn(state=list,modifier=Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp),userScrollEnabled=zoom<=1.01f) {items(pages,key={it},itemContent=content)}
+                    else LazyColumn(state=list,modifier=Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)) {items(pages,key={it},itemContent=content)}
                 }
             }
             if(controls) Column(Modifier.matchParentSize().safeDrawingPadding()) {
@@ -211,12 +213,21 @@ internal fun PrivatePdfViewer(item: MediaEntity,authorized: ()->Boolean,onClose:
                                 CatalogAction(Icons.Outlined.Check,"Готово",onClick=::stopSelection)
                             }
                         }
-                        TextButton(onClick={jump=(current+1).toString();sheet="JUMP"}) {Text("Страница ${current+1} из $pages")}
+                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                            TextButton(onClick={jump=(current+1).toString();sheet="JUMP"},modifier=Modifier.weight(1f)){Text("Страница ${current+1} из $pages",maxLines=1)}
+                            IconButton(onClick={zoom=(zoom-.5f).coerceAtLeast(1f);if(zoom==1f && !horizontalLocked)pan=Offset.Zero},enabled=zoom>1f){Icon(Icons.Outlined.Remove,"Уменьшить")}
+                            TextButton(onClick={zoom=1f;pan=Offset.Zero}){Text("${(zoom*100).roundToInt()}%")}
+                            IconButton(onClick={zoom=(zoom+.5f).coerceAtMost(5f)},enabled=zoom<5f){Icon(Icons.Outlined.Add,"Увеличить")}
+                        }
+                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                            FilterChip(selected=horizontalLocked,onClick={horizontalLocked=!horizontalLocked},label={Text("Фиксация X")},leadingIcon={Icon(if(horizontalLocked)Icons.Outlined.Lock else Icons.Outlined.LockOpen,null,Modifier.size(18.dp))},modifier=Modifier.weight(1f))
+                            FilterChip(selected=crop!=PdfCrop(),onClick={stopSelection();sheet="CROP"},label={Text("Обрезка")},leadingIcon={Icon(Icons.Outlined.Crop,null,Modifier.size(18.dp))},modifier=Modifier.weight(1f))
+                        }
                         AppSlider(value=if(pages>1)current.toFloat()/(pages-1) else 0f,onValueChange={if(pages>1)go((it*(pages-1)).roundToInt())},enabled=pages>1,modifier=Modifier.fillMaxWidth())
                         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
                             IconButton(onClick={val page=current;horizontal=!horizontal;prefs.edit().putBoolean("horizontal",horizontal).apply();scope.launch {(if(horizontal)row else list).scrollToItem(page)}}) {Icon(Icons.Default.SwapHoriz,"Вертикально / горизонтально")}
                             IconButton(onClick={night=!night;prefs.edit().putBoolean("night",night).apply()}) {Icon(Icons.Default.DarkMode,"Ночной / оригинальный режим")}
-                            IconButton(onClick={rotation=(rotation+90)%360;pan=Offset.Zero}) {Icon(Icons.Default.RotateRight,"Повернуть")}
+                            IconButton(onClick={rotation=(rotation+90)%360;pan=Offset.Zero;crop=PdfCrop()}) {Icon(Icons.Default.RotateRight,"Повернуть")}
                             IconButton(onClick={sheet="OUTLINE"}) {Icon(Icons.Default.List,"Оглавление")}
                             IconButton(onClick={sheet="THUMBS"}) {Icon(Icons.Default.GridView,"Миниатюры страниц")}
                             IconButton(onClick={sheet="BOOKMARKS"}) {Icon(Icons.Default.Bookmarks,"Закладки")}
@@ -233,6 +244,7 @@ internal fun PrivatePdfViewer(item: MediaEntity,authorized: ()->Boolean,onClose:
             confirmButton={PrimaryAction(enabled=jump.toIntOrNull()?.let {it in 1..pages}==true,onClick={go(jump.toInt()-1);sheet=null}) {Text("Перейти")}},
             dismissButton={SecondaryAction(onClick={sheet=null}) {Text("Отмена")}})
         val pdf=session
+        if(pdf!=null && sheet=="CROP")PdfCropDialog(pdf,current,rotation,crop,authorized,onClose={sheet=null},onApply={next->val page=current;crop=next;zoom=1f;pan=Offset.Zero;horizontal=false;scope.launch{list.scrollToItem(page)};sheet=null})
         if(pdf!=null && sheet in setOf("SEARCH","OUTLINE","THUMBS","TEXT","BOOKMARKS")) {
             ModalBottomSheet(onDismissRequest={sheet=null},sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)) {
                 when(sheet) {

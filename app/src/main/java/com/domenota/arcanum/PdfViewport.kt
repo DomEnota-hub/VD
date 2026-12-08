@@ -1,0 +1,36 @@
+package com.domenota.arcanum
+
+import kotlin.math.min
+import kotlin.math.max
+
+/** Session-only horizontal crop in displayed page coordinates, after rotation.
+ * A minimum of 20% of the original width stays available. */
+internal data class PdfCrop(val left:Float=0f,val right:Float=1f){
+    init {require(left.isFinite() && right.isFinite() && left>=0f && right<=1f && right-left>=.19999f)}
+    val width get()=right-left
+    val center get()=(left+right)/2f
+    fun withLeft(value:Float)=copy(left=value.coerceIn(0f,(right-.2f).coerceAtLeast(0f)))
+    fun withRight(value:Float)=copy(right=value.coerceIn((left+.2f).coerceAtMost(1f),1f))
+}
+internal data class PdfPageGeometry(val width:Float,val height:Float,val left:Float,val top:Float,
+    val rangeX:Float,val rangeY:Float,val cropLeft:Float,val cropRight:Float)
+
+/** Full page geometry; the chosen crop stays inside the clip even when panning.
+ * Vertical reading grows the list item; single-page horizontal mode fits it. */
+internal fun pdfPageGeometry(w:Float,h:Float,aspect:Float,zoom:Float,crop:PdfCrop,
+    panX:Float,panY:Float,vertical:Boolean):PdfPageGeometry {
+    val a=aspect.coerceIn(.05f,20f)
+    val z=zoom.coerceIn(1f,5f)
+    val fullW=if(vertical) min(w*z/crop.width,h*a) else min(w/crop.width,h*a)*z
+    val fullH=fullW/a
+    val rx=max(0f,(fullW*crop.width-w)/2f)
+    val ry=if(vertical)0f else max(0f,(fullH-h)/2f)
+    val x=w/2f-fullW*crop.center+panX.coerceIn(-1f,1f)*rx
+    val y=(h-fullH)/2f+panY.coerceIn(-1f,1f)*ry
+    return PdfPageGeometry(fullW,fullH,x,y,rx,ry,x+fullW*crop.left,x+fullW*crop.right)
+}
+internal fun pdfPanX(current:Float,delta:Float,before:Float,after:Float,locked:Boolean):Float =
+    if(locked) current.coerceIn(-1f,1f) else if(after>0f)((current*before+delta)/after).coerceIn(-1f,1f) else 0f
+
+internal fun pdfReadingAspect(aspect:Float,zoom:Float,crop:PdfCrop):Float =
+    (aspect.coerceIn(.05f,20f)*crop.width/zoom.coerceIn(1f,5f)).coerceAtLeast(.08f)

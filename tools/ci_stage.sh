@@ -63,6 +63,7 @@ case "$stage" in
     prepare_robolectric_sdk
     if [[ "$tier" == playback-import ]]; then
       "${gradle[@]}" -ParcanumLocalRobolectric=true -ParcanumPreparedRobolectric=true :app:testDebugUnitTest \
+        --tests com.domenota.arcanum.PdfViewportTest \
         --tests com.domenota.arcanum.AutomaticThumbnailTimesTest \
         --tests com.domenota.arcanum.DoubleBackExitGateTest \
         --tests com.domenota.arcanum.ImportResultDetailsTest \
