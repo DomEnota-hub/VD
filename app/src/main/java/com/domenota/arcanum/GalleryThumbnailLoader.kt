@@ -36,7 +36,12 @@ internal class GalleryThumbnailLoader(context: Context, private val isAuthorized
             val bitmap = try {
                 withContext(Dispatchers.IO) {
                     if (!isAuthorized()) null
-                    else resolver.loadThumbnail(Uri.parse(source.uri), Size(side, side), null)
+                    else {
+                        val signal=android.os.CancellationSignal()
+                        val job=currentCoroutineContext()[kotlinx.coroutines.Job]
+                        // Do not wait for a thumbnail before allowing import. Provider failure remains a placeholder.
+                        if(job?.isActive==false)null else resolver.loadThumbnail(Uri.parse(source.uri), Size(side, side), signal)
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled

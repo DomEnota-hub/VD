@@ -439,6 +439,9 @@ internal fun ImportConfirmationDialog(summary: SourceSummary, busy: Boolean,
     var editingAssignment by owner::editingAssignment
     val hasPdf=sources.any{it.kind==SourceKind.PDF}
     val assignmentEnabled=catalog!=null && onAssignedBatchConfirm!=null && sources.isNotEmpty()
+    val automatic=importTemplateLabels(catalog,if(assignmentEnabled && !hasPdf)assignments.personIds else emptySet(),authorized)
+    val finalTags=effectiveImportTags(assignments.tagIds,automatic.orEmpty())
+    val tagsReady=!assignmentEnabled || (automatic!=null && finalTags.size<=100)
     var chooseSeries by owner::chooseSeries
     var seriesId by owner::seriesId
     var seriesName by remember {mutableStateOf("")}
@@ -506,7 +509,7 @@ internal fun ImportConfirmationDialog(summary: SourceSummary, busy: Boolean,
                         add("KEEP_BOTH" to "Сохранить оба");add("ASK" to "Спрашивать")
                     },!busy){policy=ImportDuplicatePolicy.valueOf(it)}
                 if(assignmentEnabled){
-                    ImportAssignmentSummary(requireNotNull(catalog),assignments,hasPdf,enabled=!busy && authorized(),authorized=authorized,onChoose={owner.pendingIds=null;editingAssignment=it})
+                    ImportAssignmentSummary(requireNotNull(catalog),assignments,hasPdf,enabled=!busy && authorized(),authorized=authorized,automatic=automatic,onChoose={owner.pendingIds=null;editingAssignment=it})
                 }
                 if(available) {
                     TextButton(enabled=!busy,onClick={chooseSeries=true}) {Text(if(seriesId==null)"Назначить цикл" else seriesName.ifBlank {"Выбрать другой цикл"})}
@@ -523,12 +526,13 @@ internal fun ImportConfirmationDialog(summary: SourceSummary, busy: Boolean,
                         TextButton(enabled=!busy,onClick={seriesId=null;seriesName=""}) {Text("Не назначать цикл")}
                     }
                 }
+                if(assignmentEnabled && finalTags.size>100)ErrorNotice("Вместе с автотегами выбрано больше 100 тегов. Уменьшите количество.")
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
         },
         confirmButton = {
-            PrimaryAction(onClick = { if(onAssignedBatchConfirm!=null)onAssignedBatchConfirm(mode,plan,policy,assignments) else if(onBatchConfirm!=null)onBatchConfirm(mode,plan,policy) else if(plan!=null)requireNotNull(onPlanConfirm).invoke(mode,plan) else onConfirm(mode) },
-                enabled = !busy && summary.count > 0 && (seriesId==null || plan!=null) && (mode!=ImportMode.MOVE || sources.isEmpty() || !TransferAcceptance.EXTERNAL_SOURCE_REMOVAL || preflight!=null),modifier=Modifier.testTag("import_confirm_batch")) {
+            PrimaryAction(onClick = { if(onAssignedBatchConfirm!=null)onAssignedBatchConfirm(mode,plan,policy,assignments.copy(tagIds=finalTags)) else if(onBatchConfirm!=null)onBatchConfirm(mode,plan,policy) else if(plan!=null)requireNotNull(onPlanConfirm).invoke(mode,plan) else onConfirm(mode) },
+                enabled = !busy && tagsReady && summary.count > 0 && (seriesId==null || plan!=null) && (mode!=ImportMode.MOVE || sources.isEmpty() || !TransferAcceptance.EXTERNAL_SOURCE_REMOVAL || preflight!=null),modifier=Modifier.testTag("import_confirm_batch")) {
                 Text(if(mode==ImportMode.MOVE)"Переместить" else "Копировать")
             }
         },

@@ -28,6 +28,17 @@ class PersonExtrasTest {
         for(id in listOf("t","u"))db.organizationDao().insertTag(TagEntity(id,id,id))
         for(id in listOf("a","b","c"))db.mediaDao().insert(MediaEntity(id,"VIDEO",id+".bin",id,id+".mp4","video/mp4",9L,1L))
     }
+    @Test fun selectedPersonLabelsReflectActualTemplates()=runBlocking<Unit>{
+        seed();val dao=db.personExtrasDao()
+        dao.saveAutoTags("p",emptySet(),setOf("t"),false){true}
+        dao.saveAutoTags("q",emptySet(),setOf("t","u"),false){true}
+        val both=dao.templateLabels(listOf("p","q")).first()
+        assertEquals(3,both.size)
+        assertEquals(setOf("t","u"),both.map{it.tagId}.toSet())
+        assertEquals(listOf(PersonTemplateLabel("p","p","t","t")),dao.templateLabels(listOf("p")).first())
+        dao.saveAutoTags("p",setOf("t"),emptySet(),false){true}
+        assertTrue(dao.templateLabels(listOf("p")).first().isEmpty())
+    }
     @Test fun templatesAreOneTimeAssignmentsAndNeverRemoveMediaTags()=runBlocking<Unit>{
         seed();val x=db.personExtrasDao();val r=db.relationsDao();val o=db.organizationDao()
         x.saveAutoTags("p",emptySet(),setOf("t"),false){true}

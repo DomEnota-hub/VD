@@ -54,8 +54,16 @@ val MIGRATION_9_10=object:Migration(9,10) {
     }
 }
 
+data class PersonTemplateLabel(val personId:String,val personName:String,val tagId:String,val tagName:String)
+
 @Dao
 abstract class PersonExtrasDao {
+    @Query("""SELECT p.id AS personId,p.name AS personName,t.id AS tagId,t.name AS tagName
+        FROM person_auto_tags a JOIN people p ON p.id=a.personId JOIN tags t ON t.id=a.tagId
+        WHERE a.personId IN (:people) ORDER BY p.normalizedName,t.normalizedName,p.id,t.id""")
+    abstract fun templateLabels(people:List<String>):Flow<List<PersonTemplateLabel>>
+    @Query("SELECT * FROM tags WHERE id IN (:ids) ORDER BY normalizedName,id")
+    abstract fun selectedTagLabels(ids:List<String>):Flow<List<TagEntity>>
     @Query("SELECT * FROM person_sources WHERE personId=:person ORDER BY title COLLATE NOCASE,url")
     abstract fun sources(person:String):Flow<List<PersonSourceEntity>>
     @Query("SELECT * FROM person_sources WHERE personId=:person AND url=:url")

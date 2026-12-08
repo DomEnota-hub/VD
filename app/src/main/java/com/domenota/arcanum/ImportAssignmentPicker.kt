@@ -15,6 +15,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.domenota.arcanum.database.CatalogDatabase
 import com.domenota.arcanum.database.ImportAssignments
+import com.domenota.arcanum.database.PersonTemplateLabel
+import com.domenota.arcanum.database.TagEntity
+import kotlinx.coroutines.flow.collect
 import com.domenota.arcanum.database.requireCatalogAccess
 import kotlinx.coroutines.CancellationException
 
@@ -22,14 +25,53 @@ private fun assignmentTitle(kind:String)=when(kind){"TAG"->"Теги";"PERSON"->
 private fun ImportAssignments.ids(kind:String)=when(kind){"TAG"->tagIds;"PERSON"->personIds;else->setOfNotNull(collectionId)}
 private fun ImportAssignments.withIds(kind:String,ids:Set<String>)=when(kind){"TAG"->copy(tagIds=ids);"PERSON"->copy(personIds=ids);else->copy(collectionId=ids.singleOrNull())}
 
+internal fun effectiveImportTags(manual:Set<String>,automatic:List<PersonTemplateLabel>):Set<String> =
+    manual+automatic.map{it.tagId}
+
+@Composable
+internal fun importTemplateLabels(catalog:CatalogDatabase?,people:Set<String>,authorized:()->Boolean):List<PersonTemplateLabel>? {
+    var rows by remember(catalog,people){mutableStateOf<List<PersonTemplateLabel>?>(if(people.isEmpty())emptyList() else null)}
+    LaunchedEffect(catalog,people){
+        if(catalog!=null && people.isNotEmpty())try{
+            requireCatalogAccess(authorized)
+            catalog.personExtrasDao().templateLabels(people.toList()).collect{
+                requireCatalogAccess(authorized);rows=it
+            }
+        }catch(c:CancellationException){throw c}catch(_:Exception){rows=null}
+    }
+    return if(authorized())rows else null
+}
+
+@Composable
+private fun ImportTemplateDetails(rows:List<PersonTemplateLabel>?,manual:Set<String> = emptySet()) {
+    if(rows==null){Text("Проверяем автотеги…",style=MaterialTheme.typography.bodySmall);return}
+    if(rows.isEmpty())return
+    Column(Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=4.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
+        Text("Автотеги · "+rows.map{it.tagId}.distinct().size,color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.labelMedium)
+        rows.groupBy{it.personId}.values.forEach{group->
+            Text(group.first().personName+": "+group.joinToString(" · "){it.tagName+(if(it.tagId in manual)" (вручную)" else "")},
+                style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
 @Composable
 internal fun ImportAssignmentSummary(catalog:CatalogDatabase,assignments:ImportAssignments,hasPdf:Boolean,
-    enabled:Boolean,authorized:()->Boolean,onChoose:(String)->Unit) {
+    enabled:Boolean,authorized:()->Boolean,automatic:List<PersonTemplateLabel>?=emptyList(),onChoose:(String)->Unit) {
     var collectionName by remember(assignments.collectionId){mutableStateOf<String?>(null)}
     LaunchedEffect(catalog,assignments.collectionId){
         val id=assignments.collectionId ?: return@LaunchedEffect
         try{requireCatalogAccess(authorized);val name=catalog.relationsDao().collection(id)?.name;requireCatalogAccess(authorized);collectionName=name}
         catch(e:CancellationException){throw e}catch(_:Exception){}
+    }
+    var manualLabels by remember(catalog,assignments.tagIds){mutableStateOf<List<TagEntity>>(emptyList())}
+    LaunchedEffect(catalog,assignments.tagIds){
+        if(assignments.tagIds.isNotEmpty())try{
+            requireCatalogAccess(authorized)
+            catalog.personExtrasDao().selectedTagLabels(assignments.tagIds.toList()).collect{
+                requireCatalogAccess(authorized);manualLabels=it
+            }
+        }catch(c:CancellationException){throw c}catch(_:Exception){manualLabels=emptyList()}
     }
     Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
         Text("Для всех материалов",style=MaterialTheme.typography.labelLarge)
@@ -38,7 +80,7 @@ internal fun ImportAssignmentSummary(catalog:CatalogDatabase,assignments:ImportA
             Column {
                 val kinds=if(hasPdf)listOf("TAG") else listOf("PERSON","TAG","COLLECTION")
                 kinds.forEachIndexed {index,kind->
-                    val count=assignments.ids(kind).size
+                    val count=if(kind=="TAG")effectiveImportTags(assignments.tagIds,automatic.orEmpty()).size else assignments.ids(kind).size
                     val tint=if(count>0)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     Row(Modifier.fillMaxWidth().clickable(enabled=enabled){onChoose(kind)}.heightIn(min=48.dp)
                         .padding(horizontal=12.dp,vertical=8.dp).testTag("import_assign_"+kind),
@@ -53,6 +95,8 @@ internal fun ImportAssignmentSummary(catalog:CatalogDatabase,assignments:ImportA
                 }
             }
         }
+        if(manualLabels.isNotEmpty())Text("Вручную: "+manualLabels.joinToString(" · "){it.name},style=MaterialTheme.typography.bodySmall)
+        if(!hasPdf)ImportTemplateDetails(automatic,assignments.tagIds)
         if(hasPdf)Text("Для группы с PDF доступны теги.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -62,12 +106,14 @@ internal fun ImportAssignmentPicker(catalog:CatalogDatabase,kind:String,assignme
     onClose:()->Unit,onApply:(ImportAssignments)->Unit,draft:ImportDraft?=null) {
     var local by remember(kind,assignments){mutableStateOf(assignments.ids(kind))}
     val selected=draft?.pendingIds ?: local
+    val preview=importTemplateLabels(catalog,if(kind=="PERSON")selected else assignments.personIds,authorized)
     AssignmentDialog(onDismissRequest=onClose,expanded=true,title={
         GroupAssignmentTitle(assignmentTitle(kind),selected.size)
     },text={
         GroupAssignmentBody(catalog,kind,selected,authorized,authorized(),allowCreate=false,single=kind=="COLLECTION"){ids->
             if(ids.size<=100){if(draft!=null)draft.pendingIds=ids else local=ids}
         }
+        if(kind=="PERSON" || kind=="TAG")ImportTemplateDetails(preview,if(kind=="TAG")selected else assignments.tagIds)
     },confirmButton={PrimaryAction(enabled=authorized(),onClick={if(authorized())onApply(assignments.withIds(kind,selected))}){Text("Готово")}},
         dismissButton={SecondaryAction(onClick=onClose){Text("Отмена")}})
 }

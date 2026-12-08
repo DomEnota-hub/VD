@@ -2,6 +2,10 @@ package com.domenota.arcanum
 
 import android.text.format.Formatter
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.material.icons.Icons
@@ -52,6 +56,8 @@ internal fun IncomingImportScreen(
     val sourceRevision = request.revision
     var resolvedRevision by remember(request.id) { mutableIntStateOf(-1) }
     val editable = request.kind == IncomingImportKind.DOCUMENTS && onAddFiles != null
+    val thumbnails=remember(request.id){GalleryThumbnailLoader(context,isAuthorized)}
+    DisposableEffect(thumbnails){onDispose{thumbnails.clear()}}
     LaunchedEffect(request.id, revision, sourceRevision, documents) {
         loading = true
         failure = false
@@ -141,8 +147,12 @@ internal fun IncomingImportScreen(
                             Row(Modifier.fillMaxWidth().padding(start = 10.dp, top = 8.dp, bottom = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surface) {
-                                    Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                                        Icon(when (source.kind) {
+                                    Box(Modifier.width(72.dp).height(48.dp), contentAlignment = Alignment.Center) {
+                                        var preview by remember(source.uri,source.size){mutableStateOf<android.graphics.Bitmap?>(null)}
+                                        LaunchedEffect(source,confirming){if(!confirming && source.kind!=SourceKind.PDF && isAuthorized())preview=thumbnails.load(source,192)}
+                                        val bitmap=preview
+                                        if(bitmap!=null && isAuthorized())Image(bitmap.asImageBitmap(),null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
+                                        else Icon(when (source.kind) {
                                             SourceKind.IMAGE -> Icons.Outlined.PhotoLibrary
                                             SourceKind.VIDEO -> Icons.Outlined.PlayCircleOutline
                                             SourceKind.PDF -> Icons.Outlined.Description
