@@ -34,3 +34,15 @@ internal fun pdfPanX(current:Float,delta:Float,before:Float,after:Float,locked:B
 
 internal fun pdfReadingAspect(aspect:Float,zoom:Float,crop:PdfCrop):Float =
     (aspect.coerceIn(.05f,20f)*crop.width/zoom.coerceIn(1f,5f)).coerceAtLeast(.08f)
+
+/** Map visible list indices to immutable original page numbers. */
+internal fun pdfVisiblePages(count:Int,hidden:Set<Int>):List<Int>{
+    if(count<=0)return emptyList()
+    val shown=(0 until count).filterNot{it in hidden}
+    return shown.ifEmpty{(0 until count).toList()}
+}
+internal fun pdfVisibleIndex(shown:List<Int>,page:Int):Int{
+    if(shown.isEmpty())return 0
+    val index=shown.binarySearch(page)
+    return if(index>=0)index else (-index-1).coerceIn(0,shown.lastIndex)
+}

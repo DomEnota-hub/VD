@@ -29,12 +29,13 @@ class PersonExtrasMigrationTest {
                 initial.organizationDao().addTag(MediaTagEntity("m","t"))
                 val sql=initial.openHelper.writableDatabase
                 sql.execSQL("DROP TRIGGER IF EXISTS person_auto_tags_on_link")
+                sql.execSQL("DROP TABLE pdf_hidden_pages")
                 sql.execSQL("DROP TABLE person_auto_tags")
                 sql.execSQL("DROP TABLE person_sources")
                 sql.version=9
             }finally{initial.close()}
             val upgraded=Room.databaseBuilder(context,CatalogDatabase::class.java,name)
-                .addMigrations(MIGRATION_9_10).build()
+                .addMigrations(MIGRATION_9_10, MIGRATION_10_11).build()
             try{
                 assertEquals(listOf("p"),upgraded.relationsDao().materialPeople("m").map{it.id})
                 assertEquals(listOf("t"),upgraded.organizationDao().tagIds("m"))

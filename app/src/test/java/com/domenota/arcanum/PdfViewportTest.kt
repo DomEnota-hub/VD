@@ -3,6 +3,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PdfViewportTest {
+    @Test fun hiddenPagesKeepOriginalNumbersAndNeverLeaveEmptyDocument(){
+        assertEquals(listOf(0,2,4),pdfVisiblePages(5,setOf(1,3)))
+        assertEquals(1,pdfVisibleIndex(listOf(0,2,4),1))
+        assertEquals(2,pdfVisibleIndex(listOf(0,2,4),4))
+        assertEquals(0,pdfVisibleIndex(listOf(1,2),0))
+        assertEquals(1,pdfVisibleIndex(listOf(1,2),9))
+        assertEquals(listOf(0,1),pdfVisiblePages(2,setOf(0,1)))
+        assertEquals(.495f,PdfCrop(.5f,1f).withLeft(.495f).left,.0001f)
+        assertEquals(.505f,PdfCrop(0f,.5f).withRight(.505f).right,.0001f)
+    }
     @Test fun rightHalfFitsViewportWithoutShowingLeft(){
         val g=pdfPageGeometry(400f,1200f,2f/3f,1f,PdfCrop(.5f,1f),0f,0f,true)
         assertEquals(800f,g.width,.01f);assertEquals(-400f,g.left,.01f)
