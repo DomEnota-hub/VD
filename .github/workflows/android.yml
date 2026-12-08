@@ -9,7 +9,7 @@ on:
       tier:
         description: Verification level (visual is manual only)
         type: choice
-        options: [fast, preview, import-preview, documents-preview, people-preview, people-ui-retry, playback-import, ui, integration, full, build, lint, core, app, visual]
+        options: [fast, preview, import-preview, documents-preview, people-preview, people-ui-retry, playback-import, pdf-edit-preview, ui, integration, full, build, lint, core, app, visual]
         default: build
         required: true
       scope:
@@ -39,6 +39,7 @@ jobs:
         contains(github.event.head_commit.message, '[ci people-preview]') ||
         contains(github.event.head_commit.message, '[ci people-ui-retry]') ||
         contains(github.event.head_commit.message, '[ci playback-import]') ||
+        contains(github.event.head_commit.message, '[ci pdf-edit-preview]') ||
         contains(github.event.head_commit.message, '[ci build]') ||
         contains(github.event.head_commit.message, '[ci lint]') ||
         contains(github.event.head_commit.message, '[ci core]') ||
@@ -208,7 +209,9 @@ jobs:
           echo 'DEVICE_ACCEPTANCE=manual; not implied by host test results' >> docs/qa/ci/scope.txt
           cat docs/qa/ci/scope.txt >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        if: always() && (matrix.stage == 'Build' || env.CI_TIER != 'playback-import')
+        id: result-artifact
+        if: always() && (matrix.stage == 'Build' || (env.CI_TIER != 'playback-import' && env.CI_TIER != 'pdf-edit-preview'))
+        continue-on-error: ${{ matrix.stage == 'Build' && env.CI_TIER == 'pdf-edit-preview' }}
         with:
           name: arcanum-${{ env.CI_TIER }}-${{ matrix.stage }}-${{ github.sha }}
           retention-days: 3
@@ -222,3 +225,65 @@ jobs:
             docs/qa/ci/
             docs/qa/foundation/
             docs/qa/visual/
+      - name: Package exact-SHA APK for private fallback
+        if: ${{ success() && matrix.stage == 'Build' && env.CI_TIER == 'pdf-edit-preview' && steps.result-artifact.outcome == 'failure' }}
+        run: |
+          set -euo pipefail
+          test -s app/build/outputs/apk/release/app-release-unsigned.apk
+          grep -Fx "SHA=$GITHUB_SHA" docs/qa/ci/scope.txt
+          grep -Fx "STATUS_BEFORE_UPLOAD=success" docs/qa/ci/scope.txt
+          mkdir -p .ci-delivery
+          sha256sum app/build/outputs/apk/release/app-release-unsigned.apk > docs/qa/ci/apk.sha256
+          zip -q .ci-delivery/arcanum-unsigned.zip app/build/outputs/apk/release/app-release-unsigned.apk docs/qa/ci/scope.txt docs/qa/ci/apk.sha256
+          (cd .ci-delivery && sha256sum arcanum-unsigned.zip > archive.sha256)
+      - name: Cache private fallback bundle
+        if: ${{ success() && matrix.stage == 'Build' && env.CI_TIER == 'pdf-edit-preview' && steps.result-artifact.outcome == 'failure' }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .ci-delivery
+          key: arcanum-unsigned-${{ github.run_id }}-${{ github.sha }}
+  private-delivery:
+    name: Private APK delivery
+    needs: [plan, checks]
+    if: ${{ !cancelled() && needs.plan.outputs.tier == 'pdf-edit-preview' && needs.checks.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Check normal artifact
+        id: standard
+        run: |
+          set -euo pipefail
+          name="arcanum-pdf-edit-preview-Build-$GITHUB_SHA"
+          found=$(gh api --paginate "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" | jq -s --arg name "$name" 'any(.[].artifacts[]; .name == $name and .expired == false)')
+          echo "found=$found" >> "$GITHUB_OUTPUT"
+      - name: Restore exact-run fallback
+        if: steps.standard.outputs.found != 'true'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .ci-delivery
+          key: arcanum-unsigned-${{ github.run_id }}-${{ github.sha }}
+          fail-on-cache-miss: true
+      - name: Verify and attach to private draft only
+        if: steps.standard.outputs.found != 'true'
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO" --jq .private)" = true
+          (cd .ci-delivery && sha256sum -c archive.sha256)
+          mkdir -p verified
+          unzip -q .ci-delivery/arcanum-unsigned.zip -d verified
+          grep -Fx "SHA=$GITHUB_SHA" verified/docs/qa/ci/scope.txt
+          grep -Fx "TIER=pdf-edit-preview" verified/docs/qa/ci/scope.txt
+          grep -Fx "STAGE=Build" verified/docs/qa/ci/scope.txt
+          grep -Fx "STATUS_BEFORE_UPLOAD=success" verified/docs/qa/ci/scope.txt
+          (cd verified && sha256sum -c docs/qa/ci/apk.sha256)
+          tag="ci-private-$GITHUB_RUN_ID-$GITHUB_SHA"
+          gh release create "$tag" .ci-delivery/arcanum-unsigned.zip .ci-delivery/archive.sha256 --draft --target "$GITHUB_SHA" --title "Private unsigned CI $GITHUB_RUN_NUMBER" --notes "Unsigned exact-SHA device candidate. CI $GITHUB_RUN_ID. Not a published release. Sign locally only after verification."
+          gh release view "$tag" --json isDraft,url,assets --jq 'select(.isDraft == true and (.assets | length) == 2) | .url' > delivery-url
+          test -s delivery-url
+          echo "Private draft (unsigned APK): $(cat delivery-url)" >> "$GITHUB_STEP_SUMMARY"

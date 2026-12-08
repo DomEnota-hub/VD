@@ -1,3 +1,8 @@
+# 08.12.2026 — PDF edit private delivery fallback
+CI270 verified compilation and release audit but artifact quota prevented APK retrieval. Explicit pdf-edit-preview selects Build, database migration tests and PDF viewport tests only. Standard artifact first; if Build succeeds but upload fails, exact-run/SHA cache carries ZIP with scope and checksums to a separate private-delivery job after all selected checks pass. Only that job receives contents:write; private repo verified before creating a draft release. No publish, tag promotion or signing in CI. Fallback failure remains a failed workflow; no signed APK without exact-SHA verified archive. Keep cache/normal artifact upload limits distinct. No external credentials.
+
+---
+
 # 05.12.2026 — device-first iteration (owner decision; supersedes earlier mandatory CI gates for private previews)
 
 Until the app is working on the owner's phone, ordinary development uses only [ci build] (or workflow_dispatch tier=build, scope=all, now default). One Build job assembles unsigned release only; no debug build, host QA, UI-001, lintVitalRelease, Lint/Core/App/UI, Robolectric SDK, emulator or post-build release audit. Plan only selects scope; Gradle's required compilation/packaging tasks remain. Plain checkpoints do not run Android jobs; PRs no longer trigger integration automatically; standalone UI policy is manual only. Explicit full/integration and other targeted tiers retain their previous test behavior and release audit; tests and production authorization, integrity checks, file operation guards remain unchanged.

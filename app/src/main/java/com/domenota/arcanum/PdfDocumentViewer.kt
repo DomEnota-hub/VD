@@ -128,6 +128,7 @@ internal fun PrivatePdfViewer(item: MediaEntity,authorized: ()->Boolean,onClose:
             val excluded=if(catalog!=null && authorized())catalog.pdfReadingDao().hiddenPages(item.id,pages,authorized) else emptySet()
             requireCatalogAccess(authorized);hiddenPages=excluded
             val shown=pdfVisiblePages(pages,excluded)
+            withFrameNanos{}
             val bookmark=initialBookmark?.takeIf {it.mediaId==item.id}
             requestedPage=(bookmark?.page ?: saved?.pdfPage ?: 0).coerceIn(0,pages-1)
             zoom=(bookmark?.zoom ?: saved?.pdfZoom ?: 1f).coerceIn(1f,5f)
