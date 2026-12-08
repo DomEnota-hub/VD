@@ -59,20 +59,22 @@ internal class PrivatePhotos(context: Context, private val isAuthorized: () -> B
             // Use the same bounded path as the working full viewer, then downscale.
             decode(file, 2048).bitmap
         }
-        "VIDEO" -> media.coverTimeMs?.let{time->VideoPresentationStore.read(app,media,maxSide) ?: videoThumbnail(file,time,maxSide)} ?: automaticVideoThumbnail(file,media.durationMs,maxSide)
+        "VIDEO" -> media.coverTimeMs?.let{time->VideoPresentationStore.read(app,media,maxSide) ?: videoThumbnail(file,time,maxSide)} ?: automaticVideoThumbnail(file,media.durationMs,maxSide,media.id.hashCode())
         "PDF" -> PrivatePdf(app, isAuthorized).page(media, 0, maxSide)
         else -> throw IllegalArgumentException("Unsupported thumbnail kind")
     }
 
-    private suspend fun automaticVideoThumbnail(file:File,durationMs:Long?,maxSide:Int):Bitmap {
+    private suspend fun automaticVideoThumbnail(file:File,durationMs:Long?,maxSide:Int,seed:Int):Bitmap {
         requireAccess()
         var candidate:Bitmap?=null
+        val retriever=MediaMetadataRetriever()
         try {
-            // At most three samples, only when the first is almost black/unavailable.
-            // Never change explicit frame extraction (portrait/cover choice).
-            for(time in automaticThumbnailTimes(durationMs)) {
+            java.io.FileInputStream(file).use{retriever.setDataSource(it.fd)}
+            val duration=durationMs?.takeIf{it>1L} ?: retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+            // Stable pseudo-random interior frames, bounded to three attempts.
+            for(time in automaticThumbnailTimes(duration,seed)) {
                 requireAccess()
-                val frame=try {videoThumbnail(file,time,maxSide)}catch(c:kotlinx.coroutines.CancellationException){throw c}
+                val frame=try {retrieverFrame(retriever,time,maxSide,MediaMetadataRetriever.OPTION_CLOSEST_SYNC)}catch(c:kotlinx.coroutines.CancellationException){throw c}
                     catch(_:Exception){continue}
                 if(candidate==null || !almostBlack(frame)) {
                     candidate?.recycle();candidate=frame
@@ -81,7 +83,7 @@ internal class PrivatePhotos(context: Context, private val isAuthorized: () -> B
                 if(candidate?.let{!almostBlack(it)}==true)break
             }
             return requireNotNull(candidate){"VIDEO_THUMBNAIL_UNAVAILABLE"}.also{candidate=null}
-        }finally{candidate?.recycle()}
+        }finally{candidate?.recycle();retriever.release()}
     }
     private fun almostBlack(bitmap:Bitmap):Boolean {
         if(bitmap.config==Bitmap.Config.HARDWARE)return false
@@ -97,22 +99,25 @@ internal class PrivatePhotos(context: Context, private val isAuthorized: () -> B
         val retriever = MediaMetadataRetriever()
         try {
             java.io.FileInputStream(file).use { input -> retriever.setDataSource(input.fd) }
+            return retrieverFrame(retriever,timeMs,maxSide,MediaMetadataRetriever.OPTION_CLOSEST)
+        } finally { retriever.release() }
+    }
+    private fun retrieverFrame(retriever:MediaMetadataRetriever,timeMs:Long,maxSide:Int,option:Int):Bitmap {
             val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
             val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
             val (w, h) = viewerRenderSize(width, height, maxSide)
             val timeUs=Math.multiplyExact(timeMs,1000L)
             val frame = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                retriever.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST, w, h)
+                retriever.getScaledFrameAtTime(timeUs, option, w, h)
             } else {
                 // Older API has no bounded decode. Do not allocate an unbounded full frame.
                 require(width.toLong() * height <= 2_500_000L) { "VIDEO_THUMBNAIL_TOO_LARGE" }
-                retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST)
+                retriever.getFrameAtTime(timeUs, option)
             }
             return requireNotNull(frame) { "VIDEO_THUMBNAIL_UNAVAILABLE" }
-        } finally { retriever.release() }
     }
     private fun key(media: MediaEntity, maxSide: Int = 0) = MessageDigest.getInstance("SHA-256")
-         .digest("media-thumbnail-${if(media.kind=="VIDEO")"v5" else "v4"}|$maxSide|${media.kind}|${media.id}|${media.storageName}|${media.sha256}|${media.sizeBytes}${if(media.kind=="VIDEO")"|${media.coverRevision}|${media.coverTimeMs}" else ""}".toByteArray())
+         .digest("media-thumbnail-${if(media.kind=="VIDEO")if(media.coverTimeMs==null)"v6" else "v5" else "v4"}|$maxSide|${media.kind}|${media.id}|${media.storageName}|${media.sha256}|${media.sizeBytes}${if(media.kind=="VIDEO")"|${media.coverRevision}|${media.coverTimeMs}" else ""}".toByteArray())
         .joinToString("") { "%02x".format(it.toInt() and 255) }
     private fun cacheDirectory(): File {
         val root = File(app.cacheDir.canonicalFile, "photo-thumbnails")
@@ -389,8 +394,12 @@ internal fun thumbnailBucket(width: Int,height: Int,sourceWidth: Int?,sourceHeig
 }
 
 /** Bounded deterministic fallback; timestamps stay inside the known duration. */
-internal fun automaticThumbnailTimes(durationMs:Long?):List<Long> {
+internal fun automaticThumbnailTimes(durationMs:Long?,seed:Int=0):List<Long> {
     val end=(durationMs ?: 0L).coerceAtLeast(0L)
     if(end<=1L)return listOf(0L)
-    return listOf(0L,minOf(2000L,end/4),minOf(10000L,end/2)).distinct()
+    val offset=Math.floorMod(seed,6501)
+    return List(3){i->
+        val fraction=1500+(offset+i*2167)%6501
+        ((end/10000)*fraction+(end%10000)*fraction/10000).coerceIn(0L,end-1)
+    }.distinct()
 }

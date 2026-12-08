@@ -76,8 +76,9 @@ internal fun ArcanumMediaViewer(
     val ids = queue.map { it.id }
     val pager = rememberPagerState(initialPage = ids.indexOf(item.id).coerceAtLeast(0), pageCount = { queue.size })
     val prefetchContext=LocalContext.current
+    val openStarted=remember(item.id){android.os.SystemClock.elapsedRealtime()}
     LaunchedEffect(item.id,ids) {
-        if(photoPrefs(prefetchContext).getBoolean("prefetch",true)) {
+        if(item.kind=="IMAGE" && photoPrefs(prefetchContext).getBoolean("prefetch",true)) {
             val index=ids.indexOf(item.id)
             listOfNotNull(queue.getOrNull(index-1),queue.getOrNull(index+1)).filter {it.kind=="IMAGE"}.forEach {neighbor->
                 if(authorized())try{photos.prefetch(neighbor)}catch(c:CancellationException){throw c}catch(_:Exception){}
@@ -198,7 +199,7 @@ internal fun ArcanumMediaViewer(
             diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIEWER_BOUNDS,value=size.width.toLong(),total=size.height.toLong(),verbose=true)
         }) {
                 HorizontalPager(state = pager, key = { page -> queue.getOrNull(page)?.id ?: "pending-gallery-page:$page" },
-                    beyondViewportPageCount = 0, userScrollEnabled = VideoGesturePolicy.galleryCanPage(pagerReady,zoomed,locked,playbackOwnsPager) && !fullscreen && (item.kind!="VIDEO" || videoFrameReady),
+                    beyondViewportPageCount = 0, userScrollEnabled = VideoGesturePolicy.galleryCanPage(pagerReady && mediaReady,zoomed,locked,playbackOwnsPager) && !fullscreen && (item.kind!="VIDEO" || videoFrameReady),
                     modifier = Modifier.fillMaxSize()) { page ->
                     val queued = queue.getOrNull(page) ?: return@HorizontalPager
                     val row=if(queued.id==item.id)item else queued
@@ -211,7 +212,7 @@ internal fun ArcanumMediaViewer(
                         if(row.id!=item.id && (item.kind!="VIDEO" || videoFrameReady))PrivateMediaThumbnail(row,photos,ContentScale.Fit){}
                     }
                 }
-                if(item.kind=="VIDEO" && mediaReady && authorized()) key(item.id) {
+                if(item.kind=="VIDEO" && authorized()) key(item.id) {
                         val row=item
                         var uri by remember(row.id) { mutableStateOf<Uri?>(null) }
                         var failed by remember(row.id) { mutableStateOf(false) }
@@ -222,7 +223,7 @@ internal fun ArcanumMediaViewer(
                                 val file=withContext(Dispatchers.IO){ownedViewerFile(context,row,"VIDEO")}
                                 requireCatalogAccess(authorized)
                                 uri=Uri.fromFile(file);failed=false
-                                diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIEWER_FILE_READY,verbose=true)
+                                diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIEWER_FILE_READY,durationMs=android.os.SystemClock.elapsedRealtime()-openStarted,verbose=true)
                             }catch(c: CancellationException){throw c}catch(_: Exception){failed=true;diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIEWER_FILE_FAILED)}
                         }
                         val verified=uri
@@ -234,8 +235,11 @@ internal fun ArcanumMediaViewer(
                             onNextVideo=if(hasNextVideo && onVideoNeighbor!=null){{playing->if(authorized())onVideoNeighbor(1,playing)}} else null,
                             repeatOne=repeatOne,requestedSpeed=speed,onAudioTrackCountChanged={audioTrackCount=it},
                             galleryCommand=command,menuOpen=menu,galleryChromeState=chromeState,galleryChromeOpacity={chromeOpacity.value},
-                            onPlaybackGestureOwnershipChanged={playbackOwnsPager=it},onFirstFrameReady={videoFrameReady=it},coverRequest=coverRequest,onCoverPosition={time->coverRequest=null;if(authorized())onCover?.invoke(time)},
-                            onGallerySwipe=if(pagerReady && !locked && !fullscreen && queue.size>1){{delta-> if(authorized() && !pager.isScrollInProgress) queue.getOrNull(pager.settledPage+delta)?.let(onSelect) }}else null)
+                            onPlaybackGestureOwnershipChanged={playbackOwnsPager=it},onFirstFrameReady={ready->
+                                if(ready && !videoFrameReady && authorized())diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIDEO_FIRST_FRAME,durationMs=android.os.SystemClock.elapsedRealtime()-openStarted,verbose=true)
+                                videoFrameReady=ready
+                            },coverRequest=coverRequest,onCoverPosition={time->coverRequest=null;if(authorized())onCover?.invoke(time)},
+                            onGallerySwipe=if(mediaReady && pagerReady && !locked && !fullscreen && queue.size>1){{delta-> if(authorized() && !pager.isScrollInProgress) queue.getOrNull(pager.settledPage+delta)?.let(onSelect) }}else null)
                         else Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
                             if(failed)Column(Modifier.padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally) {
                                 ErrorNotice("Не удалось открыть видео")

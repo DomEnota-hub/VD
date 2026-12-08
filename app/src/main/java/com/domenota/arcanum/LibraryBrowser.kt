@@ -429,7 +429,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                     }},onLongClick={if(isAuthorized()) {selecting=true;selectItem(item)}})) {
                         if(seriesContext && collectionId!=null) Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically) {
                             Box(Modifier.width(112.dp).aspectRatio(16f/9f).clip(RoundedCornerShape(8.dp)).videoPreviewGesture(canPreview(item)){startPreview(item)},contentAlignment=Alignment.Center) {
-                                PrivateMediaThumbnail(item,photos,ContentScale.Crop){}
+                                PrivateMediaThumbnail(item,photos,ContentScale.Crop,decodeEnabled=viewing==null){}
                                 if(previewId==item.id && canPreview(item))key(previewRevision){VideoPreviewTile(item,catalog,isAuthorized,false){if(previewId==item.id)previewId=null}}
                                 item.durationMs?.let {duration->
                                     Text(galleryVideoClock(duration),color=Color.White,style=MaterialTheme.typography.labelSmall,
@@ -462,7 +462,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                             var aspect by remember(item.id, item.sha256) { mutableFloatStateOf(1f) }
                             Box(Modifier.fillMaxWidth().aspectRatio(if (feed) aspect.coerceIn(.35f, 4f) else 1.6f).videoPreviewGesture(canPreview(item)){startPreview(item)},
                                 contentAlignment = Alignment.Center) {
-                                PrivateMediaThumbnail(item, photos, if (feed) ContentScale.Fit else ContentScale.Crop) { aspect = it }
+                                PrivateMediaThumbnail(item, photos, if (feed) ContentScale.Fit else ContentScale.Crop,decodeEnabled=viewing==null) { aspect = it }
                                 if(previewId==item.id && canPreview(item))key(previewRevision){VideoPreviewTile(item,catalog,isAuthorized,feed){if(previewId==item.id)previewId=null}}
                                 if(item.favorite && !selecting) Icon(Icons.Default.Favorite,null,tint=MaterialTheme.colorScheme.primary,
                                     modifier=Modifier.align(Alignment.TopStart).padding(6.dp).background(androidx.compose.ui.graphics.Color.Black.copy(alpha=.65f),CircleShape).padding(4.dp).size(16.dp))
@@ -538,7 +538,6 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
             ascending=if(seriesContext && item.kind=="VIDEO")true else query.ascending,
             seasonNumber=if(seriesContext)null else query.seasonNumber)
         val navigator=remember(catalog,isAuthorized) {LibraryNavigator(catalog,isAuthorized)}
-        var viewerPosition by remember(item.id,navigationQuery) {mutableStateOf(0 to -1)}
         var contextRows by remember(item.id,navigationQuery) {mutableStateOf<List<MediaEntity>?>(null)}
         var series by remember(collectionId) {mutableStateOf(false)}
         LaunchedEffect(collectionId) {try {series=collectionId!=null && catalog.relationsDao().collection(collectionId)?.kind=="SERIES"}catch(c: CancellationException){throw c}catch(_: Exception){error=true}}
@@ -546,7 +545,6 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
         var next by remember(item.id,navigationQuery) {mutableStateOf<MediaEntity?>(null)}
         LaunchedEffect(item.id,navigationQuery) {
             try {
-                viewerPosition=navigator.position(navigationQuery,item)
                 contextRows=navigator.window(navigationQuery,item)
                 previous=navigator.neighbor(navigationQuery,item,-1);next=navigator.neighbor(navigationQuery,item,1)
             } catch(c: CancellationException) {throw c} catch(_: Exception) {if(contextRows==null)contextRows=listOf(item);error=true}
@@ -726,13 +724,13 @@ private fun sortLabel(sort: LibrarySort): Int = when (sort) {
 /** Async owned-file decode; no resolver or original-file mutation from a lazy card. */
 @Composable
 internal fun PrivateMediaThumbnail(item: MediaEntity, photos: PrivatePhotos, scale: ContentScale,
-                                  onAspect: (Float) -> Unit) {
+                                  decodeEnabled:Boolean=true,onAspect: (Float) -> Unit) {
     var measured by remember { mutableStateOf(IntSize.Zero) }
     var bitmap by remember(item.id, item.sha256,item.coverRevision, photos) { mutableStateOf<android.graphics.Bitmap?>(null) }
     var failed by remember(item.id, item.sha256,item.coverRevision, photos) { mutableStateOf(false) }
     val maxSide = thumbnailBucket(measured.width, measured.height, item.width, item.height, scale == ContentScale.Crop)
-    LaunchedEffect(item.id, item.sha256,item.coverRevision, photos, maxSide) {
-        if (maxSide == 0) return@LaunchedEffect
+    LaunchedEffect(item.id, item.sha256,item.coverRevision, photos, maxSide,decodeEnabled) {
+        if (maxSide == 0 || !decodeEnabled) return@LaunchedEffect
         failed = false
         try { bitmap = photos.thumbnail(item, maxSide) }
         catch (cancelled: CancellationException) { throw cancelled }

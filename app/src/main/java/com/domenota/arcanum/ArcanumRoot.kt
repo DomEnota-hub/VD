@@ -91,6 +91,22 @@ fun ArcanumRoot(
         catch (_: Exception) { catalogError = true;(context.applicationContext as? ArcanumApplication)?.diagnostics?.record(DiagnosticArea.UI,DiagnosticEvent.CATALOG_FAILED) }
     }
     val chrome = remember { RootChrome() }
+    val exitGate=remember{DoubleBackExitGate()}
+    val notices=LocalArcanumNotices.current
+    val lifecycle=androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val rootExitEnabled=destination==Destination.LIBRARY && !drawer.isOpen && !importExpanded && !chrome.hidden && libraryAuthorized?.invoke()==true
+    LaunchedEffect(rootExitEnabled){if(!rootExitEnabled)exitGate.reset()}
+    DisposableEffect(lifecycle){
+        val observer=androidx.lifecycle.LifecycleEventObserver{_,event->if(event==androidx.lifecycle.Lifecycle.Event.ON_PAUSE)exitGate.reset()}
+        lifecycle.addObserver(observer);onDispose{lifecycle.removeObserver(observer);exitGate.reset()}
+    }
+    androidx.activity.compose.BackHandler(rootExitEnabled){
+        if(libraryAuthorized?.invoke()==true){
+            if(exitGate.press(android.os.SystemClock.elapsedRealtime()))context.findMlViewerActivity()?.finish()
+            else if(notices!=null)notices.show("Для выхода нажмите «Назад» ещё раз")
+            else android.widget.Toast.makeText(context,"Для выхода нажмите «Назад» ещё раз",android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
     CompositionLocalProvider(LocalRootChrome provides chrome) {
     Box(Modifier.fillMaxSize()) {
     Box(Modifier.fillMaxSize().then(if(chrome.viewer!=null)Modifier.clearAndSetSemantics{} else Modifier)) {

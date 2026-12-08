@@ -2,16 +2,18 @@ package com.domenota.arcanum
 import org.junit.Assert.*
 import org.junit.Test
 class AutomaticThumbnailTimesTest {
-    @Test fun boundedFallbackTimes() {
+    @Test fun stableInteriorSamplesAreBounded() {
         assertEquals(listOf(0L),automaticThumbnailTimes(null))
         assertEquals(listOf(0L),automaticThumbnailTimes(1L))
-        assertEquals(listOf(0L,250L,500L),automaticThumbnailTimes(1000L))
-        assertEquals(listOf(0L,2000L,10000L),automaticThumbnailTimes(3600000L))
-        for(duration in listOf(2L,3L,100L,15000L,Long.MAX_VALUE)) {
-            val times=automaticThumbnailTimes(duration)
-            assertTrue(times.size<=3)
-            assertTrue(times.all{it>=0 && it<duration})
-            assertEquals(times.distinct(),times)
-        }
+        for(duration in listOf(2L,3L,100L,15000L,3600000L,Long.MAX_VALUE))
+            for(seed in listOf(0,123,Int.MIN_VALUE,Int.MAX_VALUE)) {
+                val times=automaticThumbnailTimes(duration,seed)
+                assertTrue(times.size in 1..3)
+                assertTrue(times.all{it>=0 && it<duration})
+                assertEquals(times.distinct(),times)
+                assertEquals(times,automaticThumbnailTimes(duration,seed))
+                if(duration>=10000)assertTrue(times.all{it>=duration/100*15 && it<=duration/100*80+80})
+            }
+        assertNotEquals(automaticThumbnailTimes(3600000,1),automaticThumbnailTimes(3600000,2))
     }
 }
