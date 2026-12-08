@@ -130,6 +130,7 @@ internal fun ImportQueueScreen(
     var retainable by remember(selected) { mutableStateOf<ImportItemEntity?>(null) }
     var skipDecision by remember(selected) { mutableStateOf<ImportItemEntity?>(null) }
     var page by remember(selected) { mutableStateOf(emptyList<ImportItemEntity>()) }
+    var issues by remember(selected){mutableStateOf(emptyList<ImportItemEntity>())}
     var itemLimit by remember(selected) { mutableIntStateOf(50) }
     var showWaiting by remember(selected) { mutableStateOf(false) }
     var showFinished by remember(selected) { mutableStateOf(false) }
@@ -179,6 +180,11 @@ internal fun ImportQueueScreen(
             dao.observeQueueItems(batch,itemLimit).collect { rows -> requireAccess();page=rows }
         }catch(c:CancellationException){throw c}
         catch(_:Exception){error=true}
+    }
+    LaunchedEffect(dao,selected,itemLimit,revision){
+        val batch=selected ?: return@LaunchedEffect
+        try{dao.observeQueueIssues(batch,itemLimit).collect{requireAccess();issues=it}}
+        catch(c:CancellationException){throw c}catch(_:Exception){error=true}
     }
     LaunchedEffect(dao,queryEpoch) {
         val id = selected ?: return@LaunchedEffect
@@ -301,7 +307,10 @@ internal fun ImportQueueScreen(
                     if(value.failedCount>0)add("Ошибки: ${value.failedCount}")
                     if(value.duplicateCount>0)add("Ожидают решения: ${value.duplicateCount}")
                 }
-                Text(statuses.joinToString(" · "),style=MaterialTheme.typography.bodySmall)
+                if(settled && handled==value.totalCount && value.totalCount>0){
+                    ImportResultCounts(value.completedCount+value.retainedCount,value.skippedCount,value.failedCount)
+                    if(value.retainedCount>0)Text("Исходники сохранены: ${value.retainedCount}",style=MaterialTheme.typography.bodySmall)
+                }else Text(statuses.joinToString(" · "),style=MaterialTheme.typography.bodySmall)
                 active?.progress?.let { progress ->
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
@@ -317,7 +326,7 @@ internal fun ImportQueueScreen(
                         }
                     }
                 }
-                if(value.skippedCount>0)Text("Пропущено: ${value.skippedCount}",style=MaterialTheme.typography.bodySmall)
+                if(value.skippedCount>0 && !(settled && handled==value.totalCount))Text("Пропущено: ${value.skippedCount}",style=MaterialTheme.typography.bodySmall)
                 if (value.unknownSizeCount > 0) Text(stringResource(R.string.import_unknown_count, value.unknownSizeCount))
                 if (value.runState == "PAUSED") Text(stringResource(R.string.import_paused))
                 val work = value.queuedCount + value.copyingCount + value.verifiedCount + value.committedCount
@@ -371,8 +380,30 @@ internal fun ImportQueueScreen(
             }
             }
                 val currentId=active?.progress?.itemId
-                val unresolved=page.filter { it.id!=currentId && (it.state !in setOf("COMPLETED","SOURCE_RETAINED","SKIPPED") || (it.state=="SOURCE_RETAINED" && it.errorCode=="SOURCE_DELETE_NOT_ENABLED")) }
-                val doneRows=page.filter { it.id!=currentId && it.state in setOf("COMPLETED","SOURCE_RETAINED","SKIPPED") && !(it.state=="SOURCE_RETAINED" && it.errorCode=="SOURCE_DELETE_NOT_ENABLED") }
+                val unresolved=page.filter { it.id!=currentId && it.state!="FAILED" && (it.state !in setOf("COMPLETED","SOURCE_RETAINED","SKIPPED") || (it.state=="SOURCE_RETAINED" && it.errorCode=="SOURCE_DELETE_NOT_ENABLED")) }
+                val doneRows=page.filter { it.id!=currentId && it.state in setOf("COMPLETED","SOURCE_RETAINED") && !(it.state=="SOURCE_RETAINED" && it.errorCode=="SOURCE_DELETE_NOT_ENABLED") }
+                if(issues.isNotEmpty())item {Text("Пропуски и ошибки",style=MaterialTheme.typography.titleMedium)}
+                items(issues.filter{it.id!=currentId},key={"issue:"+it.id}){row->
+                    val detail=importIssue(row.state,row.errorCode)
+                    val failed=row.state=="FAILED"
+                    val tint=if(failed)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                    Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(12.dp)){
+                        Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                            Row(horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically){
+                                Icon(if(failed)Icons.Outlined.ErrorOutline else if(row.errorCode=="DUPLICATE_SKIPPED_IN_TRASH")Icons.Outlined.DeleteOutline else Icons.Outlined.Info,null,tint=tint)
+                                Column(Modifier.weight(1f)){
+                                    Text(row.originalName,style=MaterialTheme.typography.titleSmall,maxLines=2,overflow=TextOverflow.Ellipsis)
+                                    Text(detail.first,color=tint,style=MaterialTheme.typography.labelLarge)
+                                    Text(detail.second,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            if(failed){
+                                CatalogAction(Icons.Outlined.Refresh,stringResource(R.string.import_retry),enabled=!busy && settled){action{onRetry(id,row.id)}}
+                                if(row.errorCode in setOf("SOURCE_PERMISSION","SOURCE_UNAVAILABLE"))TextButton(onClick={if(isAuthorized())onRegrant(row)},enabled=!busy && settled){Text(stringResource(R.string.import_regrant))}
+                            }
+                        }
+                    }
+                }
                 if(unresolved.isNotEmpty()) item {
                     TransferSection("В очереди",unresolved.size,showWaiting){showWaiting=!showWaiting}
                 }
@@ -385,6 +416,7 @@ internal fun ImportQueueScreen(
                                 Text(stringResource(importStatus(item, value?.mode)), style = MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
+                        if(item.errorCode!=null)Text(importIssue(item.state,item.errorCode).second,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                         if(item.seriesIssue!=null)ErrorNotice("Номер не назначен")
                         if (item.state == "FAILED" || (item.state == "CATALOG_COMMITTED" && item.errorCode != null)) {
                             CatalogAction(Icons.Outlined.Refresh,stringResource(R.string.import_retry),enabled=!busy && settled){action {onRetry(id,item.id)}}
@@ -409,7 +441,7 @@ internal fun ImportQueueScreen(
                     } }
                 }
                 if(doneRows.isNotEmpty()) item {
-                    TransferSection("Обработано",value?.let{it.completedCount+it.retainedCount+it.skippedCount} ?: 0,showFinished){showFinished=!showFinished}
+                    TransferSection("Обработано",value?.let{it.completedCount+it.retainedCount} ?: 0,showFinished){showFinished=!showFinished}
                 }
                 if(showFinished)items(doneRows,key={it.id}) { item ->
                     Card(Modifier.fillMaxWidth()) {
@@ -425,7 +457,7 @@ internal fun ImportQueueScreen(
                         }
                     }
                 }
-                if(page.size<(value?.totalCount ?: 0))item {
+                if(page.size<(value?.totalCount ?: 0) || issues.size<(value?.let{it.skippedCount+it.failedCount} ?: 0))item {
                     TextButton(onClick={itemLimit=(itemLimit.toLong()+50).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()}) {Text("Показать ещё")}
                 }
             }

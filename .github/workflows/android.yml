@@ -9,7 +9,7 @@ on:
       tier:
         description: Verification level (visual is manual only)
         type: choice
-        options: [fast, preview, import-preview, documents-preview, people-preview, people-ui-retry, ui, integration, full, build, lint, core, app, visual]
+        options: [fast, preview, import-preview, documents-preview, people-preview, people-ui-retry, playback-import, ui, integration, full, build, lint, core, app, visual]
         default: build
         required: true
       scope:
@@ -38,6 +38,7 @@ jobs:
         contains(github.event.head_commit.message, '[ci documents-preview]') ||
         contains(github.event.head_commit.message, '[ci people-preview]') ||
         contains(github.event.head_commit.message, '[ci people-ui-retry]') ||
+        contains(github.event.head_commit.message, '[ci playback-import]') ||
         contains(github.event.head_commit.message, '[ci build]') ||
         contains(github.event.head_commit.message, '[ci lint]') ||
         contains(github.event.head_commit.message, '[ci core]') ||

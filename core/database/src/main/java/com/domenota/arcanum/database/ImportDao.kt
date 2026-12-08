@@ -145,6 +145,8 @@ abstract class ImportDao {
 
     @Query("SELECT * FROM import_items WHERE batchId=:batchId ORDER BY ordinal LIMIT :limit")
     abstract fun observeQueueItems(batchId: String, limit: Int): Flow<List<ImportItemEntity>>
+    @Query("SELECT * FROM import_items WHERE batchId=:batchId AND state IN ('FAILED','SKIPPED') ORDER BY ordinal LIMIT :limit")
+    abstract fun observeQueueIssues(batchId:String,limit:Int):Flow<List<ImportItemEntity>>
 
     @Query("""SELECT * FROM import_items WHERE batchId = :batchId AND ordinal > :afterOrdinal
         ORDER BY ordinal LIMIT :limit""")
@@ -377,7 +379,7 @@ abstract class ImportDao {
         AND EXISTS (SELECT 1 FROM import_batches b WHERE b.id=import_items.batchId AND b.runState='READY')""")
     abstract suspend fun beginDuplicateSkip(id: String): Int
 
-    @Query("""UPDATE import_items SET state='SKIPPED',errorCode='DUPLICATE_SKIPPED'
+    @Query("""UPDATE import_items SET state='SKIPPED',errorCode=CASE errorCode WHEN 'DUPLICATE_ACTIVE' THEN 'DUPLICATE_SKIPPED_ACTIVE' WHEN 'DUPLICATE_IN_TRASH' THEN 'DUPLICATE_SKIPPED_IN_TRASH' ELSE 'DUPLICATE_SKIPPED' END
         WHERE id=:id AND state='DUPLICATE_SKIPPING' AND NOT EXISTS (SELECT 1 FROM media m WHERE m.id=:id)""")
     abstract suspend fun finishDuplicateSkip(id: String): Int
 

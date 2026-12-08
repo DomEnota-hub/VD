@@ -79,9 +79,11 @@ fun ArcanumRoot(
         if(libraryAuthorized?.invoke()==true)(context.applicationContext as? ArcanumApplication)?.diagnostics?.record(
             DiagnosticArea.UI,DiagnosticEvent.UI_DESTINATION,value=destination.ordinal.toLong())
     }
-    LaunchedEffect(catalog,libraryAuthorized) {
+    val chrome = remember { RootChrome() }
+    val viewingMedia=chrome.viewer!=null
+    LaunchedEffect(catalog,libraryAuthorized,viewingMedia) {
         val gate=libraryAuthorized ?: return@LaunchedEffect
-        if(gate())refreshCatalogMetadata(context,catalog,gate)
+        if(gate() && !viewingMedia)refreshCatalogMetadata(context,catalog,gate)
     }
     var count by remember { mutableStateOf<Int?>(null) }
     var catalogError by remember { mutableStateOf(false) }
@@ -90,7 +92,6 @@ fun ArcanumRoot(
         catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { catalogError = true;(context.applicationContext as? ArcanumApplication)?.diagnostics?.record(DiagnosticArea.UI,DiagnosticEvent.CATALOG_FAILED) }
     }
-    val chrome = remember { RootChrome() }
     val exitGate=remember{DoubleBackExitGate()}
     val notices=LocalArcanumNotices.current
     val lifecycle=androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle

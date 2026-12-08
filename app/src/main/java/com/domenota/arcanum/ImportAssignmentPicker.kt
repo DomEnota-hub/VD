@@ -2,6 +2,8 @@ package com.domenota.arcanum
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -110,10 +112,12 @@ internal fun ImportAssignmentPicker(catalog:CatalogDatabase,kind:String,assignme
     AssignmentDialog(onDismissRequest=onClose,expanded=true,title={
         GroupAssignmentTitle(assignmentTitle(kind),selected.size)
     },text={
-        GroupAssignmentBody(catalog,kind,selected,authorized,authorized(),allowCreate=false,single=kind=="COLLECTION"){ids->
+        GroupAssignmentBody(catalog,kind,selected,authorized,authorized(),allowCreate=false,single=kind=="COLLECTION",header=if(kind=="PERSON" || kind=="TAG"){{
+            // Bound the preview so search and list remain usable with many selected people.
+            Column(Modifier.heightIn(max=144.dp).then(Modifier.verticalScroll(rememberScrollState()))){ImportTemplateDetails(preview,if(kind=="TAG")selected else assignments.tagIds)}
+        }}else null){ids->
             if(ids.size<=100){if(draft!=null)draft.pendingIds=ids else local=ids}
         }
-        if(kind=="PERSON" || kind=="TAG")ImportTemplateDetails(preview,if(kind=="TAG")selected else assignments.tagIds)
     },confirmButton={PrimaryAction(enabled=authorized(),onClick={if(authorized())onApply(assignments.withIds(kind,selected))}){Text("Готово")}},
         dismissButton={SecondaryAction(onClick=onClose){Text("Отмена")}})
 }

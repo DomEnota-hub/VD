@@ -99,6 +99,7 @@ class ImportDaoTest {
         assertNull(dao.claimNext("b"))
         assertEquals(1,dao.finishDuplicateSkip("duplicate"))
         assertEquals("SKIPPED",dao.item("duplicate")?.state)
+        assertEquals("DUPLICATE_SKIPPED_ACTIVE",dao.item("duplicate")?.errorCode)
         assertEquals(0,dao.cancelQueued("b"))
         dao.pauseBatch("b")
         assertEquals(1,dao.cancelQueued("b"))
