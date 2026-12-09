@@ -30,6 +30,9 @@ private fun ImportAssignments.withIds(kind:String,ids:Set<String>)=when(kind){"T
 internal fun effectiveImportTags(manual:Set<String>,automatic:List<PersonTemplateLabel>):Set<String> =
     manual+automatic.map{it.tagId}
 
+internal fun manualImportTagSelection(previous:Set<String>,requested:Set<String>,automatic:Set<String>):Set<String> =
+    (requested-automatic)+(previous intersect automatic)
+
 @Composable
 internal fun importTemplateLabels(catalog:CatalogDatabase?,people:Set<String>,authorized:()->Boolean):List<PersonTemplateLabel>? {
     var rows by remember(catalog,people){mutableStateOf<List<PersonTemplateLabel>?>(if(people.isEmpty())emptyList() else null)}
@@ -120,7 +123,7 @@ internal fun ImportAssignmentPicker(catalog:CatalogDatabase,kind:String,assignme
             // Bound the preview so search and list remain usable with many selected people.
             Column(Modifier.heightIn(max=144.dp).then(Modifier.verticalScroll(rememberScrollState()))){ImportTemplateDetails(preview,if(kind=="TAG")selected else assignments.tagIds)}
         }}else if(kind=="TAG" && preview==null){{Text("Проверяем автотеги…",style=MaterialTheme.typography.bodySmall)}}else null){ids->
-            val manual=if(kind=="TAG")(ids-automaticIds)+(selected intersect automaticIds) else ids
+            val manual=if(kind=="TAG")manualImportTagSelection(selected,ids,automaticIds) else ids
             if((manual+automaticIds).size<=100){if(draft!=null)draft.pendingIds=manual else local=manual}
         }
     },confirmButton={PrimaryAction(enabled=authorized() && (kind!="TAG" || (preview!=null && effective.size<=100)),onClick={if(authorized())onApply(assignments.withIds(kind,selected))}){Text("Готово")}},

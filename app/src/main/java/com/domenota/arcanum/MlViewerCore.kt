@@ -131,6 +131,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.Dispatchers
@@ -260,6 +261,7 @@ internal fun LocalVideoPlayer(
         }
     }
 
+    val playerStarted=remember(uri,retryGeneration){android.os.SystemClock.elapsedRealtime()}
     val player = remember(uri, retryGeneration) {
         val savedPosition = mlResumePosition(item.positionMs, item.durationMs ?: 0L, item.trashedAt != null)
         ExoPlayer.Builder(context)
@@ -276,6 +278,7 @@ internal fun LocalVideoPlayer(
             // Keep the private-storage transport; never fall back to network/playlist sources.
             setMediaSource(ProgressiveMediaSource.Factory(FileDataSource.Factory()).createMediaSource(MediaItem.fromUri(uri)))
             if (savedPosition > 0L) seekTo(savedPosition)
+            diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.PLAYER_SOURCE_SET,durationMs=android.os.SystemClock.elapsedRealtime()-playerStarted,verbose=true)
             playWhenReady = playOnOpen && authorized()
             // NativeVideoHost prepares only after the actual surface has been laid out.
         }
@@ -314,6 +317,19 @@ internal fun LocalVideoPlayer(
         }
     }
     var discontinuity by remember(player) { mutableStateOf(0) }
+    val seekTrace=remember(player){LocalSeekTrace()}
+    var pendingSeek by remember(player){mutableStateOf<Long?>(null)}
+    fun requestSeek(target:Long,precise:Boolean=false){
+        if(!authorized() || player.duration<=0L || !player.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM))return
+        val next=target.coerceIn(0L,player.duration)
+        val stamp=android.os.SystemClock.elapsedRealtime()
+        val request=seekTrace.begin(next,stamp,precise)
+        pendingSeek=next;timelinePosition=next
+        diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIDEO_SEEK_REQUEST,batch=request.id,verbose=true)
+        // Bounded sync tolerance for gestures; explicit time dialog remains exact.
+        player.setSeekParameters(if(precise)SeekParameters.EXACT else SeekParameters(750_000L,750_000L))
+        player.seekTo(next)
+    }
     DisposableEffect(player, lifecycleOwner, itemId) {
         frameCallback(false)
         fun updateTracks(tracks: androidx.media3.common.Tracks) {
@@ -323,11 +339,17 @@ internal fun LocalVideoPlayer(
         }
         updateTracks(player.currentTracks)
         val listener = object : Player.Listener {
-            override fun onRenderedFirstFrame(){if(authorized()){firstFrameRendered=true;openingTimedOut=false;frameCallback(true)}}
+            override fun onRenderedFirstFrame(){if(authorized()){
+                firstFrameRendered=true;openingTimedOut=false;frameCallback(true)
+                seekTrace.frame(android.os.SystemClock.elapsedRealtime())?.let{sample->diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIDEO_SEEK_FRAME,batch=sample.id,durationMs=sample.elapsedMs,verbose=true);pendingSeek=null;timelinePosition=player.currentPosition.coerceAtLeast(0L)}
+            }}
             override fun onEvents(player:Player,events:Player.Events){playbackGestureActive=playbackOwnsGestures()}
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) { updateTracks(tracks) }
             override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
                 discontinuity++
+                if(authorized() && reason==Player.DISCONTINUITY_REASON_SEEK){
+                    seekTrace.discontinuity(newPosition.positionMs,android.os.SystemClock.elapsedRealtime())?.let{sample->diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIDEO_SEEK_DISCONTINUITY,batch=sample.id,durationMs=sample.elapsedMs,verbose=true)}
+                }
             }
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
@@ -357,7 +379,10 @@ internal fun LocalVideoPlayer(
                     chromeVisible = true
                     if (authorized() && item.trashedAt == null && playableDurationMs > 0L) latestPosition(0L, playableDurationMs)
                 } else if (playbackState == Player.STATE_READY) {
-                    if(authorized())diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIDEO_READY,verbose=true)
+                    if(authorized()){
+                        diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIDEO_READY,durationMs=android.os.SystemClock.elapsedRealtime()-playerStarted,verbose=true)
+                        seekTrace.ready(android.os.SystemClock.elapsedRealtime())?.let{sample->diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIDEO_SEEK_READY,batch=sample.id,durationMs=sample.elapsedMs,verbose=true)}
+                    }
                     playbackEnded = false
 
                 }
@@ -395,6 +420,7 @@ internal fun LocalVideoPlayer(
             playerHost[0]?.dispose()
             playerHost[0]=null
             diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.PLAYER_RELEASE)
+            seekTrace.clear()
             player.release()
         }
     }
@@ -413,8 +439,9 @@ internal fun LocalVideoPlayer(
             if (!authorized()) break
             val duration = player.duration.coerceAtLeast(0L)
             val now = player.currentPosition.coerceIn(0L, duration)
-            timelinePosition = now
             val wall = android.os.SystemClock.elapsedRealtime()
+            seekTrace.expire(wall)?.let{sample->diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIDEO_SEEK_SAMPLE_EXPIRED,batch=sample.id,durationMs=sample.elapsedMs,verbose=true);pendingSeek=null}
+            if(pendingSeek==null)timelinePosition=now
             val delta = now - previous
             val expected = (wall - previousWall) * player.playbackParameters.speed
             val normal = wasPlaying && discontinuity == previousEpoch && duration > 0 &&
@@ -473,7 +500,7 @@ internal fun LocalVideoPlayer(
 
     fun seekBy(deltaMs: Long) {
         val last = player.duration.takeIf { it > 0L } ?: Long.MAX_VALUE
-        player.seekTo((player.currentPosition + deltaMs).coerceIn(0L, last))
+        requestSeek(((pendingSeek ?: player.currentPosition) + deltaMs).coerceIn(0L,last))
         seekFeedback = seekFeedback.show(deltaMs)
     }
 
@@ -486,7 +513,7 @@ internal fun LocalVideoPlayer(
         durationMs = playableDurationMs,
         positionMs = player.currentPosition,
         onDismiss = { showTimePicker = false },
-        onSeek = { player.seekTo(it); showTimePicker = false },
+        onSeek = { requestSeek(it,precise=true); showTimePicker = false },
     )
     if(showTracks && trackCount>=2 && authorized()) ArcanumAlertDialog(
         onDismissRequest={showTracks=false},title={Text("Звуковые дорожки")},
@@ -570,7 +597,7 @@ internal fun LocalVideoPlayer(
                             },
                             onDragEnd={
                                 if(authorized() && !holdSpeed.active)when(mode){
-                                    GalleryHorizontalMode.SEEK->if(playbackOwnsGestures())scrubPositionMs?.let(player::seekTo)
+                                    GalleryHorizontalMode.SEEK->if(playbackOwnsGestures())scrubPositionMs?.let{requestSeek(it)}
                                     GalleryHorizontalMode.SWITCH_VIDEO->VideoGesturePolicy.gallerySwipeDirection(distanceX,size.width.toFloat(),gestureThresholdPx,distanceY)?.let{liveGallerySwipe?.invoke(it)}
                                     else->Unit
                                 }
@@ -706,7 +733,7 @@ internal fun LocalVideoPlayer(
                         },
                         onDragEnd = {
                             if (gestureMode == VideoGestureMode.SEEK) {
-                                scrubPositionMs?.let(player::seekTo)
+                                scrubPositionMs?.let{requestSeek(it)}
                             }
                             scrubPositionMs = null
                             adjustmentActive = false
@@ -734,24 +761,24 @@ internal fun LocalVideoPlayer(
         }
         if(holdSpeedVisible && !controlsLocked)Text("2×",modifier=Modifier.align(Alignment.TopCenter).padding(top=84.dp).background(Color.Black.copy(alpha=.65f),MaterialTheme.shapes.medium).padding(10.dp),color=Color.White)
         if(firstFrameRendered)GalleryVideoChrome(visible=chromeVisible,locked=controlsLocked,unlockVisible=false,
-            playing=playbackGestureActive,positionMs=scrubPositionMs ?: timelinePosition,durationMs=playableDurationMs,
+            playing=playbackGestureActive,positionMs=scrubPositionMs ?: pendingSeek ?: timelinePosition,durationMs=playableDurationMs,
             hasPrevious=onPreviousVideo!=null,hasNext=onNextVideo!=null,
             onPlayPause={
                 if(authorized()) {
                     if(playbackOwnsGestures())player.pause() else {
-                        if(playbackEnded){player.seekTo(0);playbackEnded=false}
+                        if(playbackEnded){requestSeek(0,precise=true);playbackEnded=false}
                         player.play()
                     }
                     controlRevision++
                 }
             },onPrevious={
                 if(authorized()) {
-                    if(player.currentPosition>3000L || onPreviousVideo==null)player.seekTo(0)
+                    if(player.currentPosition>3000L || onPreviousVideo==null)requestSeek(0,precise=true)
                     else onPreviousVideo(playbackOwnsGestures())
                     controlRevision++
                 }
             },onNext={if(authorized())onNextVideo?.invoke(playbackOwnsGestures())},
-            onSeekTo={if(authorized()){player.seekTo(it);controlRevision++}},
+            onSeekTo={if(authorized()){requestSeek(it);controlRevision++}},
             onScrubState={timelineDragging=it;controlRevision++},
             onLockChange={if(authorized())onControlsLockedChange(it)},
             centerControlsVisible=!gestureScrubbing,opacity=galleryChromeOpacity(),fullscreen=fullscreen,
