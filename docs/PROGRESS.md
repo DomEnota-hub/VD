@@ -1,3 +1,9 @@
+# 09.12.2026 — clarification of PDF handle feedback (1.1.2)
+
+Supersedes the preceding broad handle report where inconsistent: owner explicitly wants existing visible handle size and appearance unchanged. Reading crop works relatively normally; reproducible trouble is in COVER mode, specifically the bottom-center handle. Do not redesign visible markers or assume all eight handles fail. Prioritize reproducing bottom-center acquisition/drag in cover mode versus ordinary reading crop at the same page, including default full-page area, portrait/landscape, available preview height and mode transitions. Inspect shared geometry, pointer input measurement and mode-specific layout (cover lacks batch-apply button), bottom-edge hit testing, competing corner targets and gesture delivery. Actual root cause unconfirmed. Expand invisible interaction zones or fix gesture geometry as needed, preserving visible appearance and precise sliders. Acceptance: bottom-center cover handle responds reliably to normal touch and vertical drag; ordinary crop behavior must not regress. Documentation only; no code or CI changes.
+
+---
+
 # 09.12.2026 — Arcanum 1.1.2 device feedback: PDF crop handles
 
 Owner reports severe touch interaction failure in PDF editor (example: cover editing): could not grab the crop handles at all. Mark actual-device handle acceptance FAILED, despite passing host geometry tests in CI285. High priority for next update; applies to both cover and reading crop (shared PdfCropPreview). Current source has visible 5dp-radius circles and nominal 24dp hit radius, but computes pointer-input page geometry outside awaitEachGesture; drawing uses current Canvas size. Possible stale dimensions after layout/rotation or dialog measurement, coordinate mismatch, or input interception; specific cause not yet verified. Do not treat increasing radius alone as a sufficient fix.
