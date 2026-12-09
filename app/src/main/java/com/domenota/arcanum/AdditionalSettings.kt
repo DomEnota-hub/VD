@@ -93,7 +93,7 @@ internal fun SettingsChoiceRow(title: String,value: String,values: List<Pair<Str
     val context=LocalContext.current;val prefs=remember(context){context.getSharedPreferences("pdf_display",Context.MODE_PRIVATE)}
     Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
         var horizontal by remember {mutableStateOf(prefs.getBoolean("horizontal",false))}
-        Text("Общие настройки для новых документов",style=MaterialTheme.typography.titleMedium)
+        Text("По умолчанию",style=MaterialTheme.typography.titleMedium)
         Text("Прокрутка",style=MaterialTheme.typography.bodyMedium)
         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             listOf(false to "Вертикальная",true to "Горизонтальная").forEach {(value,label)->
@@ -118,10 +118,9 @@ internal fun SettingsChoiceRow(title: String,value: String,values: List<Pair<Str
         Surface(shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surface){
             Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
                 Row(verticalAlignment=Alignment.CenterVertically){
-                    Column(Modifier.weight(1f)){
-                        Text("Запоминать настройки документов",style=MaterialTheme.typography.titleSmall)
-                        Text("Каждый PDF открывается в последнем использованном режиме",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                    Icon(Icons.Outlined.BookmarkBorder,null,tint=MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.width(10.dp))
+                    Text("Настройки каждого PDF",Modifier.weight(1f),style=MaterialTheme.typography.titleSmall)
                     ArcanumSwitch(rememberDocument,{if(authorized()){rememberDocument=it;prefs.edit().putBoolean("remember_document",it).apply()}},enabled=authorized())
                 }
                 HorizontalDivider()
@@ -129,11 +128,12 @@ internal fun SettingsChoiceRow(title: String,value: String,values: List<Pair<Str
                     "remember_rotation" to "Поворот страницы","remember_night" to "Ночной режим","remember_lock_x" to "Фиксация X").forEach{(key,label)->
                     var checked by remember(key){mutableStateOf(prefs.getBoolean(key,true))}
                     Row(Modifier.fillMaxWidth().heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically){
+                        Icon(when(key){"remember_scale"->Icons.Outlined.ZoomIn;"remember_direction"->Icons.Outlined.SwapVert;"remember_rotation"->Icons.Outlined.RotateRight;"remember_night"->Icons.Outlined.DarkMode;else->Icons.Outlined.Lock},null,tint=MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.width(10.dp))
                         Text(label,Modifier.weight(1f),style=MaterialTheme.typography.bodyMedium)
                         Checkbox(checked,{if(authorized() && rememberDocument){checked=it;prefs.edit().putBoolean(key,it).apply()}},enabled=authorized() && rememberDocument)
                     }
                 }
-                Text("Позиция чтения, закладки, обрезка и обложка сохраняются независимо.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         // The sample is redrawn immediately from the same persisted preference.

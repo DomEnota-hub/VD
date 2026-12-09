@@ -148,7 +148,7 @@ internal fun IncomingImportScreen(
                                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surface) {
                                     Box(Modifier.width(72.dp).height(48.dp), contentAlignment = Alignment.Center) {
-                                        var preview by remember(source.uri,source.size){mutableStateOf<android.graphics.Bitmap?>(null)}
+                                        var preview by remember(source){mutableStateOf<android.graphics.Bitmap?>(null)}
                                         LaunchedEffect(source,confirming,sourceRevision){if(!confirming && source.kind!=SourceKind.PDF && isAuthorized() && preview==null){
                                             for(attempt in 0 until 3){
                                                 if(!isAuthorized() || preview!=null) break

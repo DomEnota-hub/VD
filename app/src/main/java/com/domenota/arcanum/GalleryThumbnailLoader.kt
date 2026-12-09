@@ -17,6 +17,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 
 /**
  * Session-local bounded cache. No original-sized bitmap decode or disk cache.
@@ -34,7 +36,7 @@ internal class GalleryThumbnailLoader(context: Context, private val isAuthorized
 
     suspend fun load(source: ImportSource, measuredPixels:Int=192): Bitmap? {
         val side=galleryThumbnailBucket(measuredPixels)
-        val key="${source.uri}|${source.size}|${source.name}|$side"
+        val key="${source.uri}|${source.kind}|${source.size}|${source.name}|$side"
         if (!isAuthorized()) return null
         val epoch = cacheEpoch.get()
         fun valid() = isAuthorized() && cacheEpoch.get() == epoch
@@ -51,12 +53,11 @@ internal class GalleryThumbnailLoader(context: Context, private val isAuthorized
                 withContext(Dispatchers.IO) {
                     if (!isAuthorized()) null
                     else {
-                        val signal=android.os.CancellationSignal()
-                        val job=currentCoroutineContext()[kotlinx.coroutines.Job]
-                        // Do not wait for a thumbnail before allowing import. Provider failure remains a placeholder.
+                        // Propagate cancellation to the provider when a row leaves composition or import starts.
                         val uri=Uri.parse(source.uri)
-                        val primary=if(Build.VERSION.SDK_INT>=29 && job?.isActive!=false)try{resolver.loadThumbnail(uri,Size(side,side),signal)}catch(c:CancellationException){throw c}catch(_:Exception){null}else null
-                        if(primary!=null)primary else if(job?.isActive!=false && isAuthorized())localFallback(uri,source.kind,side)else null
+                        val primary=if(Build.VERSION.SDK_INT>=29)providerThumbnail(uri,side) else null
+                        currentCoroutineContext().ensureActive()
+                        if(primary!=null)primary else if(valid())localFallback(uri,source.kind,side)else null
                     }
                 }
             } catch (cancelled: CancellationException) {
@@ -70,6 +71,20 @@ internal class GalleryThumbnailLoader(context: Context, private val isAuthorized
                 if (bitmap != null) cache.put(key, bitmap)
             }
             bitmap
+            }
+        }
+    }
+
+    private suspend fun providerThumbnail(uri:Uri,side:Int):Bitmap? = suspendCancellableCoroutine { continuation ->
+        val signal=android.os.CancellationSignal()
+        continuation.invokeOnCancellation { runCatching { signal.cancel() } }
+        if(continuation.isActive){
+            try {
+                continuation.resume(resolver.loadThumbnail(uri,Size(side,side),signal))
+            } catch(c:CancellationException) {
+                continuation.cancel(c)
+            } catch(_:Exception) {
+                continuation.resume(null)
             }
         }
     }

@@ -13,6 +13,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.domenota.arcanum.database.*
@@ -84,26 +87,31 @@ internal fun SmartCollectionsScreen(catalog:CatalogDatabase,authorized:()->Boole
             OutlinedTextField(term,{term=it.take(120);offset=0},singleLine=true,modifier=Modifier.fillMaxWidth(),
                 placeholder={Text("Поиск коллекций")},leadingIcon={Icon(Icons.Outlined.Search,null)},trailingIcon={SearchClear(term){term="";offset=0}})
             if(error)ErrorNotice("Не удалось выполнить действие")
-            if(rows.isEmpty())Text("Умные коллекции автоматически подбирают материалы по условиям.",style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            if(rows.isEmpty() && !error)Box(Modifier.fillMaxWidth().padding(16.dp),contentAlignment=Alignment.Center){
+                Text(if(term.isBlank())"Нет коллекций" else "Ничего не найдено",style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(6.dp)){
                 items(rows,key={it.id}) { row->
                     val rule=remember(row){runCatching{row.rule()}.getOrNull()}
                     val count=if(rule!=null)CatalogRuleCount(catalog,LibraryQuery(smartRule=rule),authorized) else null
                     Card(onClick={if(authorized())selectedId=row.id}){
-                        Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
-                            Icon(Icons.Outlined.AutoAwesome,null,tint=MaterialTheme.colorScheme.primary)
-                            Column(Modifier.weight(1f)){
-                                Text(row.name,maxLines=2,overflow=TextOverflow.Ellipsis)
-                                Text(count?.let{"$it материалов"} ?: "—",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                            Surface(shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.primaryContainer){
+                                Box(Modifier.size(40.dp),contentAlignment=Alignment.Center){
+                                    Icon(Icons.Outlined.AutoAwesome,null,tint=MaterialTheme.colorScheme.onPrimaryContainer)
+                                }
                             }
-                            Icon(Icons.Outlined.ChevronRight,null)
+                            Text(row.name,Modifier.weight(1f),style=MaterialTheme.typography.bodyLarge,maxLines=2,overflow=TextOverflow.Ellipsis)
+                            CatalogCountBadge(count)
+                            Icon(Icons.Outlined.ChevronRight,null,tint=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.size(20.dp))
                         }
                     }
                 }
             }
-            if(offset>0 || rows.size==100)Row{
-                TextButton(enabled=offset>0,onClick={offset=(offset-100).coerceAtLeast(0)}){Text("Предыдущие")}
-                TextButton(enabled=rows.size==100,onClick={offset+=100}){Text("Следующие")}
+            if(offset>0 || rows.size==100)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically){
+                CatalogAction(Icons.Outlined.ChevronLeft,"Предыдущая страница",enabled=offset>0){offset=(offset-100).coerceAtLeast(0)}
+                Text("${offset/100+1}",style=MaterialTheme.typography.labelLarge)
+                CatalogAction(Icons.Outlined.ChevronRight,"Следующая страница",enabled=rows.size==100){offset+=100}
             }
         }
     }
@@ -138,26 +146,34 @@ private fun SmartCollectionEditor(catalog:CatalogDatabase,initial:SmartCollectio
         title={Text(if(initial.name.isEmpty())"Новая умная коллекция" else "Условия коллекции")},
         text={Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
             OutlinedTextField(draft.name,{draft=draft.copy(name=it.take(120))},label={Text("Название")},singleLine=true,enabled=!busy,modifier=Modifier.fillMaxWidth())
-            Text("Соответствие условиям",style=MaterialTheme.typography.labelLarge)
+            Text("Совпадение",style=MaterialTheme.typography.labelLarge)
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                listOf("ALL" to "Всем","ANY" to "Любому").forEach{(value,label)->
+                listOf("ALL" to "Все условия","ANY" to "Любое условие").forEach{(value,label)->
                     FilterChip(draft.matchMode==value,{if(!busy)draft=draft.copy(matchMode=value)},{Text(label)},enabled=!busy)
                 }
             }
             Text("Тип материала",style=MaterialTheme.typography.labelLarge)
             FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                listOf("ALL" to "Все","IMAGE" to "Фото","VIDEO" to "Видео","PDF" to "PDF").forEach{(value,label)->
-                    FilterChip(draft.mediaKind==value,{draft=draft.copy(mediaKind=value)},{Text(label)},enabled=!busy)
+                listOf(Triple("ALL","Все",Icons.Outlined.AllInclusive),Triple("IMAGE","Фото",Icons.Outlined.PhotoLibrary),
+                    Triple("VIDEO","Видео",Icons.Outlined.PlayCircleOutline),Triple("PDF","PDF",Icons.Outlined.PictureAsPdf)).forEach{(value,label,icon)->
+                    FilterChip(draft.mediaKind==value,{draft=draft.copy(mediaKind=value)},{Text(label)},enabled=!busy,
+                        leadingIcon={Icon(icon,null,Modifier.size(18.dp))})
                 }
             }
-            RuleStatePicker("Просмотренность",draft.watchedState,"Просмотрено","Не просмотрено",!busy){draft=draft.copy(watchedState=it)}
-            RuleStatePicker("Избранное",draft.favoriteState,"В избранном","Не в избранном",!busy){draft=draft.copy(favoriteState=it)}
+            RuleStatePicker("Просмотрено",draft.watchedState,"Просмотрено","Не просмотрено",Icons.Outlined.Visibility,Icons.Outlined.VisibilityOff,!busy){draft=draft.copy(watchedState=it)}
+            RuleStatePicker("Избранное",draft.favoriteState,"В избранном","Не в избранном",Icons.Outlined.Favorite,Icons.Outlined.FavoriteBorder,!busy){draft=draft.copy(favoriteState=it)}
             for(kind in listOf("TAG","PERSON","CATEGORY")) {
                 val ids=when(kind){"TAG"->tags;"PERSON"->people;else->setOfNotNull(draft.categoryId)}
                 val label=when(kind){"TAG"->"Теги";"PERSON"->"Люди";else->"Категория"}
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                     OutlinedButton(onClick={expanded=if(expanded==kind)null else kind},enabled=!busy,modifier=Modifier.weight(1f)){
-                        Text(label+if(ids.isEmpty())" · любые" else " · "+ids.size,Modifier.weight(1f))
+                        Icon(when(kind){"TAG"->ArcanumTagIcon;"PERSON"->Icons.Outlined.Person;else->Icons.Outlined.Folder},null,Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(label,Modifier.weight(1f))
+                        if(ids.isNotEmpty()){
+                            Text(ids.size.toString(),style=MaterialTheme.typography.labelLarge)
+                            Spacer(Modifier.width(6.dp))
+                        }
                         Icon(if(expanded==kind)Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,null)
                     }
                     if(ids.isNotEmpty())IconButton(enabled=!busy,onClick={draft=when(kind){"TAG"->draft.copy(tagIds="");"PERSON"->draft.copy(personIds="");else->draft.copy(categoryId=null)}}){Icon(Icons.Outlined.Close,"Очистить "+label)}
@@ -172,7 +188,10 @@ private fun SmartCollectionEditor(catalog:CatalogDatabase,initial:SmartCollectio
                 }
             }
             if(rule==null)Text("Выберите хотя бы одно условие.",style=MaterialTheme.typography.bodySmall)
-            else Text(count?.let{"Подходят материалов: $it"} ?: "Подсчёт…",color=MaterialTheme.colorScheme.primary)
+            else Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                Text("Материалы",Modifier.weight(1f),style=MaterialTheme.typography.labelLarge)
+                CatalogCountBadge(count)
+            }
             if(error)ErrorNotice("Не удалось сохранить коллекцию")
         }},
         confirmButton={PrimaryAction(enabled=!busy && rule!=null && count!=null && catalogName(draft.name).isNotBlank(),onClick={
@@ -185,13 +204,27 @@ private fun SmartCollectionEditor(catalog:CatalogDatabase,initial:SmartCollectio
         }){Text("Сохранить")}},dismissButton={SecondaryAction(enabled=!busy,onClick=::close){Text("Отмена")}})
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun RuleStatePicker(label:String,value:String,yes:String,no:String,enabled:Boolean,onChange:(String)->Unit) {
-    Text(label,style=MaterialTheme.typography.labelLarge)
-    FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){
-        listOf("ANY" to "Любая","YES" to yes,"NO" to no).forEach{(key,text)->
-            FilterChip(value==key,{onChange(key)},{Text(text)},enabled=enabled)
+private fun RuleStatePicker(label:String,value:String,yes:String,no:String,yesIcon:ImageVector,noIcon:ImageVector,enabled:Boolean,onChange:(String)->Unit) {
+    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+        Text(label,Modifier.weight(1f),style=MaterialTheme.typography.labelLarge)
+        listOf(Triple("ANY","Любое состояние: $label",Icons.Outlined.AllInclusive),Triple("YES",yes,yesIcon),Triple("NO",no,noIcon)).forEach{(key,description,icon)->
+            val active=value==key
+            IconToggleButton(checked=active,onCheckedChange={onChange(key)},enabled=enabled,
+                colors=IconButtonDefaults.iconToggleButtonColors(
+                    checkedContainerColor=MaterialTheme.colorScheme.primaryContainer,
+                    checkedContentColor=MaterialTheme.colorScheme.onPrimaryContainer)){
+                Icon(icon,description)
+            }
         }
+    }
+}
+
+@Composable
+internal fun CatalogCountBadge(count:Int?) {
+    Surface(shape=MaterialTheme.shapes.small,color=MaterialTheme.colorScheme.surfaceVariant){
+        Text(count?.toString() ?: "—",
+            Modifier.clearAndSetSemantics{contentDescription=count?.let{"$it материалов"} ?: "Подсчёт материалов"}.padding(horizontal=10.dp,vertical=5.dp),
+            style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

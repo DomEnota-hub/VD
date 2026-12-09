@@ -51,7 +51,7 @@ internal fun PdfPhysicalEditor(pdf:NativePdfSession,item:MediaEntity,count:Int,c
     fun close(){if(!busy){if(choosing)choosing=false else if(dirty)discard=true else onClose()}}
     if(!confirm && !discard && !extractDialog)AssignmentDialog(onDismissRequest=::close,expanded=true,
         title={Row(verticalAlignment=Alignment.CenterVertically){
-            Text(if(choosing)"Добавить PDF" else "Изменить PDF",Modifier.weight(1f))
+            Text(if(choosing)"Добавить PDF" else "Изменить файл PDF",Modifier.weight(1f))
             if(!choosing)Text("${pages.size}",style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary)
         }},
         text={
@@ -79,16 +79,18 @@ internal fun PdfPhysicalEditor(pdf:NativePdfSession,item:MediaEntity,count:Int,c
                             pages.any{it !in selected && it.mediaId==item.id},destructive=true){
                             pages=pages.filterNot{it in selected};selected=emptySet();error=null
                         }
+                        CatalogAction(Icons.Outlined.ContentCopy,"Извлечь в новый PDF",enabled=!busy && selected.isNotEmpty() && selected.all{it.mediaId==item.id}){
+                            extractDialog=true;error=null
+                        }
                         Spacer(Modifier.weight(1f))
                         IconButton(enabled=!busy && dirty,onClick={pages=original;sources=listOf(primary);titles=mapOf(item.id to item.title);selected=emptySet();error=null}){
                             Icon(Icons.Outlined.Refresh,"Сбросить")
                         }
                     }
                     Row(verticalAlignment=Alignment.CenterVertically){
-                        Text("Выбрано: ${selected.size}",Modifier.weight(1f),style=MaterialTheme.typography.bodySmall)
-                        TextButton(enabled=!busy,onClick={selected=if(selected.size==pages.size)emptySet() else pages.toSet()}){
-                            Text(if(selected.size==pages.size)"Снять" else "Все")
-                        }
+                        Text("${selected.size} / ${pages.size}",Modifier.weight(1f),style=MaterialTheme.typography.labelLarge)
+                        CatalogAction(Icons.Outlined.SelectAll,"Выбрать все страницы",enabled=!busy && selected.size!=pages.size){selected=pages.toSet()}
+                        CatalogAction(Icons.Outlined.Close,"Снять выделение",enabled=!busy && selected.isNotEmpty()){selected=emptySet()}
                     }
                     LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
                         itemsIndexed(pages,key={_,p->p.mediaId+":"+p.originalIndex}){index,p->
@@ -100,8 +102,8 @@ internal fun PdfPhysicalEditor(pdf:NativePdfSession,item:MediaEntity,count:Int,c
                                         else Icon(Icons.Outlined.PictureAsPdf,null,tint=MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     Column(Modifier.weight(1f).padding(horizontal=6.dp)){
-                                        Text("${index+1} · стр. ${p.originalIndex+1}",style=MaterialTheme.typography.bodyMedium)
-                                        Text(titles[p.mediaId].orEmpty(),maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(if(index==p.originalIndex && p.mediaId==item.id)"${index+1}" else "${index+1} · стр. ${p.originalIndex+1}",style=MaterialTheme.typography.bodyMedium)
+                                        if(p.mediaId!=item.id)Text(titles[p.mediaId].orEmpty(),maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     IconButton(enabled=!busy && index>0,onClick={pages=movePhysicalPage(pages,index,index-1)}){
                                         Icon(Icons.Outlined.KeyboardArrowUp,"Выше")
@@ -113,13 +115,8 @@ internal fun PdfPhysicalEditor(pdf:NativePdfSession,item:MediaEntity,count:Int,c
                             }
                         }
                     }
-                    if(selected.isNotEmpty())OutlinedButton(enabled=!busy && selected.all{it.mediaId==item.id},
-                        onClick={extractDialog=true;error=null},modifier=Modifier.fillMaxWidth()){
-                        Icon(Icons.Outlined.ContentCopy,null,Modifier.size(18.dp));Spacer(Modifier.width(6.dp));Text("Извлечь в новый PDF")
-                    }
-                    Text("Меняются страницы файла, а не только вид чтения.",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if(busy){LinearProgressIndicator(Modifier.fillMaxWidth());Text("Проверка и сохранение PDF…",style=MaterialTheme.typography.bodySmall)}
+                if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
             }
         },
         confirmButton={PrimaryAction(enabled=!choosing && !busy && dirty && valid,onClick={confirm=true}){Text("Сохранить PDF")}},
@@ -176,7 +173,7 @@ private fun PdfMergeSourceList(catalog:CatalogDatabase,excluded:Set<String>,auth
         }catch(c:CancellationException){throw c}catch(_:Exception){failure=true}finally{loading=false}
     }
     Column(modifier,verticalArrangement=Arrangement.spacedBy(4.dp)){
-        OutlinedTextField(term,{term=it.take(120)},placeholder={Text("Поиск документов")},singleLine=true,modifier=Modifier.fillMaxWidth())
+        OutlinedTextField(term,{term=it.take(120)},placeholder={Text("Поиск документов")},singleLine=true,modifier=Modifier.fillMaxWidth(),leadingIcon={Icon(Icons.Outlined.Search,null)},trailingIcon={SearchClear(term){term=""}})
         if(loading)LinearProgressIndicator(Modifier.fillMaxWidth())
         if(failure)ErrorNotice("Не удалось загрузить документы")
         LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
@@ -193,9 +190,10 @@ private fun PdfMergeSourceList(catalog:CatalogDatabase,excluded:Set<String>,auth
                 }
             }
         }
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
-            TextButton(enabled=offset>0 && !loading,onClick={offset=(offset-50).coerceAtLeast(0)}){Text("Назад")}
-            TextButton(enabled=rows.size==50 && !loading,onClick={offset+=50}){Text("Далее")}
+        if(offset>0 || rows.size==50)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically){
+            CatalogAction(Icons.Outlined.ChevronLeft,"Предыдущая страница",enabled=offset>0 && !loading){offset=(offset-50).coerceAtLeast(0)}
+            Text("${offset/50+1}",style=MaterialTheme.typography.labelLarge)
+            CatalogAction(Icons.Outlined.ChevronRight,"Следующая страница",enabled=rows.size==50 && !loading){offset+=50}
         }
     }
 }

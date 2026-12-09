@@ -17,14 +17,8 @@ import com.domenota.arcanum.database.*
 private fun OrganizationIssue.label()=when(this){
     OrganizationIssue.WITHOUT_TAGS->"Без тегов"
     OrganizationIssue.WITHOUT_CATEGORY->"Без категории"
-    OrganizationIssue.DUPLICATES->"Дубликаты"
-    OrganizationIssue.INCOMPLETE->"Незаполненные данные"
-}
-private fun OrganizationIssue.detail()=when(this){
-    OrganizationIssue.WITHOUT_TAGS->"Нет назначенных тегов"
-    OrganizationIssue.WITHOUT_CATEGORY->"Фото и видео без категории"
-    OrganizationIssue.DUPLICATES->"Совпадают сохранённые хеш и размер"
-    OrganizationIssue.INCOMPLETE->"Без названия или описания"
+    OrganizationIssue.DUPLICATES->"Возможные дубликаты"
+    OrganizationIssue.INCOMPLETE->"Без названия / описания"
 }
 @Composable
 internal fun OrganizationHub(catalog:CatalogDatabase,authorized:()->Boolean,modifier:Modifier=Modifier,
@@ -46,19 +40,20 @@ internal fun OrganizationHub(catalog:CatalogDatabase,authorized:()->Boolean,modi
         items(OrganizationIssue.entries){entry->
             val count=CatalogRuleCount(catalog,LibraryQuery(organizationIssue=entry),authorized)
             Card(onClick={if(authorized())selected=entry}){
-                Row(Modifier.fillMaxWidth().padding(12.dp),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically){
-                    Icon(when(entry){
-                        OrganizationIssue.WITHOUT_TAGS->ArcanumTagIcon
-                        OrganizationIssue.WITHOUT_CATEGORY->Icons.Outlined.Folder
-                        OrganizationIssue.DUPLICATES->Icons.Outlined.ContentCopy
-                        OrganizationIssue.INCOMPLETE->Icons.Outlined.Description
-                    },null,tint=MaterialTheme.colorScheme.primary,modifier=Modifier.size(28.dp))
-                    Column(Modifier.weight(1f)){
-                        Text(entry.label(),style=MaterialTheme.typography.titleMedium)
-                        Text(entry.detail(),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=10.dp),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically){
+                    Surface(shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.primaryContainer){
+                        Box(Modifier.size(40.dp),contentAlignment=Alignment.Center){
+                            Icon(when(entry){
+                                OrganizationIssue.WITHOUT_TAGS->ArcanumTagIcon
+                                OrganizationIssue.WITHOUT_CATEGORY->Icons.Outlined.Folder
+                                OrganizationIssue.DUPLICATES->Icons.Outlined.ContentCopy
+                                OrganizationIssue.INCOMPLETE->Icons.Outlined.Description
+                            },null,tint=MaterialTheme.colorScheme.onPrimaryContainer)
+                        }
                     }
-                    Text(count?.toString() ?: "—",color=MaterialTheme.colorScheme.primary)
-                    Icon(Icons.Outlined.ChevronRight,null)
+                    Text(entry.label(),Modifier.weight(1f),style=MaterialTheme.typography.bodyLarge,maxLines=2)
+                    CatalogCountBadge(count)
+                    Icon(Icons.Outlined.ChevronRight,null,tint=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.size(20.dp))
                 }
             }
         }
