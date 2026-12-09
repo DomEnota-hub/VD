@@ -352,7 +352,13 @@ internal fun PrivatePdfViewer(item: MediaEntity,authorized: ()->Boolean,onClose:
             })
         if(pdf!=null && catalog!=null && sheet=="PHYSICAL" && item.sha256!=null && pages>0){
             PdfPhysicalEditor(pdf,item,pages,catalog,authorized,onClose={sheet="PAGE_EDIT"},
-                onReplace={plan->
+                onExtract={plan,title->
+                    rewriteRunning=true
+                    try{
+                        PdfRewriteCoordinator(context,catalog,authorized).extract(plan,title)
+                        if(authorized()){notices?.show("Новый PDF создан");sheet=null}
+                    }finally{rewriteRunning=false}
+                },onReplace={plan->
                     rewriteRunning=true
                     try{
                         PdfRewriteCoordinator(context,catalog,authorized).replace(item.id,plan){

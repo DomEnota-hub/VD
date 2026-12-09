@@ -71,10 +71,13 @@ abstract class CatalogDatabase : RoomDatabase() {
                         // Resolve a prior interrupted PDF rewrite against the
                         // durable catalog before any normal DAO reads/writes.
                         PdfReplacementJournal(app).recover { id ->
-                            db.query("SELECT sizeBytes,sha256 FROM media WHERE id=? AND kind='PDF' AND storageName=? AND trashedAt IS NULL",
-                                arrayOf(id,"$id.bin")).use { cursor ->
-                                if (cursor.moveToFirst() && !cursor.isNull(1))
-                                    PdfFileIdentity(cursor.getLong(0),cursor.getString(1)) else null
+                            db.query("SELECT sizeBytes,sha256,kind,storageName,trashedAt FROM media WHERE id=?",
+                                arrayOf(id)).use { cursor ->
+                                if (!cursor.moveToFirst()) null else {
+                                    check(!cursor.isNull(1) && cursor.getString(2)=="PDF" &&
+                                        cursor.getString(3)=="$id.bin" && cursor.isNull(4)){"PDF_REWRITE_CATALOG_CONFLICT"}
+                                    PdfFileIdentity(cursor.getLong(0),cursor.getString(1))
+                                }
                             }
                         }
                         // SQLite synchronizes database/journal contents. Also

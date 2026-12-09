@@ -28,7 +28,8 @@ internal fun movePhysicalPage(pages:List<PdfEditPage>,from:Int,to:Int):List<PdfE
  * Other documents are copied as page objects; their originals are untouched. */
 @Composable
 internal fun PdfPhysicalEditor(pdf:NativePdfSession,item:MediaEntity,count:Int,catalog:CatalogDatabase,
-    authorized:()->Boolean,onClose:()->Unit,onReplace:suspend(PdfPhysicalEditPlan)->Unit){
+    authorized:()->Boolean,onClose:()->Unit,onReplace:suspend(PdfPhysicalEditPlan)->Unit,
+    onExtract:suspend(PdfPhysicalEditPlan,String)->Unit){
     if(!authorized())return
     val primary=remember(item.id,item.sha256,count){PdfEditSource(item.id,count,requireNotNull(item.sha256))}
     val original=remember(primary){List(count){PdfEditPage(primary.mediaId,it)}}
@@ -38,6 +39,8 @@ internal fun PdfPhysicalEditor(pdf:NativePdfSession,item:MediaEntity,count:Int,c
     var selected by remember(primary){mutableStateOf(emptySet<PdfEditPage>())}
     var choosing by remember(primary){mutableStateOf(false)}
     var confirm by remember(primary){mutableStateOf(false)}
+    var extractDialog by remember(primary){mutableStateOf(false)}
+    var extractTitle by remember(primary){mutableStateOf((item.title+" · страницы").take(250))}
     var discard by remember(primary){mutableStateOf(false)}
     var busy by remember(primary){mutableStateOf(false)}
     var error by remember(primary){mutableStateOf<String?>(null)}
@@ -46,7 +49,7 @@ internal fun PdfPhysicalEditor(pdf:NativePdfSession,item:MediaEntity,count:Int,c
     val activeSources=pages.map{it.mediaId}.toSet()
     val valid=pages.isNotEmpty() && pages.size<=20000 && pages.any{it.mediaId==item.id}
     fun close(){if(!busy){if(choosing)choosing=false else if(dirty)discard=true else onClose()}}
-    if(!confirm && !discard)AssignmentDialog(onDismissRequest=::close,expanded=true,
+    if(!confirm && !discard && !extractDialog)AssignmentDialog(onDismissRequest=::close,expanded=true,
         title={Row(verticalAlignment=Alignment.CenterVertically){
             Text(if(choosing)"Добавить PDF" else "Изменить PDF",Modifier.weight(1f))
             if(!choosing)Text("${pages.size}",style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary)
@@ -110,6 +113,10 @@ internal fun PdfPhysicalEditor(pdf:NativePdfSession,item:MediaEntity,count:Int,c
                             }
                         }
                     }
+                    if(selected.isNotEmpty())OutlinedButton(enabled=!busy && selected.all{it.mediaId==item.id},
+                        onClick={extractDialog=true;error=null},modifier=Modifier.fillMaxWidth()){
+                        Icon(Icons.Outlined.ContentCopy,null,Modifier.size(18.dp));Spacer(Modifier.width(6.dp));Text("Извлечь в новый PDF")
+                    }
                     Text("Меняются страницы файла, а не только вид чтения.",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if(busy){LinearProgressIndicator(Modifier.fillMaxWidth());Text("Проверка и сохранение PDF…",style=MaterialTheme.typography.bodySmall)}
@@ -134,6 +141,22 @@ internal fun PdfPhysicalEditor(pdf:NativePdfSession,item:MediaEntity,count:Int,c
                 }}finally{busy=false}
             }
         }){Text("Сохранить")}},dismissButton={SecondaryAction(onClick={confirm=false}){Text("Отмена")}})
+    if(extractDialog)ArcanumAlertDialog(onDismissRequest={extractDialog=false},title={Text("Новый PDF · ${selected.size} стр.")},
+        text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+            OutlinedTextField(extractTitle,{extractTitle=it.take(250)},label={Text("Название")},singleLine=true)
+            Text("Выбранные страницы сохранятся в отдельном документе вместе с тегами и их закладками. Исходный PDF не изменится.",style=MaterialTheme.typography.bodySmall)
+        }},confirmButton={PrimaryAction(enabled=catalogName(extractTitle).isNotBlank(),onClick={
+            val chosen=pages.filter{it in selected && it.mediaId==item.id}
+            if(chosen.isNotEmpty()){
+                extractDialog=false;busy=true;error=null
+                scope.launch{
+                    try{onExtract(PdfPhysicalEditPlan.create(listOf(primary),chosen),extractTitle);selected=emptySet()}
+                    catch(c:CancellationException){throw c}
+                    catch(_:Exception){error="Не удалось безопасно создать новый PDF."}
+                    finally{busy=false}
+                }
+            }
+        }){Text("Создать")}},dismissButton={SecondaryAction(onClick={extractDialog=false}){Text("Отмена")}})
     if(discard)DiscardChangesDialog(onDiscard=onClose,onContinue={discard=false})
 }
 

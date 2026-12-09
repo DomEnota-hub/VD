@@ -46,6 +46,31 @@ class PdfReplacementJournalTest {
             stage.deleteRecursively(); source.delete()
         }
     }
+    @Test fun newCopyRollsBackOnlyItsOwnUncommittedBytes()=runBlocking{
+        val store=PrivateFileStore(context)
+        val source=File(context.cacheDir,"rewrite-copy-source").apply{writeText("original")}
+        store.importFile("source-original",source)
+        val stage=File(context.noBackupFilesDir,"pdf-edit-stage/edit-copy").apply{mkdirs()}
+        val bytes="extracted pages".toByteArray()
+        val candidate=File(stage,"candidate.pdf").apply{writeBytes(bytes)}
+        val journal=PdfReplacementJournal(context)
+        val record=PdfReplacementRecord("new-copy",null,identity(bytes))
+        try{
+            journal.prepare(record,candidate){}
+            journal.install(record){}
+            journal.recover{null}
+            assertFalse(store.fileByStorageName("new-copy.bin").exists())
+            assertEquals("original",store.fileByStorageName("source-original.bin").readText())
+            journal.prepare(record,candidate){}
+            journal.install(record){}
+            journal.recover{record.candidate}
+            assertArrayEquals(bytes,store.fileByStorageName("new-copy.bin").readBytes())
+        }finally{
+            File(context.filesDir,"private-media/.pdf-rewrite").deleteRecursively()
+            store.fileByStorageName("new-copy.bin").delete();store.fileByStorageName("source-original.bin").delete()
+            stage.deleteRecursively();source.delete()
+        }
+    }
     @Test fun interruptedBeforeSwapKeepsOriginal()=runBlocking { scenario(commit=false,install=false) }
     @Test fun interruptedAfterSwapRollsBackWhenDatabaseIsOld()=runBlocking { scenario(commit=false,install=true) }
     @Test fun committedDatabaseKeepsNewBytes()=runBlocking { scenario(commit=true,install=true) }

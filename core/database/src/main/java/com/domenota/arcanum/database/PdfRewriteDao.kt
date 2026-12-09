@@ -24,6 +24,18 @@ data class PdfCatalogRewrite(
     }
 }
 
+data class PdfCatalogCopy(val sourceId:String,val sourceSha:String,val sourceSize:Long,val sourceCount:Int,
+    val newId:String,val newSha:String,val newSize:Long,val pageMap:List<Int>,val title:String) {
+    val newCount:Int get()=pageMap.count{it>=0}
+    init{
+        require(sourceId!=newId && newId.matches(Regex("[A-Za-z0-9_-]{1,100}")))
+        require(sourceSha.matches(Regex("[a-f0-9]{64}")) && newSha.matches(Regex("[a-f0-9]{64}")))
+        require(sourceSize>0 && newSize>0 && sourceCount in 1..20000 && pageMap.size==sourceCount)
+        require(newCount>0 && pageMap.all{it>=-1} && pageMap.filter{it>=0}.sorted()==(0 until newCount).toList())
+        require(catalogName(title).length in 1..250)
+    }
+}
+
 @Dao
 abstract class PdfRewriteDao {
     @Query("SELECT * FROM media WHERE id=:id") protected abstract suspend fun media(id:String):MediaEntity?
@@ -64,6 +76,69 @@ abstract class PdfRewriteDao {
         AND sha256=:oldSha AND sizeBytes=:oldSize AND pageCount=:oldCount""")
     protected abstract suspend fun updateFile(id:String,storage:String,oldSha:String,oldSize:Long,oldCount:Int,
         newSha:String,newSize:Long,newCount:Int,cover:String?):Int
+
+    @Insert protected abstract suspend fun insertCopy(row:MediaEntity)
+    @Query("INSERT INTO media_tags(mediaId,tagId) SELECT :target,tagId FROM media_tags WHERE mediaId=:source")
+    protected abstract suspend fun copyTags(source:String,target:String)
+    @Query("INSERT INTO media_people(mediaId,personId) SELECT :target,personId FROM media_people WHERE mediaId=:source")
+    protected abstract suspend fun copyPeople(source:String,target:String)
+    @Query("""INSERT INTO media_collections(mediaId,collectionId,ordinal,season,episode)
+        SELECT :target,l.collectionId,l.ordinal,NULL,NULL FROM media_collections l
+        JOIN collections c ON c.id=l.collectionId WHERE l.mediaId=:source AND c.kind='PLAIN'""")
+    protected abstract suspend fun copyCollections(source:String,target:String)
+    @Insert protected abstract suspend fun insertBookmark(row:PdfBookmarkEntity)
+    @Query("INSERT INTO bookmark_tags(bookmarkId,tagId) SELECT :target,tagId FROM bookmark_tags WHERE bookmarkId=:source")
+    protected abstract suspend fun copyBookmarkTags(source:String,target:String)
+    @Insert protected abstract suspend fun insertView(row:ViewStateEntity)
+    @Query("SELECT COUNT(*) FROM import_items WHERE id=:id")
+    protected abstract suspend fun importIdExists(id:String):Int
+    @Query("SELECT COUNT(*) FROM private_removals WHERE mediaId=:id")
+    protected abstract suspend fun removalIdExists(id:String):Int
+
+    /** Extraction creates an independent document; all originals and their
+     * bookmarks remain untouched. Only selected-page metadata is copied. */
+    @Transaction
+    open suspend fun createCopy(request:PdfCatalogCopy,now:Long,authorized:()->Boolean,install:()->Unit) {
+        requireCatalogAccess(authorized);require(now>=0)
+        val source=requireNotNull(media(request.sourceId))
+        val id=request.newId
+        val map=request.pageMap.toList()
+        check(source.kind=="PDF" && source.trashedAt==null && source.storageName=="${source.id}.bin" &&
+            source.sha256==request.sourceSha && source.sizeBytes==request.sourceSize && source.pageCount==request.sourceCount){"PDF_EDIT_SOURCE_CHANGED"}
+        check(removals(source.id)==0 && media(id)==null && otherOwners(id,"$id.bin")==0 &&
+            importIdExists(id)==0 && removalIdExists(id)==0){"PDF_COPY_TARGET_EXISTS"}
+        val oldCrops=crops(source.id)
+        val oldMarks=bookmarks(source.id)
+        check(oldCrops.all{it.page in map.indices && it.valid()} && oldMarks.all{it.page in map.indices})
+        val cover=source.pdfCoverSpec?.let{spec->
+            val parts=spec.split(':')
+            check(parts.size==5)
+            val index=parts[0].toInt()
+            check(index in map.indices)
+            map[index].takeIf{it>=0}?.let{(listOf(it.toString())+parts.drop(1)).joinToString(":")}
+        }
+        val row=source.copy(id=id,storageName="$id.bin",title=catalogName(request.title),
+            originalName="extracted-$id.pdf",sha256=request.newSha,sizeBytes=request.newSize,pageCount=request.newCount,
+            addedAt=now,createdAt=now,positionMs=0,coverRevision=0,pdfCoverSpec=cover,continueHidden=false)
+        requireCatalogAccess(authorized);install();requireCatalogAccess(authorized)
+        insertCopy(row)
+        copyTags(source.id,id);copyPeople(source.id,id);copyCollections(source.id,id)
+        for(mark in oldMarks){
+            requireCatalogAccess(authorized)
+            val next=map[mark.page]
+            if(next>=0){
+                val newMark=mark.copy(id=java.util.UUID.randomUUID().toString(),mediaId=id,page=next)
+                insertBookmark(newMark);copyBookmarkTags(mark.id,newMark.id)
+            }
+        }
+        val newCrops=oldCrops.mapNotNull{crop->map[crop.page].takeIf{it>=0}?.let{crop.copy(mediaId=id,page=it)}}
+        for(part in newCrops.chunked(400)){requireCatalogAccess(authorized);insertCrops(part)}
+        // A newly extracted document begins at its first page, with the
+        // source's independent display settings, not its watched/progress state.
+        view(source.id)?.let{insertView(ViewStateEntity(id,pdfZoom=it.pdfZoom,pdfPanX=it.pdfPanX,
+            pdfPanY=it.pdfPanY,pdfPresentation=it.pdfPresentation,modifiedAt=now))}
+        requireCatalogAccess(authorized)
+    }
 
     private suspend fun validated(change:PdfCatalogRewrite,authorized:()->Boolean):MediaEntity {
         requireCatalogAccess(authorized)

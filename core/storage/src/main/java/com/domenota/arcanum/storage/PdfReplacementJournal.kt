@@ -16,7 +16,7 @@ data class PdfFileIdentity(val size: Long, val sha256: String) {
     init { require(size > 0 && sha256.matches(Regex("[a-f0-9]{64}"))) }
 }
 
-data class PdfReplacementRecord(val mediaId: String, val previous: PdfFileIdentity, val candidate: PdfFileIdentity) {
+data class PdfReplacementRecord(val mediaId: String, val previous: PdfFileIdentity?, val candidate: PdfFileIdentity) {
     init {
         require(mediaId.matches(Regex("[A-Za-z0-9_-]{1,100}")))
         require(previous != candidate)
@@ -54,21 +54,26 @@ class PdfReplacementJournal(context: Context) {
             requireDirectory(workspace)
             requireRegular(verifiedCandidate)
             val target = target(record.mediaId)
-            check(fingerprint(target, checkAccess) == record.previous) { "PDF_REWRITE_SOURCE_CHANGED" }
+            val previous=record.previous
+            fun checkOriginal(){
+                if(previous==null)check(!exists(target)){"PDF_COPY_TARGET_EXISTS"}
+                else check(fingerprint(target,checkAccess)==previous){"PDF_REWRITE_SOURCE_CHANGED"}
+            }
+            checkOriginal()
             check(fingerprint(verifiedCandidate, checkAccess) == record.candidate) { "PDF_REWRITE_CANDIDATE_CHANGED" }
             check(!exists(root)) { "PDF_REWRITE_RECOVERY_REQUIRED" }
-            val space = Math.addExact(Math.addExact(record.previous.size, record.candidate.size), 32L * 1024 * 1024)
+            val space = Math.addExact(Math.addExact(previous?.size ?: 0L, record.candidate.size), 32L * 1024 * 1024)
             check(mediaRoot.usableSpace >= space) { "PDF_REWRITE_SPACE" }
             check(root.mkdir())
             requireDirectory(root)
             sync(mediaRoot)
             // Before the manifest exists the live file has not been replaced.
             // A crash leaves only disposable, private staging copies.
-            copyVerified(target, backup, record.previous, checkAccess)
+            if(previous!=null)copyVerified(target, backup, previous, checkAccess)
             copyVerified(verifiedCandidate, staged, record.candidate, checkAccess)
             checkAccess()
-            check(fingerprint(target, checkAccess) == record.previous) { "PDF_REWRITE_SOURCE_CHANGED" }
-            val body = listOf("1", record.mediaId, record.previous.size.toString(), record.previous.sha256,
+            checkOriginal()
+            val body = listOf("1", record.mediaId, (previous?.size ?: 0L).toString(), previous?.sha256 ?: "-",
                 record.candidate.size.toString(), record.candidate.sha256).joinToString("\n", postfix="\n")
             check(temporary.createNewFile())
             FileOutputStream(temporary).use { it.write(body.toByteArray(Charsets.UTF_8)); it.fd.sync() }
@@ -83,11 +88,16 @@ class PdfReplacementJournal(context: Context) {
         checkAccess()
         check(read() == record) { "PDF_REWRITE_INTENT_CHANGED" }
         val target = target(record.mediaId)
-        check(fingerprint(target, checkAccess) == record.previous)
-        check(fingerprint(backup, checkAccess) == record.previous)
+        val previous=record.previous
+        if(previous==null)check(!exists(target) && !exists(backup)){"PDF_COPY_TARGET_EXISTS"}
+        else{
+            check(fingerprint(target,checkAccess)==previous)
+            check(fingerprint(backup,checkAccess)==previous)
+        }
         check(fingerprint(staged, checkAccess) == record.candidate)
         checkAccess()
-        Files.move(staged.toPath(), target.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+        if(previous==null)Files.move(staged.toPath(),target.toPath(),ATOMIC_MOVE)
+        else Files.move(staged.toPath(), target.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
         sync(mediaRoot); sync(root)
         check(fingerprint(target, checkAccess) == record.candidate)
         checkAccess()
@@ -107,7 +117,8 @@ class PdfReplacementJournal(context: Context) {
             cleanup(); return@synchronized
         }
         val record = read()
-        val wanted = catalogIdentity(record.mediaId) ?: error("PDF_REWRITE_CATALOG_MISSING")
+        val wanted = catalogIdentity(record.mediaId)
+        check(wanted!=null || record.previous==null){"PDF_REWRITE_CATALOG_MISSING"}
         check(wanted == record.previous || wanted == record.candidate) { "PDF_REWRITE_CATALOG_CONFLICT" }
         val target = target(record.mediaId)
         val actual = if (exists(target)) fingerprint(target) else null
@@ -115,12 +126,18 @@ class PdfReplacementJournal(context: Context) {
             check(actual == null || actual == record.previous || actual == record.candidate) {
                 "PDF_REWRITE_LIVE_CONFLICT"
             }
-            val recovery = if (wanted == record.previous) backup else staged
-            check(exists(recovery) && fingerprint(recovery) == wanted) { "PDF_REWRITE_RECOVERY_BYTES_MISSING" }
-            Files.move(recovery.toPath(), target.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+            if(wanted==null){
+                // The new catalog row never committed. Remove only the exact
+                // bytes this journal created, never an unknown target.
+                check(actual==record.candidate && target.delete()){"PDF_COPY_ROLLBACK_FAILED"}
+            }else{
+                val recovery = if (wanted == record.previous) backup else staged
+                check(exists(recovery) && fingerprint(recovery) == wanted) { "PDF_REWRITE_RECOVERY_BYTES_MISSING" }
+                Files.move(recovery.toPath(), target.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+            }
             sync(mediaRoot); sync(root)
         }
-        check(fingerprint(target) == wanted) { "PDF_REWRITE_RECOVERY_FAILED" }
+        check(if(wanted==null)!exists(target) else fingerprint(target)==wanted) { "PDF_REWRITE_RECOVERY_FAILED" }
         // Only remove backups after independently verifying the catalog-owned
         // live bytes. A crash during cleanup is idempotent.
         cleanup()
@@ -141,7 +158,8 @@ class PdfReplacementJournal(context: Context) {
         check(manifest.length() in 1..512)
         val parts = manifest.readLines(Charsets.UTF_8)
         check(parts.size == 6 && parts[0] == "1") { "PDF_REWRITE_INTENT_INVALID" }
-        return PdfReplacementRecord(parts[1], PdfFileIdentity(parts[2].toLong(),parts[3]),
+        val previous=if(parts[2]=="0" && parts[3]=="-")null else PdfFileIdentity(parts[2].toLong(),parts[3])
+        return PdfReplacementRecord(parts[1], previous,
             PdfFileIdentity(parts[4].toLong(),parts[5]))
     }
 
