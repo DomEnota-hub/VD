@@ -253,23 +253,18 @@ internal fun PrivatePdfViewer(item: MediaEntity,authorized: ()->Boolean,onClose:
                             TextButton(onClick={zoom=1f;pan=Offset.Zero}){Text("${(zoom*100).roundToInt()}%")}
                             IconButton(onClick={zoom=(zoom+.5f).coerceAtMost(5f)},enabled=zoom<5f){Icon(Icons.Outlined.Add,"Увеличить")}
                         }
-                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                            FilterChip(selected=horizontalLocked,onClick={horizontalLocked=!horizontalLocked},label={Text("Фиксация X")},leadingIcon={Icon(if(horizontalLocked)Icons.Outlined.Lock else Icons.Outlined.LockOpen,null,Modifier.size(18.dp))},modifier=Modifier.weight(1f))
-                            FilterChip(selected=(pageCrops[current] ?: PdfCrop())!=PdfCrop(),onClick={stopSelection();sheet="CROP"},label={Text("Редактор")},leadingIcon={Icon(Icons.Outlined.Crop,null,Modifier.size(18.dp))},modifier=Modifier.weight(1f))
-                        }
-                        TextButton(onClick={stopSelection();sheet="PAGE_EDIT"},modifier=Modifier.fillMaxWidth(),enabled=restored && authorized()){Icon(Icons.Outlined.Edit,null,Modifier.size(18.dp));Spacer(Modifier.width(6.dp));Text(if(hiddenPages.isEmpty())"Редактировать страницы" else "Редактировать страницы · скрыто: ${hiddenPages.size}")}
+                        PdfEditingToolbar(horizontalLocked=horizontalLocked,hasCrop=(pageCrops[current] ?: PdfCrop())!=PdfCrop(),
+                            hiddenCount=hiddenPages.size,editorEnabled=pdf!=null && restored && authorized(),
+                            onLock={horizontalLocked=!horizontalLocked},
+                            onEditor={stopSelection();sheet="CROP"},onPages={stopSelection();sheet="PAGE_EDIT"})
                         AppSlider(value=if(visiblePages.size>1)pdfVisibleIndex(visiblePages,current).toFloat()/(visiblePages.size-1) else 0f,onValueChange={if(visiblePages.size>1)go(visiblePages[(it*(visiblePages.size-1)).roundToInt().coerceIn(0,visiblePages.lastIndex)])},enabled=visiblePages.size>1,modifier=Modifier.fillMaxWidth())
-                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
-                            IconButton(onClick={val page=current;horizontal=!horizontal;prefs.edit().putBoolean("horizontal",horizontal).apply();scope.launch {(if(horizontal)row else list).scrollToItem(pdfVisibleIndex(visiblePages,page))}}) {Icon(Icons.Default.SwapHoriz,"Вертикально / горизонтально")}
-                            IconButton(onClick={night=!night;prefs.edit().putBoolean("night",night).apply()}) {Icon(Icons.Default.DarkMode,"Ночной / оригинальный режим")}
-                            IconButton(onClick={rotation=(rotation+90)%360;pan=Offset.Zero}) {Icon(Icons.Default.RotateRight,"Повернуть")}
-                            IconButton(onClick={sheet="OUTLINE"}) {Icon(Icons.Default.List,"Оглавление")}
-                            IconButton(onClick={sheet="THUMBS"}) {Icon(Icons.Default.GridView,"Миниатюры страниц")}
-                            IconButton(onClick={sheet="BOOKMARKS"}) {Icon(Icons.Default.Bookmarks,"Закладки")}
-                            IconButton(onClick={
-                                if(selectingText)stopSelection() else {selectingText=true;controls=true;selectionError=null}
-                            }) {Icon(Icons.Default.TextFields,"Выделить текст на странице")}
-                        }
+                        PdfReadingToolbar(horizontal=horizontal,night=night,rotation=rotation,selectingText=selectingText,
+                            enabled=pdf!=null && restored && authorized(),bookmarksEnabled=catalog!=null,
+                            onDirection={val page=current;horizontal=!horizontal;prefs.edit().putBoolean("horizontal",horizontal).apply();scope.launch {(if(horizontal)row else list).scrollToItem(pdfVisibleIndex(visiblePages,page))}},
+                            onNight={night=!night;prefs.edit().putBoolean("night",night).apply()},
+                            onRotate={rotation=(rotation+90)%360;pan=Offset.Zero},
+                            onOutline={sheet="OUTLINE"},onThumbnails={sheet="THUMBS"},onBookmarks={sheet="BOOKMARKS"},
+                            onText={if(selectingText)stopSelection() else {selectingText=true;controls=true;selectionError=null}})
                     }
                 }
             }
