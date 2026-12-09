@@ -1,3 +1,8 @@
+# 09.12.2026 — thumbnail request scheduling checkpoint
+Stage 3 partial: bounded per-key gates before decoding permits in private and import thumbnail loaders; cached import previews bypass decoder queue, clear invalidates in-flight cache publication, incoming preview stops retries on success. Existing private ownership and cache keys retained. No CI or build requested; tests added but not executed. Remaining: evaluate import scheduling and thumbnail display against approved designs, smart collections, organization hub, physical PDF editing. Do not release this checkpoint.
+
+---
+
 # 09.12.2026 — main library fast-scroll correction, 1.1.6 follow-up
 Owner clarified issue concerns the vertical fast-scroll lane on the main library, not PDF. Existing snapshotFlow.collectLatest with delay(100) cancels database rank resolution on each newly visible row during continuous scroll; observed symptom matches. Use Room offset Paging placeholders with absolute indices, stable bounded placeholder card geometry, local frame-derived progress including row offset and true bottom endpoint. Remove scroll-triggered database rank/count queries; retain bound rank/date lookup for intentional jumps and session restore. Anchor converts loaded-window index using placeholdersBefore, pending jump remains highlighted. Same lane appearance and external gallery behavior; shared AppSlider untouched. New pure progress and actual Room placeholder counts tests. Device visual/performance acceptance pending. Stage 1/2 PDF preferences candidate CI296 began before this interruption; this follow-up supersedes that source for eventual release. Do not release earlier candidate as final combined build.
 ---

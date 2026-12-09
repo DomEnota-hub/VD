@@ -150,9 +150,10 @@ internal fun IncomingImportScreen(
                                     Box(Modifier.width(72.dp).height(48.dp), contentAlignment = Alignment.Center) {
                                         var preview by remember(source.uri,source.size){mutableStateOf<android.graphics.Bitmap?>(null)}
                                         LaunchedEffect(source,confirming,sourceRevision){if(!confirming && source.kind!=SourceKind.PDF && isAuthorized() && preview==null){
-                                            repeat(3){attempt->
+                                            for(attempt in 0 until 3){
+                                                if(!isAuthorized() || preview!=null) break
                                                 if(attempt>0)kotlinx.coroutines.delay(250L*attempt)
-                                                if(preview==null && isAuthorized())preview=thumbnails.load(source,192)
+                                                if(isAuthorized())preview=thumbnails.load(source,192)
                                             }
                                         }}
                                         val bitmap=preview

@@ -36,6 +36,7 @@ internal data class DecodedPhoto(val bitmap: Bitmap, val sourceWidth: Int, val s
 internal class PrivatePhotos(context: Context, private val isAuthorized: () -> Boolean) {
     private val app = context.applicationContext
     private val diagnostics get()=(app as? ArcanumApplication)?.diagnostics
+    private val thumbnailRequests = ThumbnailRequestLocks()
     private val memory = object : LruCache<String, Bitmap>(12 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
     }
@@ -148,6 +149,9 @@ internal class PrivatePhotos(context: Context, private val isAuthorized: () -> B
         val file = source(media) // Validate ownership even on a memory-cache hit.
         val key = key(media,maxSide)
         memory.get(key)?.let { requireAccess(); return@withContext it }
+        thumbnailRequests.forKey(key).withLock {
+        requireAccess()
+        memory.get(key)?.let { requireAccess(); return@withLock it }
         decoding.withPermit {
             requireAccess()
             memory.get(key)?.let { requireAccess(); return@withPermit it }
@@ -203,6 +207,7 @@ internal class PrivatePhotos(context: Context, private val isAuthorized: () -> B
                 if(failure !is kotlinx.coroutines.CancellationException)diagnostics?.record(DiagnosticArea.STORAGE,DiagnosticEvent.THUMBNAIL_FAILED)
                 throw failure
             }
+        }
         }
     }
 

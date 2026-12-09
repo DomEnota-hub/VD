@@ -13,6 +13,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
@@ -24,6 +26,8 @@ internal class GalleryThumbnailLoader(context: Context, private val isAuthorized
     private val appContext=context.applicationContext
     private val resolver = appContext.contentResolver
     private val permits = Semaphore(3)
+    private val requestLocks = ThumbnailRequestLocks()
+    private val cacheEpoch = java.util.concurrent.atomic.AtomicLong()
     private val cache = object : LruCache<String, Bitmap>(12 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
     }
@@ -32,9 +36,16 @@ internal class GalleryThumbnailLoader(context: Context, private val isAuthorized
         val side=galleryThumbnailBucket(measuredPixels)
         val key="${source.uri}|${source.size}|${source.name}|$side"
         if (!isAuthorized()) return null
-        return permits.withPermit {
+        val epoch = cacheEpoch.get()
+        fun valid() = isAuthorized() && cacheEpoch.get() == epoch
+        cache.get(key)?.let { if (valid()) return it }
+        return requestLocks.forKey(key).withLock {
             currentCoroutineContext().ensureActive()
-            if (!isAuthorized()) return@withPermit null
+            if (!valid()) return@withLock null
+            cache.get(key)?.let { return@withLock it }
+            permits.withPermit {
+            currentCoroutineContext().ensureActive()
+            if (!valid()) return@withPermit null
             cache.get(key)?.let { return@withPermit it }
             val bitmap = try {
                 withContext(Dispatchers.IO) {
@@ -54,9 +65,12 @@ internal class GalleryThumbnailLoader(context: Context, private val isAuthorized
                 null
             }
             currentCoroutineContext().ensureActive()
-            if (!isAuthorized()) return@withPermit null
-            if (bitmap != null) cache.put(key, bitmap)
+            synchronized(cache) {
+                if (!valid()) return@withPermit null
+                if (bitmap != null) cache.put(key, bitmap)
+            }
             bitmap
+            }
         }
     }
 
@@ -96,7 +110,7 @@ internal class GalleryThumbnailLoader(context: Context, private val isAuthorized
         }
     }
 
-    fun clear() = cache.evictAll()
+    fun clear() { synchronized(cache) { cacheEpoch.incrementAndGet(); cache.evictAll() } }
 }
 
 internal fun galleryThumbnailBucket(pixels:Int):Int = listOf(192,320,384,512,640).firstOrNull{it>=pixels} ?: 640
