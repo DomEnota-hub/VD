@@ -75,6 +75,7 @@ internal class GalleryThumbnailLoader(context: Context, private val isAuthorized
         }
     }
 
+    @androidx.annotation.RequiresApi(29)
     private suspend fun providerThumbnail(uri:Uri,side:Int):Bitmap? = suspendCancellableCoroutine { continuation ->
         val signal=android.os.CancellationSignal()
         continuation.invokeOnCancellation { runCatching { signal.cancel() } }

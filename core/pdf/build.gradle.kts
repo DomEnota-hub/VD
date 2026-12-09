@@ -11,7 +11,7 @@ dependencies {
     // Verified Kotlin metadata 2.0 and 16 KiB native LOAD alignment; no compiler upgrade.
     implementation("io.legere:pdfiumandroid:1.0.32")
     implementation("org.jetbrains.kotlin:kotlin-stdlib:2.0.21")
-    // Candidate page-object writer, not connected to a live save route.
+    // Verified-candidate page-object writer. Runtime/release qualification is still required.
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
     implementation("org.bouncycastle:bcprov-jdk15to18:1.87")
     implementation("org.bouncycastle:bcpkix-jdk15to18:1.87")

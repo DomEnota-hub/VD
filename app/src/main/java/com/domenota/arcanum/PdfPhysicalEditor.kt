@@ -167,7 +167,7 @@ private fun PdfMergeSourceList(catalog:CatalogDatabase,excluded:Set<String>,auth
     var failure by remember(term,offset){mutableStateOf(false)}
     LaunchedEffect(term,offset,excluded){
         try{
-            loading=true;delay(150);requireCatalogAccess(authorized)
+            loading=true;failure=false;delay(150);requireCatalogAccess(authorized)
             rows=catalog.mediaDao().libraryRows(LibraryQuery(kind=LibraryKind.PDF,text=term).page(50,offset))
             requireCatalogAccess(authorized)
         }catch(c:CancellationException){throw c}catch(_:Exception){failure=true}finally{loading=false}

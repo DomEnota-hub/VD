@@ -205,7 +205,7 @@ private fun SmartCollectionEditor(catalog:CatalogDatabase,initial:SmartCollectio
 }
 
 @Composable
-private fun RuleStatePicker(label:String,value:String,yes:String,no:String,yesIcon:ImageVector,noIcon:ImageVector,enabled:Boolean,onChange:(String)->Unit) {
+internal fun RuleStatePicker(label:String,value:String,yes:String,no:String,yesIcon:ImageVector,noIcon:ImageVector,enabled:Boolean,onChange:(String)->Unit) {
     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
         Text(label,Modifier.weight(1f),style=MaterialTheme.typography.labelLarge)
         listOf(Triple("ANY","Любое состояние: $label",Icons.Outlined.AllInclusive),Triple("YES",yes,yesIcon),Triple("NO",no,noIcon)).forEach{(key,description,icon)->

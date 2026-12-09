@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 
 class CiRobolectricStageTest(unittest.TestCase):
-    def run_stage(self, stage, scope="all", fail_prepare=False, shared=False):
+    def run_stage(self, stage, scope="all", fail_prepare=False, shared=False, tier="full"):
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
             (work / "tools").mkdir()
@@ -20,7 +20,7 @@ class CiRobolectricStageTest(unittest.TestCase):
             sleep.write_text("#!/bin/sh\nexit 0\n")
             sleep.chmod(0o755)
             env = dict(os.environ, PATH=tmp + os.pathsep + os.environ["PATH"], FAIL_PREPARE="1" if fail_prepare else "0", ARCANUM_SHARED_ROBOLECTRIC="true" if shared else "false")
-            result = subprocess.run(["bash", str(ROOT / "tools/ci_stage.sh"), stage, "full", scope], cwd=work, env=env, capture_output=True, text=True, timeout=15)
+            result = subprocess.run(["bash", str(ROOT / "tools/ci_stage.sh"), stage, tier, scope], cwd=work, env=env, capture_output=True, text=True, timeout=15)
             return result, (work / "calls").read_text().splitlines()
 
     def test_both_suites_use_local_sdk(self):
@@ -59,3 +59,20 @@ class CiRobolectricStageTest(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual(1, len(calls))
         self.assertIn(":core:model:test", calls[0])
+
+    def test_pdf_catalog_covers_new_storage_writer_rules_and_controls(self):
+        for stage, required in (
+            ("Core", (":core:database:testDebugUnitTest", "SmartCollectionsTest",
+                      "PdfRewriteDaoTest", ":core:storage:testDebugUnitTest",
+                      "PdfReplacementJournalTest", ":core:pdf:testDebugUnitTest", "PdfObjectWriterTest")),
+            ("App", ("ThumbnailRequestLocksTest", "PdfPhysicalEditPlanTest",
+                     "PdfPageOutputVerificationTest", "PdfCropRoutingUiTest",
+                     "PdfReaderToolbarsTest", "CatalogRuleControlsTest")),
+        ):
+            with self.subTest(stage=stage):
+                result, calls = self.run_stage(stage, shared=True, tier="pdf-catalog")
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertEqual(1, len(calls))
+                for item in required:
+                    self.assertIn(item, calls[0])
+                self.assertNotIn("assemble", calls[0])

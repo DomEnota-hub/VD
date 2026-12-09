@@ -1,3 +1,8 @@
+# 10.12.2026 — combined PDF/catalog candidate qualification
+The existing explicit pdf-catalog tier retains independent Build/Core/App only. Core now includes the new smart rule/Room rewrite tests, durable storage recovery and core/pdf writer fixtures; App adds page-plan/output verification, thumbnail request gates, PDF crop/toolbar regressions and compact catalog rule control tests. core/pdf uses the same prepared API35 Robolectric SDK. Release audit checks the resolved PDFBox and pinned Bouncy Castle family in the packaged inventory in addition to existing privacy, notices, alignment and unsigned checks. No change to ordinary build/full/UI policy, no intermediate Android runner requested.
+
+---
+
 # 08.12.2026 — PDF edit private delivery fallback
 CI270 verified compilation and release audit but artifact quota prevented APK retrieval. Explicit pdf-edit-preview selects Build, database migration tests and PDF viewport tests only. Standard artifact first; if Build succeeds but upload fails, exact-run/SHA cache carries ZIP with scope and checksums to a separate private-delivery job after all selected checks pass. Only that job receives contents:write; private repo verified before creating a draft release. No publish, tag promotion or signing in CI. Fallback failure remains a failed workflow; no signed APK without exact-SHA verified archive. Keep cache/normal artifact upload limits distinct. No external credentials.
 

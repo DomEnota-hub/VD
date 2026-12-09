@@ -24,7 +24,8 @@ import java.util.Set;
  * and a reserved empty candidate in the same workspace. Never receives a live
  * catalog file. No form, encryption, action, attachment or outline conversion.
  * No document rasterization. Independent PDFium validation is mandatory.
- * This class is not yet a production save entry point.
+ * The application coordinator owns the journaled save/copy boundary; this
+ * writer alone must never replace a catalog-owned file.
  */
 public final class PdfObjectWriter {
     private PdfObjectWriter() {}

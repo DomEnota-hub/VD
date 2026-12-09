@@ -35,6 +35,13 @@ import struct
 with zipfile.ZipFile(apk) as archive:
     for name in ("Apache-2.0.txt", "PdfiumAndroid-1.0.32.txt", "dependencies.txt", "archive-notices.txt"):
         assert len(archive.read("assets/licenses/" + name)) > 100, "missing bundled notice: " + name
+    # The physical writer must resolve the reviewed artifact family, not a stale
+    # transitive provider or an unreviewed alternative Bouncy Castle variant.
+    inventory = set(archive.read("assets/licenses/dependencies.txt").decode("utf-8").splitlines())
+    assert "com.tom-roush:pdfbox-android:2.0.27.0" in inventory, "physical PDF writer absent"
+    expected_bc = {f"org.bouncycastle:{module}-jdk15to18:1.87" for module in ("bcprov", "bcpkix", "bcutil")}
+    selected_bc = {line for line in inventory if line.startswith(("org.bouncycastle:bcprov", "org.bouncycastle:bcpkix", "org.bouncycastle:bcutil"))}
+    assert selected_bc == expected_bc, f"Unexpected PDF cryptography dependencies: {selected_bc}"
     for abi in ('arm64-v8a', 'x86_64'):
         for lib in ('libpdfium.so', 'libpdfiumandroid.so'):
             assert f'lib/{abi}/{lib}' in archive.namelist(), f'missing {abi}/{lib}'

@@ -10,7 +10,7 @@ plugins {
 subprojects {
     tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
         systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
-        if (project.path in setOf(":app", ":core:database", ":core:storage", ":core:security") &&
+        if (project.path in setOf(":app", ":core:database", ":core:storage", ":core:security", ":core:pdf") &&
             providers.gradleProperty("arcanumLocalRobolectric").orElse("false").get().toBooleanStrict()) {
             val sdkDir = rootProject.project(":app").layout.buildDirectory.dir("robolectric-sdk")
             val prepared = providers.gradleProperty("arcanumPreparedRobolectric").orElse("false").get().toBooleanStrict()
