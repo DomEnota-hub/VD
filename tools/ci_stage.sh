@@ -45,11 +45,11 @@ case "$stage" in
     if [[ "$scope" != model ]]; then prepare_robolectric_sdk; fi
     local_sdk=(-ParcanumLocalRobolectric=true -ParcanumPreparedRobolectric=true)
     if [[ "$tier" == pdf-catalog ]]; then
-      "${gradle[@]}" "${local_sdk[@]}" :core:database:testDebugUnitTest --tests com.domenota.arcanum.database.PdfReadingMigrationTest --tests com.domenota.arcanum.database.CatalogDatabaseTest --tests com.domenota.arcanum.database.LibraryQueryTest --tests com.domenota.arcanum.database.PersonExtrasMigrationTest --tests com.domenota.arcanum.database.ImportMigrationTest --tests com.domenota.arcanum.database.SourceRemovalMigrationTest --tests com.domenota.arcanum.database.CatalogFeatureMigrationTest --tests com.domenota.arcanum.database.PrivateRemovalMigrationTest --tests com.domenota.arcanum.database.CycleMigrationTest
+      "${gradle[@]}" "${local_sdk[@]}" :core:database:testDebugUnitTest --tests com.domenota.arcanum.database.PdfPresentationMigrationTest --tests com.domenota.arcanum.database.PdfReadingMigrationTest --tests com.domenota.arcanum.database.CatalogDatabaseTest --tests com.domenota.arcanum.database.LibraryQueryTest --tests com.domenota.arcanum.database.PersonExtrasMigrationTest --tests com.domenota.arcanum.database.ImportMigrationTest --tests com.domenota.arcanum.database.SourceRemovalMigrationTest --tests com.domenota.arcanum.database.CatalogFeatureMigrationTest --tests com.domenota.arcanum.database.PrivateRemovalMigrationTest --tests com.domenota.arcanum.database.CycleMigrationTest
       exit 0
     fi
     if [[ "$tier" == pdf-edit-preview ]]; then
-      "${gradle[@]}" "${local_sdk[@]}" :core:database:testDebugUnitTest --tests com.domenota.arcanum.database.PdfReadingMigrationTest --tests com.domenota.arcanum.database.PersonExtrasMigrationTest --tests com.domenota.arcanum.database.ImportMigrationTest --tests com.domenota.arcanum.database.SourceRemovalMigrationTest --tests com.domenota.arcanum.database.CatalogFeatureMigrationTest --tests com.domenota.arcanum.database.PrivateRemovalMigrationTest --tests com.domenota.arcanum.database.CycleMigrationTest
+      "${gradle[@]}" "${local_sdk[@]}" :core:database:testDebugUnitTest --tests com.domenota.arcanum.database.PdfPresentationMigrationTest --tests com.domenota.arcanum.database.PdfReadingMigrationTest --tests com.domenota.arcanum.database.PersonExtrasMigrationTest --tests com.domenota.arcanum.database.ImportMigrationTest --tests com.domenota.arcanum.database.SourceRemovalMigrationTest --tests com.domenota.arcanum.database.CatalogFeatureMigrationTest --tests com.domenota.arcanum.database.PrivateRemovalMigrationTest --tests com.domenota.arcanum.database.CycleMigrationTest
       exit 0
     fi
     if [[ "$tier" == playback-import ]]; then
@@ -70,11 +70,11 @@ case "$stage" in
   App)
     prepare_robolectric_sdk
     if [[ "$tier" == pdf-catalog ]]; then
-      "${gradle[@]}" -ParcanumLocalRobolectric=true -ParcanumPreparedRobolectric=true :app:testDebugUnitTest --tests com.domenota.arcanum.PdfViewportTest --tests com.domenota.arcanum.AssignmentDialogLayoutTest --tests com.domenota.arcanum.ImportAutoTagSelectionTest --tests com.domenota.arcanum.ImportIngressTest --tests com.domenota.arcanum.ImportSourcesTest --tests com.domenota.arcanum.PrivatePhotosTest
+      "${gradle[@]}" -ParcanumLocalRobolectric=true -ParcanumPreparedRobolectric=true :app:testDebugUnitTest --tests com.domenota.arcanum.PdfViewportTest --tests com.domenota.arcanum.AssignmentDialogLayoutTest --tests com.domenota.arcanum.ImportAutoTagSelectionTest --tests com.domenota.arcanum.ImportIngressTest --tests com.domenota.arcanum.ImportSourcesTest --tests com.domenota.arcanum.PrivatePhotosTest --tests com.domenota.arcanum.PdfDocumentPreferencesTest
     elif [[ "$tier" == pdf-handles ]]; then
       "${gradle[@]}" -ParcanumLocalRobolectric=true -ParcanumPreparedRobolectric=true :app:testDebugUnitTest --tests com.domenota.arcanum.PdfViewportTest --tests com.domenota.arcanum.PdfCropRoutingUiTest --tests com.domenota.arcanum.PdfReaderToolbarsTest
     elif [[ "$tier" == device-fixes ]]; then
-      "${gradle[@]}" -ParcanumLocalRobolectric=true -ParcanumPreparedRobolectric=true :app:testDebugUnitTest --tests com.domenota.arcanum.PdfViewportTest --tests com.domenota.arcanum.LocalSeekTraceTest --tests com.domenota.arcanum.ImportAutoTagSelectionTest --tests com.domenota.arcanum.ImportResultDetailsTest --tests com.domenota.arcanum.AssignmentDialogLayoutTest --tests com.domenota.arcanum.VideoScrubPolicyTest --tests com.domenota.arcanum.VideoGesturePolicyTest --tests com.domenota.arcanum.DiagnosticJournalTest
+      "${gradle[@]}" -ParcanumLocalRobolectric=true -ParcanumPreparedRobolectric=true :app:testDebugUnitTest --tests com.domenota.arcanum.PdfViewportTest --tests com.domenota.arcanum.LocalSeekTraceTest --tests com.domenota.arcanum.ImportAutoTagSelectionTest --tests com.domenota.arcanum.ImportResultDetailsTest --tests com.domenota.arcanum.AssignmentDialogLayoutTest --tests com.domenota.arcanum.VideoScrubPolicyTest --tests com.domenota.arcanum.VideoGesturePolicyTest --tests com.domenota.arcanum.DiagnosticJournalTest --tests com.domenota.arcanum.PdfDocumentPreferencesTest
     elif [[ "$tier" == pdf-edit-preview ]]; then
       "${gradle[@]}" -ParcanumLocalRobolectric=true -ParcanumPreparedRobolectric=true :app:testDebugUnitTest --tests com.domenota.arcanum.PdfViewportTest
     elif [[ "$tier" == playback-import ]]; then

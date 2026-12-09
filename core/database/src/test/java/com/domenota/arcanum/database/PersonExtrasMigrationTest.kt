@@ -36,7 +36,7 @@ class PersonExtrasMigrationTest {
                 sql.version=9
             }finally{initial.close()}
             val upgraded=Room.databaseBuilder(context,CatalogDatabase::class.java,name)
-                .addMigrations(MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12).build()
+                .addMigrations(MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13).build()
             try{
                 assertEquals(listOf("p"),upgraded.relationsDao().materialPeople("m").map{it.id})
                 assertEquals(listOf("t"),upgraded.organizationDao().tagIds("m"))

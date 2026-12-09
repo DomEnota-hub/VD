@@ -45,14 +45,19 @@ internal fun PrivatePdfViewer(item: MediaEntity,authorized: ()->Boolean,onClose:
     catalog: CatalogDatabase?=null,initialBookmark: PdfBookmarkEntity?=null) {
     val context=LocalContext.current;val scope=rememberCoroutineScope()
     val prefs=remember {context.getSharedPreferences("pdf_display",android.content.Context.MODE_PRIVATE)}
+    val rememberPolicy=remember(item.id){PdfRememberPolicy.read(prefs)}
+    val defaults=remember(item.id){pdfDefaults(prefs)}
+    var savedPresentation by remember(item.id){mutableStateOf(PdfDocumentPresentation())}
+    var repositioning by remember(item.id){mutableStateOf(false)}
+    var viewerMenu by remember(item.id){mutableStateOf(false)}
     var session by remember(item.id) {mutableStateOf<NativePdfSession?>(null)}
     var attempt by remember(item.id) {mutableIntStateOf(0)};var password by remember(item.id) {mutableStateOf("")}
     var passwordNeeded by remember(item.id) {mutableStateOf(false)};var failed by remember(item.id) {mutableStateOf(false)}
     var pages by remember(item.id) {mutableIntStateOf(0)}
     var horizontal by remember(item.id) {mutableStateOf(prefs.getBoolean("horizontal",false))}
-    var night by remember {mutableStateOf(prefs.getBoolean("night",false))}
+    var night by remember(item.id) {mutableStateOf(prefs.getBoolean("night",false))}
     var controls by remember {mutableStateOf(true)}
-    var rotation by remember {mutableIntStateOf(0)}
+    var rotation by remember(item.id) {mutableIntStateOf(0)}
     var zoom by remember(item.id) {mutableFloatStateOf(1f)};var pan by remember(item.id) {mutableStateOf(Offset.Zero)}
     var horizontalLocked by remember(item.id){mutableStateOf(false)}
     var coverSpec by remember(item.id){mutableStateOf(PdfCoverSpec.decode(item.pdfCoverSpec))}
@@ -130,26 +135,58 @@ internal fun PrivatePdfViewer(item: MediaEntity,authorized: ()->Boolean,onClose:
             val edits=if(catalog!=null && authorized())catalog.pdfReadingDao().pageCrops(item.id,pages,authorized) else emptyList()
             requireCatalogAccess(authorized);hiddenPages=excluded;pageCrops=edits.associate{it.page to PdfCrop(it.leftEdge,it.rightEdge,it.topEdge,it.bottomEdge)}
             coverSpec=PdfCoverSpec.decode(item.pdfCoverSpec)?.takeIf{it.page in 0 until pages}
+            savedPresentation=PdfDocumentPresentation.decode(saved?.pdfPresentation) ?: PdfDocumentPresentation()
+            val presentation=rememberPolicy.restore(savedPresentation,defaults)
+            horizontal=presentation.horizontal==true;night=presentation.night==true
+            rotation=presentation.rotation ?: 0;horizontalLocked=presentation.lockX==true
             val shown=pdfVisiblePages(pages,excluded)
-            withFrameNanos{}
             val bookmark=initialBookmark?.takeIf {it.mediaId==item.id}
             requestedPage=(bookmark?.page ?: saved?.pdfPage ?: 0).coerceIn(0,pages-1)
-            zoom=(bookmark?.zoom ?: saved?.pdfZoom ?: 1f).coerceIn(1f,5f)
-            pan=Offset(bookmark?.panX ?: saved?.pdfPanX ?: 0f,bookmark?.panY ?: saved?.pdfPanY ?: 0f)
+            val restoreScale=rememberPolicy.enabled && rememberPolicy.scale
+            zoom=(bookmark?.zoom ?: saved?.pdfZoom?.takeIf{restoreScale} ?: 1f).coerceIn(1f,5f)
+            pan=Offset(bookmark?.panX ?: saved?.pdfPanX?.takeIf{restoreScale} ?: 0f,bookmark?.panY ?: saved?.pdfPanY?.takeIf{restoreScale} ?: 0f)
+            val targetState=if(horizontal)row else list
+            withFrameNanos{}
             val restoredIndex=pdfVisibleIndex(shown,requestedPage)
-            state.scrollToItem(restoredIndex)
+            targetState.scrollToItem(restoredIndex)
             val offset=if(shown.getOrNull(restoredIndex)==requestedPage)bookmark?.offset ?: saved?.pdfOffset ?: 0f else 0f
-            val size=state.layoutInfo.visibleItemsInfo.firstOrNull {it.index==restoredIndex}?.size
-            if(size!=null && offset>0)state.scrollToItem(restoredIndex,(size*offset).roundToInt())
+            val size=targetState.layoutInfo.visibleItemsInfo.firstOrNull {it.index==restoredIndex}?.size
+            if(size!=null && offset>0)targetState.scrollToItem(restoredIndex,(size*offset).roundToInt())
             restored=true
         }
     }
     // Scale and lateral alignment belong to the reading session, not a single list item.
     suspend fun savePosition() {
-        if(catalog!=null && item.trashedAt==null && pages>0 && authorized() && restored)
-            catalog.annotationDao().savePdfPosition(item.id,current.coerceIn(0,pages-1),pages,fraction,zoom,System.currentTimeMillis(),authorized,pan.x,pan.y)
+        if(catalog!=null && item.trashedAt==null && pages>0 && authorized() && restored && !repositioning){
+            val presentation=rememberPolicy.merge(savedPresentation,PdfDocumentPresentation(horizontal,night,rotation,horizontalLocked))
+            catalog.annotationDao().savePdfPosition(item.id,current.coerceIn(0,pages-1),pages,fraction,zoom,System.currentTimeMillis(),authorized,pan.x,pan.y,presentation,rememberPolicy.enabled && rememberPolicy.scale)
+            if(presentation!=null)savedPresentation=presentation
+        }
     }
-    LaunchedEffect(current,fraction,zoom,pan,restored) {delay(700);savePosition()}
+    LaunchedEffect(current,fraction,zoom,pan,horizontal,night,rotation,horizontalLocked,restored,repositioning) {
+        delay(700)
+        try{savePosition()}catch(c:CancellationException){throw c}catch(_:Exception){}
+    }
+    suspend fun reanchor(anchor:PdfEditAnchor,shown:List<Int>,targetState:LazyListState){
+        repositioning=true
+        try{
+            requestedPage=anchor.page
+            withFrameNanos{}
+            val index=pdfVisibleIndex(shown,anchor.page)
+            targetState.scrollToItem(index)
+            val size=targetState.layoutInfo.visibleItemsInfo.firstOrNull{it.index==index}?.size
+            if(size!=null && anchor.offset>0f)targetState.scrollToItem(index,(size*anchor.offset).roundToInt())
+        }finally{repositioning=false}
+    }
+    fun resetPresentation(){
+        if(!authorized() || !restored || repositioning)return
+        val anchor=PdfEditAnchor(current,fraction)
+        horizontal=defaults.horizontal==true;night=defaults.night==true
+        rotation=defaults.rotation ?: 0;horizontalLocked=defaults.lockX==true
+        zoom=1f;pan=Offset.Zero
+        val targetState=if(horizontal)row else list
+        scope.launch{reanchor(anchor,visiblePages,targetState)}
+    }
     fun close() {scope.launch {try {savePosition()} catch(c: CancellationException) {throw c} catch(_: Exception) {} finally {onClose()}}}
     fun go(page: Int,offset: Float=0f,nextZoom: Float=zoom,nextPan: Offset=pan) {
         if(!authorized() || page !in 0 until pages)return
@@ -223,6 +260,14 @@ internal fun PrivatePdfViewer(item: MediaEntity,authorized: ()->Boolean,onClose:
                         Text(item.title,Modifier.weight(1f),maxLines=1)
                         IconButton(onClick={stopSelection();sheet="SEARCH"},enabled=pdf!=null) {Icon(Icons.Default.Search,"Поиск в PDF")}
                         IconButton(onClick=onInfo) {Icon(Icons.Default.Info,"Карточка материала")}
+                        Box {
+                            IconButton(onClick={viewerMenu=true},enabled=restored && !repositioning && authorized()){
+                                Icon(Icons.Default.MoreVert,"Настройки просмотра")
+                            }
+                            ArcanumMenu(viewerMenu,{viewerMenu=false}){
+                                ArcanumMenuAction("Сбросить параметры просмотра",{viewerMenu=false;resetPresentation()},leading={Icon(Icons.Outlined.Refresh,null)})
+                            }
+                        }
                     }
                 }
                 Spacer(Modifier.weight(1f))
@@ -254,14 +299,16 @@ internal fun PrivatePdfViewer(item: MediaEntity,authorized: ()->Boolean,onClose:
                             IconButton(onClick={zoom=(zoom+.5f).coerceAtMost(5f)},enabled=zoom<5f){Icon(Icons.Outlined.Add,"Увеличить")}
                         }
                         PdfEditingToolbar(horizontalLocked=horizontalLocked,hasCrop=(pageCrops[current] ?: PdfCrop())!=PdfCrop(),
-                            hiddenCount=hiddenPages.size,editorEnabled=pdf!=null && restored && authorized(),
+                            hiddenCount=hiddenPages.size,editorEnabled=pdf!=null && restored && !repositioning && authorized(),
                             onLock={horizontalLocked=!horizontalLocked},
                             onEditor={stopSelection();sheet="CROP"},onPages={stopSelection();sheet="PAGE_EDIT"})
                         AppSlider(value=if(visiblePages.size>1)pdfVisibleIndex(visiblePages,current).toFloat()/(visiblePages.size-1) else 0f,onValueChange={if(visiblePages.size>1)go(visiblePages[(it*(visiblePages.size-1)).roundToInt().coerceIn(0,visiblePages.lastIndex)])},enabled=visiblePages.size>1,modifier=Modifier.fillMaxWidth())
                         PdfReadingToolbar(horizontal=horizontal,night=night,rotation=rotation,selectingText=selectingText,
-                            enabled=pdf!=null && restored && authorized(),bookmarksEnabled=catalog!=null,
-                            onDirection={val page=current;horizontal=!horizontal;prefs.edit().putBoolean("horizontal",horizontal).apply();scope.launch {(if(horizontal)row else list).scrollToItem(pdfVisibleIndex(visiblePages,page))}},
-                            onNight={night=!night;prefs.edit().putBoolean("night",night).apply()},
+                            enabled=pdf!=null && restored && !repositioning && authorized(),bookmarksEnabled=catalog!=null,
+                            onDirection={val anchor=PdfEditAnchor(current,fraction);horizontal=!horizontal
+                                val targetState=if(horizontal)row else list
+                                scope.launch{reanchor(anchor,visiblePages,targetState)}},
+                            onNight={night=!night},
                             onRotate={rotation=(rotation+90)%360;pan=Offset.Zero},
                             onOutline={sheet="OUTLINE"},onThumbnails={sheet="THUMBS"},onBookmarks={sheet="BOOKMARKS"},
                             onText={if(selectingText)stopSelection() else {selectingText=true;controls=true;selectionError=null}})
@@ -277,7 +324,7 @@ internal fun PrivatePdfViewer(item: MediaEntity,authorized: ()->Boolean,onClose:
         if(pdf!=null && pages>0 && restored && sheet in setOf("CROP","PAGE_EDIT","COVER"))PdfDocumentEditor(pdf,pages,current,rotation,pageCrops,hiddenPages,coverSpec,
             initialMode=when(sheet){"PAGE_EDIT"->"PAGES";"COVER"->"COVER";else->"CROP"},authorized=authorized,persistent=catalog!=null && item.trashedAt==null,onClose={sheet=null},
             onSave={nextCrops,nextHidden,nextCover->
-                val anchor=current
+                val anchor=pdfEditAnchor(pages,current,fraction,hiddenPages,nextHidden,pageCrops[current] ?: PdfCrop(),nextCrops[current] ?: PdfCrop())
                 requireCatalogAccess(authorized)
                 if(catalog!=null && item.trashedAt==null)catalog.withTransaction{
                     val changes=(pageCrops.keys+nextCrops.keys).filter{pageCrops[it]!=nextCrops[it]}.map{p->
@@ -295,9 +342,8 @@ internal fun PrivatePdfViewer(item: MediaEntity,authorized: ()->Boolean,onClose:
                 }
                 requireCatalogAccess(authorized)
                 pageCrops=nextCrops;hiddenPages=nextHidden;coverSpec=nextCover
-                zoom=1f;pan=Offset.Zero;horizontal=false;sheet=null
-                val shown=pdfVisiblePages(pages,nextHidden)
-                scope.launch{withFrameNanos{};list.scrollToItem(pdfVisibleIndex(shown,anchor))}
+                if(anchor!=null)reanchor(anchor,pdfVisiblePages(pages,nextHidden),if(horizontal)row else list)
+                sheet=null
             })
         hiddenTarget?.let{target->
             ArcanumAlertDialog(onDismissRequest={if(!pageEditBusy)hiddenTarget=null},

@@ -61,12 +61,12 @@ abstract class AnnotationDao {
         requireCatalogAccess(authorized)
     }
     @Transaction
-    open suspend fun savePdfPosition(id: String,page: Int,pageCount: Int,offset: Float,zoom: Float,now: Long,authorized: () -> Boolean,panX: Float=0f,panY: Float=0f) {
+    open suspend fun savePdfPosition(id: String,page: Int,pageCount: Int,offset: Float,zoom: Float,now: Long,authorized: () -> Boolean,panX: Float=0f,panY: Float=0f,presentation:PdfDocumentPresentation?=null,rememberScale:Boolean=true) {
         requireCatalogAccess(authorized);require(active(id)?.kind=="PDF")
         require(panX.isFinite() && panY.isFinite() && panX in -1f..1f && panY in -1f..1f)
         require(page in 0 until pageCount && offset.isFinite() && offset in 0f..1f && zoom.isFinite() && zoom in 1f..5f)
         val old=viewState(id) ?: ViewStateEntity(id)
-        upsertViewState(old.copy(pdfPage=page,pdfOffset=offset,pdfZoom=zoom,pdfPanX=panX,pdfPanY=panY,lastViewedAt=now));requireCatalogAccess(authorized)
+        upsertViewState(old.copy(pdfPage=page,pdfOffset=offset,pdfZoom=if(rememberScale)zoom else old.pdfZoom,pdfPanX=if(rememberScale)panX else old.pdfPanX,pdfPanY=if(rememberScale)panY else old.pdfPanY,pdfPresentation=presentation?.encode() ?: old.pdfPresentation,lastViewedAt=now));requireCatalogAccess(authorized)
     }
     @Query("SELECT * FROM viewed_intervals WHERE mediaId=:id AND endMs>=:start AND startMs<=:end ORDER BY startMs")
     protected abstract suspend fun overlapping(id: String,start: Long,end: Long): List<ViewedIntervalEntity>

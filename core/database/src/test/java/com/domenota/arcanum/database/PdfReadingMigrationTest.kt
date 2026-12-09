@@ -26,7 +26,7 @@ class PdfReadingMigrationTest {
                 initial.openHelper.writableDatabase.execSQL("DROP TABLE pdf_hidden_pages")
                 initial.openHelper.writableDatabase.version=10
             }finally{initial.close()}
-            val upgraded=Room.databaseBuilder(context,CatalogDatabase::class.java,name).addMigrations(MIGRATION_10_11, MIGRATION_11_12).build()
+            val upgraded=Room.databaseBuilder(context,CatalogDatabase::class.java,name).addMigrations(MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13).build()
             try{
                 val dao=upgraded.pdfReadingDao()
                 assertEquals(media,upgraded.mediaDao().find("pdf"))

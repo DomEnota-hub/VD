@@ -44,7 +44,7 @@ class CycleMigrationTest {
                 old.version=5
             }
             val migrated=Room.databaseBuilder(context,CatalogDatabase::class.java,name)
-                .addMigrations(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12).build()
+                .addMigrations(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13).build()
             try {
                 val dao=migrated.relationsDao()
                 assertEquals("SEASONS",dao.collection("old")?.cycleLayout)

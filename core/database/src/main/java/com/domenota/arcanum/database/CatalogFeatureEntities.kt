@@ -70,7 +70,8 @@ data class BookmarkTagEntity(val bookmarkId: String, val tagId: String)
 data class ViewStateEntity(@PrimaryKey val mediaId: String, val watched: Boolean = false,
     val viewedMillis: Long = 0, val lastViewedAt: Long = 0, val modifiedAt: Long = 0,
     val pdfPage: Int = 0, val pdfOffset: Float = 0f, val pdfZoom: Float = 1f,
-    val pdfPanX: Float = 0f, val pdfPanY: Float = 0f)
+    val pdfPanX: Float = 0f, val pdfPanY: Float = 0f,
+    val pdfPresentation: String? = null)
 
 /** Catalog metadata only. Never indexes original PDF/media bytes. */
 @Fts4(tokenizer = FtsOptions.TOKENIZER_UNICODE61, notIndexed = ["mediaId"])

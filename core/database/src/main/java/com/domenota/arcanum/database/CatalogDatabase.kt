@@ -14,7 +14,7 @@ import java.nio.file.StandardOpenOption
     VideoMarkerEntity::class, MarkerTagEntity::class, MarkerPersonEntity::class, PdfBookmarkEntity::class,
     BookmarkTagEntity::class, ViewStateEntity::class, MediaSearchEntity::class, AnnotationSearchEntity::class, ViewedIntervalEntity::class, SelectionEntryEntity::class, TrashClockEntity::class, ExportBatchEntity::class, ExportItemEntity::class, PrivateRemovalEntity::class, MetadataJobEntity::class,
     PersonSourceEntity::class, PersonAutoTagEntity::class, PdfHiddenPageEntity::class, PdfPageCropEntity::class],
-    version = 12, exportSchema = true)
+    version = 13, exportSchema = true)
 abstract class CatalogDatabase : RoomDatabase() {
     abstract fun mediaDao(): MediaDao
     abstract fun trashDao(): TrashDao
@@ -37,7 +37,7 @@ abstract class CatalogDatabase : RoomDatabase() {
         fun open(context: Context): CatalogDatabase {
             val app = context.applicationContext
             return Room.databaseBuilder(app, CatalogDatabase::class.java, DATABASE_NAME)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
                 // One connection makes synchronous policy apply to every reader/writer.
                 // EXTRA also syncs rollback-journal directory changes on supported storage.
                 // Durability is preferred over concurrent reads during short writes.
