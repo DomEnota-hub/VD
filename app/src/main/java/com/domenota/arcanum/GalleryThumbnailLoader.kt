@@ -66,11 +66,20 @@ internal class GalleryThumbnailLoader(context: Context, private val isAuthorized
             SourceKind.VIDEO->{
                 val retriever=MediaMetadataRetriever()
                 try{
-                    retriever.setDataSource(appContext,uri)
+                    try{retriever.setDataSource(appContext,uri)}
+                    catch(_:Exception){
+                        resolver.openAssetFileDescriptor(uri,"r")?.use{fd->
+                            if(fd.declaredLength>=0)retriever.setDataSource(fd.fileDescriptor,fd.startOffset,fd.declaredLength)
+                            else retriever.setDataSource(fd.fileDescriptor)
+                        } ?: return null
+                    }
                     val duration=retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
                     val at=(duration/3L).coerceIn(0L,Long.MAX_VALUE/1000L)*1000L
                     if(!isAuthorized())null
-                    else if(Build.VERSION.SDK_INT>=27)retriever.getScaledFrameAtTime(at,MediaMetadataRetriever.OPTION_CLOSEST_SYNC,side,side)
+                    else if(Build.VERSION.SDK_INT>=27){
+                        retriever.getScaledFrameAtTime(at,MediaMetadataRetriever.OPTION_CLOSEST_SYNC,side,side)
+                            ?: retriever.getScaledFrameAtTime(0L,MediaMetadataRetriever.OPTION_CLOSEST_SYNC,side,side)
+                    }
                     else null
                 }finally{retriever.release()}
             }

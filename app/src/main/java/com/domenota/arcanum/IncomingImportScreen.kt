@@ -149,7 +149,12 @@ internal fun IncomingImportScreen(
                                 Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surface) {
                                     Box(Modifier.width(72.dp).height(48.dp), contentAlignment = Alignment.Center) {
                                         var preview by remember(source.uri,source.size){mutableStateOf<android.graphics.Bitmap?>(null)}
-                                        LaunchedEffect(source,confirming){if(!confirming && source.kind!=SourceKind.PDF && isAuthorized())preview=thumbnails.load(source,192)}
+                                        LaunchedEffect(source,confirming,sourceRevision){if(!confirming && source.kind!=SourceKind.PDF && isAuthorized() && preview==null){
+                                            repeat(3){attempt->
+                                                if(attempt>0)kotlinx.coroutines.delay(250L*attempt)
+                                                if(preview==null && isAuthorized())preview=thumbnails.load(source,192)
+                                            }
+                                        }}
                                         val bitmap=preview
                                         if(bitmap!=null && isAuthorized())Image(bitmap.asImageBitmap(),null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
                                         else Icon(when (source.kind) {

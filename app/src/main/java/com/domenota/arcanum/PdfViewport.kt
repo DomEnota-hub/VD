@@ -51,3 +51,63 @@ internal fun pdfVisibleIndex(shown:List<Int>,page:Int):Int{
     val index=shown.binarySearch(page)
     return if(index>=0)index else (-index-1).coerceIn(0,shown.lastIndex)
 }
+
+internal fun PdfCrop.rotated(degrees:Int):PdfCrop=when((degrees%360+360)%360){
+    0->this
+    90->PdfCrop(1f-bottom,1f-top,left,right)
+    180->PdfCrop(1f-right,1f-left,1f-bottom,1f-top)
+    270->PdfCrop(top,bottom,1f-right,1f-left)
+    else->error("Unsupported rotation")
+}
+internal data class PdfCoverSpec(val page:Int,val crop:PdfCrop=PdfCrop()){
+    init{require(page>=0)}
+    fun encode()=listOf(page,crop.left,crop.right,crop.top,crop.bottom).joinToString(":")
+    companion object{
+        fun decode(value:String?):PdfCoverSpec?=value?.let{raw->runCatching{
+            val p=raw.split(':');require(p.size==5)
+            PdfCoverSpec(p[0].toInt(),PdfCrop(p[1].toFloat(),p[2].toFloat(),p[3].toFloat(),p[4].toFloat()))
+        }.getOrNull()}
+    }
+}
+internal enum class PdfCropHandle(val x:Int,val y:Int){
+    TOP_LEFT(-1,-1),TOP_RIGHT(1,-1),BOTTOM_LEFT(-1,1),BOTTOM_RIGHT(1,1),
+    LEFT(-1,0),RIGHT(1,0),TOP(0,-1),BOTTOM(0,1)
+}
+internal fun pdfCropHandle(c:PdfCrop,w:Float,h:Float,x:Float,y:Float,radius:Float):PdfCropHandle?{
+    if(w<=0f || h<=0f || radius<=0f)return null
+    val l=c.left*w;val r=c.right*w;val t=c.top*h;val b=c.bottom*h
+    val corners=listOf(PdfCropHandle.TOP_LEFT to (l to t),PdfCropHandle.TOP_RIGHT to (r to t),
+        PdfCropHandle.BOTTOM_LEFT to (l to b),PdfCropHandle.BOTTOM_RIGHT to (r to b))
+    val closest=corners.minByOrNull{(_,p)->(x-p.first)*(x-p.first)+(y-p.second)*(y-p.second)}!!
+    val dx=x-closest.second.first;val dy=y-closest.second.second
+    if(dx*dx+dy*dy<=radius*radius)return closest.first
+    val edges=buildList{
+        if(y in (t-radius)..(b+radius)){add(PdfCropHandle.LEFT to kotlin.math.abs(x-l));add(PdfCropHandle.RIGHT to kotlin.math.abs(x-r))}
+        if(x in (l-radius)..(r+radius)){add(PdfCropHandle.TOP to kotlin.math.abs(y-t));add(PdfCropHandle.BOTTOM to kotlin.math.abs(y-b))}
+    }
+    return edges.minByOrNull{it.second}?.takeIf{it.second<=radius}?.first
+}
+internal fun PdfCrop.drag(handle:PdfCropHandle,dx:Float,dy:Float):PdfCrop{
+    var next=this
+    if(handle.x<0)next=next.withLeft(left+dx)
+    if(handle.x>0)next=next.withRight(right+dx)
+    if(handle.y<0)next=next.withTop(top+dy)
+    if(handle.y>0)next=next.withBottom(bottom+dy)
+    return next
+}
+internal fun applyPdfCrop(existing:Map<Int,PdfCrop>,targets:Set<Int>,crop:PdfCrop,count:Int):Map<Int,PdfCrop>{
+    require(count>0 && targets.isNotEmpty() && targets.all{it in 0 until count})
+    return if(crop==PdfCrop())existing-targets else existing+targets.associateWith{crop}
+}
+internal fun pdfPageRange(input:String,count:Int):Set<Int>?{
+    val result=mutableSetOf<Int>()
+    if(input.isBlank() || count<=0)return null
+    for(segment in input.split(',')){
+        val parts=segment.trim().split('-').map{it.trim().toIntOrNull() ?: return null}
+        if(parts.size !in 1..2)return null
+        val from=parts.first();val to=parts.last()
+        if(from !in 1..count || to !in from..count)return null
+        for(i in from..to)result+=i-1
+    }
+    return result
+}
