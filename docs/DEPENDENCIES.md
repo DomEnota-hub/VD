@@ -8,3 +8,6 @@ PDF: MuPDF не добавлен — требуется AGPL или коммер
 Gradle wrapper взят из ML; distribution SHA256 d725d707bfabd4dfdc958c624003b3c80accc03f7037b5122c4b1d0ef15cecab проверен при локальной загрузке. SDK и Gradle находятся вне VD и не коммитятся. Настройки прокси среды не в исходниках.
 
 applicationId базы: com.domenota.arcanum; тестовые debug APK имеют суффикс .debug и не обновляют будущую release-установку. До первой локальной release-подписи сверить идентификатор и постоянный сертификат. Релизный ключ в этой задаче не читается.
+
+## Physical PDF writer candidate (09.12.2026)
+Apache-2.0 PDFBox-Android 2.0.27.0 with Bouncy Castle jdk15to18 1.87 (bcprov/bcpkix/bcutil explicitly selected). Sources: https://github.com/TomRoush/PdfBox-Android/tree/v2.0.27.0 ; https://pdfbox.apache.org/security.html ; https://central.sonatype.com/artifact/org.bouncycastle/bcprov-jdk15to18 . Only private staged snapshots, fail-closed page/catalog allowlists, independent PDFium verification. Candidate unqualified; no release or user-facing write until dependency/license/build and malformed-input isolation, recovery, database remap and device validation complete. No attachment extraction, no encryption rewrite. The dependency is not a security guarantee.
