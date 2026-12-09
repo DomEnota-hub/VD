@@ -44,6 +44,7 @@ internal fun PdfDocumentEditor(pdf:NativePdfSession,count:Int,initialPage:Int,ro
     var cover by remember(pdf){mutableStateOf(initialCover)}
     var mode by remember(pdf){mutableStateOf(initialMode)}
     var page by remember(pdf){mutableIntStateOf(initialPage.coerceIn(0,count-1))}
+    var cropEpoch by remember(pdf){mutableIntStateOf(0)}
     var busy by remember(pdf){mutableStateOf(false)}
     var error by remember(pdf){mutableStateOf(false)}
     var discard by remember(pdf){mutableStateOf(false)}
@@ -57,19 +58,24 @@ internal fun PdfDocumentEditor(pdf:NativePdfSession,count:Int,initialPage:Int,ro
     val coverMode=mode=="COVER"
     val activePage=if(coverMode)cover?.page ?: 0 else page
     val shownRotation=if(coverMode)0 else rotation
-    val area=(if(coverMode)cover?.crop ?: PdfCrop() else crops[page] ?: PdfCrop()).rotated(shownRotation)
-    fun setArea(next:PdfCrop){
-        val original=next.rotated(-shownRotation)
-        if(coverMode)cover=PdfCoverSpec(activePage,original)
-        else crops=applyPdfCrop(crops,setOf(page),original,count)
+    val target=pdfEditorCropTarget(mode,page,cover,rotation,cropEpoch)
+    val area=target?.let{PdfEditorCropDraft(crops,cover).area(it)} ?: PdfCrop()
+    // Read the live state at delivery, but never redirect a stale event.
+    val applyArea:(PdfEditorCropTarget,PdfCrop)->Unit={event,next->
+        if(authorized() && !busy && pick==null && !discard){
+            val live=pdfEditorCropTarget(mode,page,cover,rotation,cropEpoch)
+            val edited=PdfEditorCropDraft(crops,cover).apply(live,event,next,count)
+            crops=edited.crops;cover=edited.cover
+        }
     }
+    val setArea:(PdfCrop)->Unit={next->target?.let{applyArea(it,next)}}
     if(pick==null && !discard)AssignmentDialog(onDismissRequest=::close,expanded=true,
         title={Row(verticalAlignment=Alignment.CenterVertically){Text("Редактор PDF",Modifier.weight(1f));if(dirty)Text("Изменено",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.primary)}},
         text={
             Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(4.dp)){
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
                     listOf("CROP" to "Обрезка","PAGES" to "Страницы","COVER" to "Обложка").forEach{(key,label)->
-                        FilterChip(selected=mode==key,onClick={mode=key;precision=false;if(key=="CROP" && page in hidden)page=shown.first()},
+                        FilterChip(selected=mode==key,onClick={if(mode!=key){cropEpoch++;mode=key;precision=false;if(key=="CROP" && page in hidden)page=shown.first()}},
                             label={Text(label,maxLines=1)},enabled=!busy && (key!="COVER" || persistent),modifier=Modifier.weight(1f))
                     }
                 }
@@ -86,27 +92,30 @@ internal fun PdfDocumentEditor(pdf:NativePdfSession,count:Int,initialPage:Int,ro
                     val candidates=if(coverMode)(0 until count).toList() else shown
                     val index=candidates.indexOf(activePage).coerceAtLeast(0)
                     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
-                        IconButton(enabled=!busy && index>0,onClick={val p=candidates[index-1];if(coverMode)cover=PdfCoverSpec(p) else page=p}){Icon(Icons.Outlined.ChevronLeft,"Предыдущая страница")}
+                        IconButton(enabled=!busy && index>0,onClick={val p=candidates[index-1];cropEpoch++;if(coverMode)cover=PdfCoverSpec(p) else page=p}){Icon(Icons.Outlined.ChevronLeft,"Предыдущая страница")}
                         TextButton(enabled=!busy,onClick={pick=if(coverMode)"COVER" else "PAGE"}){Text("Страница ${activePage+1} из $count")}
-                        IconButton(enabled=!busy && index<candidates.lastIndex,onClick={val p=candidates[index+1];if(coverMode)cover=PdfCoverSpec(p) else page=p}){Icon(Icons.Outlined.ChevronRight,"Следующая страница")}
+                        IconButton(enabled=!busy && index<candidates.lastIndex,onClick={val p=candidates[index+1];cropEpoch++;if(coverMode)cover=PdfCoverSpec(p) else page=p}){Icon(Icons.Outlined.ChevronRight,"Следующая страница")}
                     }
-                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()){
-                        if(maxWidth>maxHeight*1.35f && precision){
-                            Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                                PdfCropPreview(pdf,activePage,shownRotation,area,!busy,Modifier.weight(1f).fillMaxHeight(),::setArea)
-                                Column(Modifier.weight(1f).verticalScroll(rememberScrollState())){PdfPrecision(area,::setArea)}
-                            }
-                        }else if(precision){
-                            Column(Modifier.fillMaxSize()){
-                                PdfCropPreview(pdf,activePage,shownRotation,area,!busy,Modifier.weight(1f).fillMaxWidth(),::setArea)
-                                Column(Modifier.heightIn(max=140.dp).verticalScroll(rememberScrollState())){PdfPrecision(area,::setArea)}
-                            }
-                        }else PdfCropPreview(pdf,activePage,shownRotation,area,!busy,Modifier.fillMaxSize(),::setArea)
+                    val previewTarget=requireNotNull(target)
+                    key(previewTarget){
+                        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()){
+                            if(maxWidth>maxHeight*1.35f && precision){
+                                Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                    PdfCropPreview(pdf,previewTarget,area,!busy,Modifier.weight(1f).fillMaxHeight(),applyArea)
+                                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())){PdfPrecision(area,setArea)}
+                                }
+                            }else if(precision){
+                                Column(Modifier.fillMaxSize()){
+                                    PdfCropPreview(pdf,previewTarget,area,!busy,Modifier.weight(1f).fillMaxWidth(),applyArea)
+                                    Column(Modifier.heightIn(max=140.dp).verticalScroll(rememberScrollState())){PdfPrecision(area,setArea)}
+                                }
+                            }else PdfCropPreview(pdf,previewTarget,area,!busy,Modifier.fillMaxSize(),applyArea)
+                        }
                     }
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
                         TextButton(enabled=!busy,onClick={setArea(area.copy(left=0f,right=.5f))}){Text("Левая")}
                         TextButton(enabled=!busy,onClick={setArea(area.copy(left=.5f,right=1f))}){Text("Правая")}
-                        TextButton(enabled=!busy,onClick={if(coverMode)cover=null else setArea(PdfCrop())}){Text("Сброс")}
+                        TextButton(enabled=!busy,onClick={if(coverMode){cropEpoch++;cover=null}else setArea(PdfCrop())}){Text("Сброс")}
                         IconButton(enabled=!busy,onClick={precision=!precision}){Icon(Icons.Outlined.Tune,"Точная настройка",tint=if(precision)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)}
                     }
                     if(!coverMode)OutlinedButton(enabled=!busy,onClick={pick="BATCH"},modifier=Modifier.fillMaxWidth()){Text("Применить к страницам")}
@@ -125,8 +134,8 @@ internal fun PdfDocumentEditor(pdf:NativePdfSession,count:Int,initialPage:Int,ro
             if(kind=="BATCH")setOf(page) else setOf(activePage),kind=="BATCH",authorized,onClose={pick=null},onApply={selected->
                 when(kind){
                     "BATCH"->crops=applyPdfCrop(crops,selected,area.rotated(-shownRotation),count)
-                    "COVER"->cover=PdfCoverSpec(selected.first())
-                    else->page=selected.first()
+                    "COVER"->{cropEpoch++;cover=PdfCoverSpec(selected.first())}
+                    else->{cropEpoch++;page=selected.first()}
                 }
                 pick=null
             },count=count)
@@ -173,13 +182,22 @@ private fun PdfEditorGrid(pdf:NativePdfSession,pages:List<Int>,selected:Set<Int>
     }
 }
 @Composable
-private fun PdfCropPreview(pdf:NativePdfSession,page:Int,rotation:Int,area:PdfCrop,enabled:Boolean,modifier:Modifier,onChange:(PdfCrop)->Unit){
-    var image by remember(pdf,page){mutableStateOf<Bitmap?>(null)}
+private fun PdfCropPreview(pdf:NativePdfSession,target:PdfEditorCropTarget,area:PdfCrop,enabled:Boolean,modifier:Modifier,
+    onChange:(PdfEditorCropTarget,PdfCrop)->Unit){
+    var image by remember(pdf,target.page){mutableStateOf<Bitmap?>(null)}
+    LaunchedEffect(pdf,target.page){try{image=pdf.page(target.page,1536)}catch(c:CancellationException){throw c}catch(_:Exception){}}
+    PdfCropCanvas(image,target,area,enabled,modifier,onChange)
+}
+
+/** The actual gesture surface is testable without opening a native PDF. */
+@Composable
+internal fun PdfCropCanvas(image:Bitmap?,target:PdfEditorCropTarget,area:PdfCrop,enabled:Boolean,modifier:Modifier,
+    onChange:(PdfEditorCropTarget,PdfCrop)->Unit){
+    val rotation=target.rotation
     val latest by rememberUpdatedState(area)
     val update by rememberUpdatedState(onChange)
     val accent=MaterialTheme.colorScheme.primary
-    LaunchedEffect(pdf,page){try{image=pdf.page(page,1536)}catch(c:CancellationException){throw c}catch(_:Exception){}}
-    Canvas(modifier.pointerInput(image,rotation,enabled){
+    Canvas(modifier.pointerInput(image,target,enabled){
         val b=image ?: return@pointerInput
         if(!enabled)return@pointerInput
         val turned=rotation%180!=0
@@ -202,7 +220,7 @@ private fun PdfCropPreview(pdf:NativePdfSession,page:Int,rotation:Int,area:PdfCr
                 if(!change.pressed || change.isConsumed || size!=measured)break
                 val delta=change.position-down.position
                 change.consume()
-                update(original.drag(handle,delta.x/bounds.width,delta.y/bounds.height))
+                update(target,original.drag(handle,delta.x/bounds.width,delta.y/bounds.height))
             }
         }
     }){

@@ -66,6 +66,25 @@ class PdfViewportTest {
         assertEquals(PdfCropHandle.BOTTOM,wide.handle(crop,wide.x+wide.width*.7f,wide.y+wide.height-10f,40f))
         assertNull(pdfCropPreviewBounds(40f,40f,1f,24f))
     }
+    @Test fun cropAndCoverOnSamePageNeverShareEditsOrAcceptStaleEvents(){
+        val reading=PdfEditorCropTarget(PdfEditorCropKind.READING,0,0,0)
+        val cover=PdfEditorCropTarget(PdfEditorCropKind.COVER,0,0,1)
+        val original=PdfEditorCropDraft(mapOf(0 to PdfCrop(.1f,.9f)),null)
+        val area=PdfCrop(top=.1f,bottom=.7f)
+        assertEquals(original,original.apply(cover,reading,area,3))
+        val edited=original.apply(cover,cover,area,3)
+        assertEquals(original.crops,edited.crops)
+        assertEquals(PdfCoverSpec(0,area),edited.cover)
+        assertEquals(area,edited.area(cover))
+        assertEquals(original.area(reading),edited.area(reading))
+        val back=reading.copy(epoch=2)
+        assertEquals(edited,edited.apply(back,cover,PdfCrop(),3))
+        assertEquals(edited,edited.apply(back,reading,PdfCrop(),3))
+        val next=edited.apply(back,back,PdfCrop(),3)
+        assertTrue(next.crops.isEmpty())
+        assertEquals(edited.cover,next.cover)
+        assertEquals(edited,edited.apply(null,cover,PdfCrop(),3))
+    }
     @Test fun rightHalfFitsViewportWithoutShowingLeft(){
         val g=pdfPageGeometry(400f,1200f,2f/3f,1f,PdfCrop(.5f,1f),0f,0f,true)
         assertEquals(800f,g.width,.01f);assertEquals(-400f,g.left,.01f)

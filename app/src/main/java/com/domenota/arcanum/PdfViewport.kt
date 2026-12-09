@@ -129,3 +129,32 @@ internal fun pdfPageRange(input:String,count:Int):Set<Int>?{
     }
     return result
 }
+
+// Explicit, immutable destination. Page zero in COVER is not page zero in CROP.
+internal enum class PdfEditorCropKind { READING,COVER }
+internal data class PdfEditorCropTarget(val kind:PdfEditorCropKind,val page:Int,val rotation:Int,val epoch:Int){
+    init{require(page>=0);require(rotation in setOf(0,90,180,270));require(kind!=PdfEditorCropKind.COVER || rotation==0)}
+}
+internal fun pdfEditorCropTarget(mode:String,readingPage:Int,cover:PdfCoverSpec?,rotation:Int,epoch:Int):PdfEditorCropTarget?=
+    when(mode){
+        "CROP"->PdfEditorCropTarget(PdfEditorCropKind.READING,readingPage,rotation,epoch)
+        "COVER"->PdfEditorCropTarget(PdfEditorCropKind.COVER,cover?.page ?: 0,0,epoch)
+        else->null
+    }
+internal data class PdfEditorCropDraft(val crops:Map<Int,PdfCrop>,val cover:PdfCoverSpec?){
+    fun area(target:PdfEditorCropTarget):PdfCrop=when(target.kind){
+        PdfEditorCropKind.READING->(crops[target.page] ?: PdfCrop()).rotated(target.rotation)
+        PdfEditorCropKind.COVER->cover?.takeIf{it.page==target.page}?.crop ?: PdfCrop()
+    }
+    /** A delayed event from a former tab/page/rotation is a no-op, not a write
+     * to whichever destination happens to be visible now. */
+    fun apply(current:PdfEditorCropTarget?,event:PdfEditorCropTarget,next:PdfCrop,count:Int):PdfEditorCropDraft{
+        if(current!=event)return this
+        require(event.page in 0 until count)
+        val original=next.rotated(-event.rotation)
+        return when(event.kind){
+            PdfEditorCropKind.READING->copy(crops=applyPdfCrop(crops,setOf(event.page),original,count))
+            PdfEditorCropKind.COVER->copy(cover=PdfCoverSpec(event.page,original))
+        }
+    }
+}

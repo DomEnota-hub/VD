@@ -72,7 +72,7 @@ case "$stage" in
     if [[ "$tier" == pdf-catalog ]]; then
       "${gradle[@]}" -ParcanumLocalRobolectric=true -ParcanumPreparedRobolectric=true :app:testDebugUnitTest --tests com.domenota.arcanum.PdfViewportTest --tests com.domenota.arcanum.AssignmentDialogLayoutTest --tests com.domenota.arcanum.ImportAutoTagSelectionTest --tests com.domenota.arcanum.ImportIngressTest --tests com.domenota.arcanum.ImportSourcesTest --tests com.domenota.arcanum.PrivatePhotosTest
     elif [[ "$tier" == pdf-handles ]]; then
-      "${gradle[@]}" -ParcanumLocalRobolectric=true -ParcanumPreparedRobolectric=true :app:testDebugUnitTest --tests com.domenota.arcanum.PdfViewportTest
+      "${gradle[@]}" -ParcanumLocalRobolectric=true -ParcanumPreparedRobolectric=true :app:testDebugUnitTest --tests com.domenota.arcanum.PdfViewportTest --tests com.domenota.arcanum.PdfCropRoutingUiTest
     elif [[ "$tier" == device-fixes ]]; then
       "${gradle[@]}" -ParcanumLocalRobolectric=true -ParcanumPreparedRobolectric=true :app:testDebugUnitTest --tests com.domenota.arcanum.PdfViewportTest --tests com.domenota.arcanum.LocalSeekTraceTest --tests com.domenota.arcanum.ImportAutoTagSelectionTest --tests com.domenota.arcanum.ImportResultDetailsTest --tests com.domenota.arcanum.AssignmentDialogLayoutTest --tests com.domenota.arcanum.VideoScrubPolicyTest --tests com.domenota.arcanum.VideoGesturePolicyTest --tests com.domenota.arcanum.DiagnosticJournalTest
     elif [[ "$tier" == pdf-edit-preview ]]; then
