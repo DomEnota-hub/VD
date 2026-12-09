@@ -61,8 +61,9 @@ abstract class AnnotationDao {
         requireCatalogAccess(authorized)
     }
     @Transaction
-    open suspend fun savePdfPosition(id: String,page: Int,pageCount: Int,offset: Float,zoom: Float,now: Long,authorized: () -> Boolean,panX: Float=0f,panY: Float=0f,presentation:PdfDocumentPresentation?=null,rememberScale:Boolean=true) {
-        requireCatalogAccess(authorized);require(active(id)?.kind=="PDF")
+    open suspend fun savePdfPosition(id: String,page: Int,pageCount: Int,offset: Float,zoom: Float,now: Long,authorized: () -> Boolean,panX: Float=0f,panY: Float=0f,presentation:PdfDocumentPresentation?=null,rememberScale:Boolean=true,expectedSha:String?=null) {
+        requireCatalogAccess(authorized);val current=requireNotNull(active(id));require(current.kind=="PDF")
+        if(expectedSha!=null)check(current.sha256==expectedSha && (current.pageCount==null || current.pageCount==pageCount)){"PDF_VIEWER_SOURCE_CHANGED"}
         require(panX.isFinite() && panY.isFinite() && panX in -1f..1f && panY in -1f..1f)
         require(page in 0 until pageCount && offset.isFinite() && offset in 0f..1f && zoom.isFinite() && zoom in 1f..5f)
         val old=viewState(id) ?: ViewStateEntity(id)

@@ -44,6 +44,9 @@ import kotlin.math.*
 internal fun PrivatePdfViewer(item: MediaEntity,authorized: ()->Boolean,onClose: ()->Unit,onInfo: ()->Unit,
     catalog: CatalogDatabase?=null,initialBookmark: PdfBookmarkEntity?=null) {
     val context=LocalContext.current;val scope=rememberCoroutineScope()
+    val notices=LocalArcanumNotices.current
+    var rewriteRetired by remember(item.id){mutableStateOf(false)}
+    var rewriteRunning by remember(item.id){mutableStateOf(false)}
     val prefs=remember {context.getSharedPreferences("pdf_display",android.content.Context.MODE_PRIVATE)}
     val rememberPolicy=remember(item.id){PdfRememberPolicy.read(prefs)}
     val defaults=remember(item.id){pdfDefaults(prefs)}
@@ -157,9 +160,9 @@ internal fun PrivatePdfViewer(item: MediaEntity,authorized: ()->Boolean,onClose:
     }
     // Scale and lateral alignment belong to the reading session, not a single list item.
     suspend fun savePosition() {
-        if(catalog!=null && item.trashedAt==null && pages>0 && authorized() && restored && !repositioning){
+        if(catalog!=null && item.trashedAt==null && pages>0 && authorized() && restored && !repositioning && !rewriteRetired){
             val presentation=rememberPolicy.merge(savedPresentation,PdfDocumentPresentation(horizontal,night,rotation,horizontalLocked))
-            catalog.annotationDao().savePdfPosition(item.id,current.coerceIn(0,pages-1),pages,fraction,zoom,System.currentTimeMillis(),authorized,pan.x,pan.y,presentation,rememberPolicy.enabled && rememberPolicy.scale)
+            catalog.annotationDao().savePdfPosition(item.id,current.coerceIn(0,pages-1),pages,fraction,zoom,System.currentTimeMillis(),authorized,pan.x,pan.y,presentation,rememberPolicy.enabled && rememberPolicy.scale,expectedSha=item.sha256)
             if(presentation!=null)savedPresentation=presentation
         }
     }
@@ -187,7 +190,7 @@ internal fun PrivatePdfViewer(item: MediaEntity,authorized: ()->Boolean,onClose:
         val targetState=if(horizontal)row else list
         scope.launch{reanchor(anchor,visiblePages,targetState)}
     }
-    fun close() {scope.launch {try {savePosition()} catch(c: CancellationException) {throw c} catch(_: Exception) {} finally {onClose()}}}
+    fun close() {if(!rewriteRunning)scope.launch {try {savePosition()} catch(c: CancellationException) {throw c} catch(_: Exception) {} finally {onClose()}}}
     fun go(page: Int,offset: Float=0f,nextZoom: Float=zoom,nextPan: Offset=pan) {
         if(!authorized() || page !in 0 until pages)return
         if(page in hiddenPages){hiddenTarget=page;pageEditError=false;sheet=null;return}
@@ -208,7 +211,7 @@ internal fun PrivatePdfViewer(item: MediaEntity,authorized: ()->Boolean,onClose:
         state.scrollToItem(pdfVisibleIndex(nextVisible,anchor))
     }
     ProtectedFullscreenWindow(onDismissRequest=::close,immersive=true) {
-        BackHandler {if(selectingText)stopSelection() else close()}
+        BackHandler {if(!rewriteRunning){if(selectingText)stopSelection() else close()}}
         val view=LocalView.current;val window=(view.parent as? DialogWindowProvider)?.window
         DisposableEffect(window,controls) {
             val bars=window?.let {WindowInsetsControllerCompat(it,it.decorView)}
@@ -236,6 +239,7 @@ internal fun PrivatePdfViewer(item: MediaEntity,authorized: ()->Boolean,onClose:
                     ErrorNotice("Не удалось открыть PDF. Файл сохранён.")
                     CatalogAction(Icons.Outlined.Refresh,"Повторить"){attempt++};CatalogAction(Icons.Outlined.ArrowBack,"Назад",onClick=::close)
                 }
+                rewriteRetired->Text("Сохраняем документ…",Modifier.align(Alignment.Center),color=Color.White)
                 pdf==null || pages==0->Text("Открываем PDF…",Modifier.align(Alignment.Center),color=Color.White)
                 else->{
                     val viewportHeight=with(LocalDensity.current) {LocalConfiguration.current.screenHeightDp.dp.toPx().roundToInt()}
@@ -253,7 +257,7 @@ internal fun PrivatePdfViewer(item: MediaEntity,authorized: ()->Boolean,onClose:
                     else LazyColumn(state=list,modifier=Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)) {items(visiblePages.size,key={visiblePages[it]}){slot->content(visiblePages[slot])}}
                 }
             }
-            if(controls) Column(Modifier.matchParentSize().safeDrawingPadding()) {
+            if(controls && !rewriteRetired) Column(Modifier.matchParentSize().safeDrawingPadding()) {
                 Surface(color=MaterialTheme.colorScheme.surface.copy(alpha=.95f)) {
                     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                         IconButton(onClick=::close) {Icon(Icons.Default.ArrowBack,"Назад")}
@@ -323,6 +327,7 @@ internal fun PrivatePdfViewer(item: MediaEntity,authorized: ()->Boolean,onClose:
         val pdf=session
         if(pdf!=null && pages>0 && restored && sheet in setOf("CROP","PAGE_EDIT","COVER"))PdfDocumentEditor(pdf,pages,current,rotation,pageCrops,hiddenPages,coverSpec,
             initialMode=when(sheet){"PAGE_EDIT"->"PAGES";"COVER"->"COVER";else->"CROP"},authorized=authorized,persistent=catalog!=null && item.trashedAt==null,onClose={sheet=null},
+            onPhysicalEdit=if(catalog!=null && item.trashedAt==null && item.sha256!=null && item.pageCount==pages && pages in 1..20000){{stopSelection();sheet="PHYSICAL"}}else null,
             onSave={nextCrops,nextHidden,nextCover->
                 val anchor=pdfEditAnchor(pages,current,fraction,hiddenPages,nextHidden,pageCrops[current] ?: PdfCrop(),nextCrops[current] ?: PdfCrop())
                 requireCatalogAccess(authorized)
@@ -345,6 +350,28 @@ internal fun PrivatePdfViewer(item: MediaEntity,authorized: ()->Boolean,onClose:
                 if(anchor!=null)reanchor(anchor,pdfVisiblePages(pages,nextHidden),if(horizontal)row else list)
                 sheet=null
             })
+        if(pdf!=null && catalog!=null && sheet=="PHYSICAL" && item.sha256!=null && pages>0){
+            PdfPhysicalEditor(pdf,item,pages,catalog,authorized,onClose={sheet="PAGE_EDIT"},
+                onReplace={plan->
+                    rewriteRunning=true
+                    try{
+                        PdfRewriteCoordinator(context,catalog,authorized).replace(item.id,plan){
+                            withContext(Dispatchers.Main.immediate){
+                                requireCatalogAccess(authorized)
+                                savePosition()
+                                rewriteRetired=true
+                            }
+                            pdf.closeAndJoin()
+                        }
+                        if(authorized()){notices?.show("PDF сохранён");onClose()}
+                    }catch(c:CancellationException){throw c}
+                    catch(error:Exception){
+                        if(rewriteRetired){
+                            if(authorized()){notices?.show("Сохранение прервано. Откройте PDF заново.",true);onClose()}
+                        }else throw error
+                    }finally{rewriteRunning=false}
+                })
+        }
         hiddenTarget?.let{target->
             ArcanumAlertDialog(onDismissRequest={if(!pageEditBusy)hiddenTarget=null},
                 title={Text("Страница ${target+1} скрыта")},

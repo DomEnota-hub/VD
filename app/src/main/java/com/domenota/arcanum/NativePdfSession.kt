@@ -43,12 +43,16 @@ internal class NativePdfSession private constructor(private val engine: PdfEngin
     }
     suspend fun tile(index: Int,width: Int,height: Int,fullWidth: Int,fullHeight: Int,x: Int,y: Int): Bitmap=
         read {it.renderTile(index,width,height,fullWidth,fullHeight,x,y,false)}
-    fun close() {
-        if(!closed.compareAndSet(false,true))return
+    private var closeJob: Job?=null
+    @Synchronized private fun beginClose():Job {
+        closeJob?.let{return it}
+        closed.set(true)
         cache.evictAll()
-        // Cleanup only, no reads/exports after lock. Never block gate rendering on JNI.
-        closer.launch {mutex.withLock {engine.close()}}
+        // Cleanup only; the physical editor awaits this exact job before swapping.
+        return closer.launch {mutex.withLock {engine.close()}}.also{closeJob=it}
     }
+    fun close() {beginClose()}
+    suspend fun closeAndJoin() {beginClose().join()}
     companion object {
         private val closer=CoroutineScope(SupervisorJob()+Dispatchers.IO)
         suspend fun open(context: Context,item: MediaEntity,password: String?,authorized: ()->Boolean): NativePdfSession=withContext(Dispatchers.IO) {

@@ -38,7 +38,8 @@ import kotlin.math.roundToInt
 internal fun PdfDocumentEditor(pdf:NativePdfSession,count:Int,initialPage:Int,rotation:Int,
     initialCrops:Map<Int,PdfCrop>,initialHidden:Set<Int>,initialCover:PdfCoverSpec?,
     initialMode:String,authorized:()->Boolean,persistent:Boolean,onClose:()->Unit,
-    onSave:suspend(Map<Int,PdfCrop>,Set<Int>,PdfCoverSpec?)->Unit){
+    onSave:suspend(Map<Int,PdfCrop>,Set<Int>,PdfCoverSpec?)->Unit,
+    onPhysicalEdit:(()->Unit)?=null){
     var crops by remember(pdf){mutableStateOf(initialCrops)}
     var hidden by remember(pdf){mutableStateOf(initialHidden)}
     var cover by remember(pdf){mutableStateOf(initialCover)}
@@ -87,6 +88,9 @@ internal fun PdfDocumentEditor(pdf:NativePdfSession,count:Int,initialPage:Int,ro
                     }
                     PdfEditorGrid(pdf,(0 until count).toList(),hidden,!busy,Modifier.weight(1f),hiddenMode=true){p->
                         if(p in hidden)hidden=hidden-p else if(hidden.size<count-1)hidden=hidden+p
+                    }
+                    if(onPhysicalEdit!=null)OutlinedButton(enabled=!busy && !dirty && authorized(),onClick=onPhysicalEdit,modifier=Modifier.fillMaxWidth()){
+                        Icon(Icons.Outlined.Edit,null,Modifier.size(18.dp));Spacer(Modifier.width(6.dp));Text("Изменить сам PDF")
                     }
                 }else{
                     val candidates=if(coverMode)(0 until count).toList() else shown
