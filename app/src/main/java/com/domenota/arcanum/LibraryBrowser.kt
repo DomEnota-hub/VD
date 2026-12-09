@@ -5,7 +5,6 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.foundation.layout.*
@@ -165,8 +164,6 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     var initialResolved by remember(session,query){mutableStateOf(false)}
     var jumpRevision by remember(query){mutableIntStateOf(0)}
     var calendarBounds by remember(query){mutableStateOf<Pair<java.time.LocalDate,java.time.LocalDate>?>(null)}
-    var navTotal by remember(query){mutableIntStateOf(0)}
-    var navRank by remember(query){mutableIntStateOf(0)}
     val gridNavigator=remember(catalog,isAuthorized){LibraryNavigator(catalog,isAuthorized)}
     fun navDate(row:MediaEntity):Long=if(query.sort==LibrarySort.CREATED)row.createdAt ?: row.addedAt else if(query.scope==LibraryScope.TRASH)row.trashedAt ?: row.addedAt else row.addedAt
     fun jumpRank(index:Int){scope.launch{try{requireCatalogAccess(isAuthorized);val target=gridNavigator.at(query,index) ?: return@launch;requireCatalogAccess(isAuthorized);if(latestQuery!=query)return@launch;anchor=index to target.id;jumpRevision++}catch(c:CancellationException){throw c}catch(_:Exception){error=true}}}
@@ -194,29 +191,55 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     }
     val flow = remember(catalog, query,jumpRevision,initialResolved) {
         if(!initialResolved) kotlinx.coroutines.flow.flowOf(androidx.paging.PagingData.empty<MediaEntity>()) else
-        Pager(PagingConfig(pageSize = 60, prefetchDistance = 12, enablePlaceholders = false,
+        Pager(PagingConfig(pageSize = 60, prefetchDistance = 12, enablePlaceholders = true,
             maxSize = 240),initialKey=anchor?.first) {
             catalog.mediaDao().libraryPages(query.build())
         }.flow
     }
     val media = flow.collectAsLazyPagingItems()
-    LaunchedEffect(query,media,media.loadState.refresh,jumpRevision){
-        if(!isAuthorized() || !initialResolved)return@LaunchedEffect
-        try{val count=catalog.mediaDao().libraryCount(query.build(count=true));requireCatalogAccess(isAuthorized);navTotal=count}catch(c:CancellationException){throw c}catch(_:Exception){navTotal=0;return@LaunchedEffect}
-        if(media.loadState.refresh is LoadState.NotLoading){anchor?.let{target->val i=media.itemSnapshotList.items.indexOfFirst{it.id==target.second};if(i>=0){gridState.scrollToItem(i,if(restoring)restoreOffset else 0);navRank=target.first;anchor=null;restoring=false}else if(restoring){anchor=null;restoring=false}}}
+    // Room offset paging with placeholders exposes absolute catalog indices,
+    // including unloaded/dropped windows. Never count/rank the database on each scroll.
+    val navTotal=media.itemCount
+    val navProgress by remember(media,gridState,feed,seriesContext,columns){
+        derivedStateOf {
+            val first=gridState.firstVisibleItemIndex
+            val height=gridState.layoutInfo.visibleItemsInfo.firstOrNull{it.index==first}?.size?.height ?: 0
+            galleryScrollProgress(media.itemCount,first,gridState.firstVisibleItemScrollOffset,height,
+                if(feed || seriesContext)1 else columns,gridState.canScrollForward,gridState.canScrollBackward)
+        }
     }
-    LaunchedEffect(session,query,media,restoring){
-        if(!restoring)snapshotFlow{
+    LaunchedEffect(query,media,media.loadState.refresh,media.itemSnapshotList,jumpRevision){
+        if(!isAuthorized() || !initialResolved || media.loadState.refresh !is LoadState.NotLoading)return@LaunchedEffect
+        anchor?.let{target->
+            val snapshot=media.itemSnapshotList
+            val local=snapshot.items.indexOfFirst{it.id==target.second}
+            if(local>=0){
+                gridState.scrollToItem(snapshot.placeholdersBefore+local,if(restoring)restoreOffset else 0)
+                anchor=null;restoring=false
+            }else if(media.itemCount==0){
+                anchor=null;restoring=false
+            }else if(target.first in 0 until media.itemCount){
+                // If the target was deleted while resolving, use its nearest
+                // surviving absolute slot once the replacement window arrives.
+                val row=media.peek(target.first)
+                if(row!=null){
+                    gridState.scrollToItem(target.first,if(restoring)restoreOffset else 0)
+                    anchor=null;restoring=false
+                }
+            }else{
+                gridState.scrollToItem((media.itemCount-1).coerceAtLeast(0))
+                anchor=null;restoring=false
+            }
+        }
+    }
+    LaunchedEffect(session,query,media,restoring,anchor){
+        if(!restoring && anchor==null)snapshotFlow{
             if(media.loadState.refresh is LoadState.NotLoading && media.itemCount>0 && gridState.layoutInfo.totalItemsCount>0){
                 val i=gridState.firstVisibleItemIndex
-                if(i in 0 until media.itemCount)media.peek(i)?.let{it.id to gridState.firstVisibleItemScrollOffset}else null
+                if(i in 0 until media.itemCount)media.peek(i)?.let{Triple(it.id,i,gridState.firstVisibleItemScrollOffset)}else null
             }else null
-        }.collect{if(it!=null){session.firstId=it.first;session.firstOffset=it.second}}
+        }.collect{if(it!=null && isAuthorized()){session.firstId=it.first;session.firstIndex=it.second;session.firstOffset=it.third}}
     }
-    LaunchedEffect(query,media,gridState){snapshotFlow{val i=gridState.firstVisibleItemIndex;if(i in 0 until media.itemCount)media.peek(i) else null}.collectLatest {row->
-        delay(100)
-        if(row!=null && isAuthorized())try{val pos=gridNavigator.position(query,row);if(isAuthorized() && latestQuery==query){navRank=(pos.first-1).coerceAtLeast(0);navTotal=pos.second;if(!restoring && pos.first>0 && session.firstId==row.id)session.firstIndex=pos.first-1}}catch(c:CancellationException){throw c}catch(_:Exception){}
-    }}
     LaunchedEffect(query) {rangeMode=false;rangeAnchor=null;previewId=null}
     LaunchedEffect(selecting,viewing,selected,showFilters,editing,coverTarget,previewEnabled,annotationResults){if(selecting || viewing!=null || selected!=null || showFilters || editing!=null || coverTarget!=null || !previewEnabled || annotationResults)previewId=null}
     LaunchedEffect(gridState,previewId){snapshotFlow{gridState.isScrollInProgress to gridState.layoutInfo.visibleItemsInfo.map{it.key}}.collect{(moving,keys)->val active=previewId;if(moving || (active!=null && keys.none{it==active}))previewId=null}}
@@ -508,10 +531,22 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                             }
                         }
                     }
+                }else{
+                    // Nonzero geometry prevents composing the entire unloaded
+                    // catalog while Paging resolves the visible rows.
+                    Card(shape=RoundedCornerShape(14.dp)){
+                        if(seriesContext)Box(Modifier.fillMaxWidth().height(80.dp))
+                        else Column(Modifier.fillMaxWidth()){
+                            Box(Modifier.fillMaxWidth().aspectRatio(if(feed)1f else 1.6f))
+                            if(if(feed)feedLabels else labels)Spacer(Modifier.height(if(feed)48.dp else 28.dp))
+                        }
+                    }
                 }
             }
         }
-        GalleryFastScrollLane(navTotal,navRank,gridState.isScrollInProgress,!selecting && isAuthorized(),labelFor={i->gridNavigator.at(query,i)?.let{galleryDateText(navDate(it))}},onCommit=::jumpRank)
+        GalleryFastScrollLane(navTotal,galleryRank(navProgress,navTotal),gridState.isScrollInProgress,!selecting && !restoring && isAuthorized(),
+            labelFor={i->gridNavigator.at(query,i)?.let{galleryDateText(navDate(it))}},onCommit=::jumpRank,
+            liveProgress=navProgress,pendingRank=anchor?.first)
         }
     }
         if(section==LibraryScope.TRASH) {

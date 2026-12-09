@@ -46,6 +46,20 @@ class LibraryPagingTest {
         assertEquals(listOf("item1", "item0"), last.data.map { it.id })
         assertNull(last.nextKey)
     }
+    @Test fun placeholderCountsKeepAbsolutePositionsAcrossRefreshAndAppend()=runBlocking{
+        repeat(30){db.mediaDao().insert(row(it))}
+        val source=db.mediaDao().libraryPages(LibraryQuery().build())
+        val result=withContext(Dispatchers.IO){source.load(PagingSource.LoadParams.Refresh(12,6,true))}
+        assertTrue(result is PagingSource.LoadResult.Page)
+        val middle=result as PagingSource.LoadResult.Page<Int,MediaEntity>
+        assertEquals(12,middle.itemsBefore)
+        assertEquals(12,middle.itemsAfter)
+        assertEquals("item17",middle.data.first().id)
+        assertEquals(30,middle.itemsBefore+middle.data.size+middle.itemsAfter)
+        val next=withContext(Dispatchers.IO){source.load(PagingSource.LoadParams.Append(requireNotNull(middle.nextKey),6,true))}
+        assertTrue(next is PagingSource.LoadResult.Page)
+        assertEquals("item11",(next as PagingSource.LoadResult.Page<Int,MediaEntity>).data.first().id)
+    }
     @Test fun favoriteMutationInvalidatesLoadedSourceAndNewQuerySeesTrashChange() = runBlocking {
         db.mediaDao().insert(row(1))
         val query = LibraryQuery(scope = LibraryScope.FAVORITES)

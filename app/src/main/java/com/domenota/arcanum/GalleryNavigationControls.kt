@@ -19,6 +19,14 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 internal fun galleryRank(fraction:Float,count:Int):Int=if(count<=1)0 else (fraction.coerceIn(0f,1f)*(count-1)).roundToInt()
+/** Continuous progress from absolute Paging indices; no I/O, even during a fling. */
+internal fun galleryScrollProgress(total:Int,first:Int,offset:Int,rowHeight:Int,columns:Int,
+    canForward:Boolean,canBackward:Boolean):Float{
+    if(total<=1 || !canBackward)return 0f
+    if(!canForward)return 1f
+    val within=if(rowHeight>0)offset.toFloat().div(rowHeight).coerceIn(0f,1f) else 0f
+    return ((first.coerceIn(0,total-1)+within*columns.coerceAtLeast(1))/(total-1)).coerceIn(0f,1f)
+}
 internal fun galleryDay(ms:Long):LocalDate=Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalDate()
 internal fun galleryDateText(ms:Long):String=galleryDay(ms).format(DateTimeFormatter.ofPattern("d MMM yyyy",Locale("ru")))
 internal fun galleryDayBounds(day:LocalDate):Pair<Long,Long> {
@@ -43,7 +51,8 @@ internal fun galleryDayBounds(day:LocalDate):Pair<Long,Long> {
 /** Dedicated lane; only a deliberate drag changes rank. Actual database position
  * is resolved asynchronously, never inferred from the number of loaded tiles. */
 @Composable internal fun GalleryFastScrollLane(total:Int,rank:Int,scrolling:Boolean,enabled:Boolean,
-    modifier:Modifier=Modifier,labelFor:suspend (Int)->String?,onCommit:(Int)->Unit) {
+    modifier:Modifier=Modifier,labelFor:suspend (Int)->String?,onCommit:(Int)->Unit,
+    liveProgress:Float?=null,pendingRank:Int?=null) {
     if(total<=1 || !enabled)return
     var dragging by remember {mutableStateOf(false)}
     var target by remember {mutableIntStateOf(0)}
@@ -51,7 +60,7 @@ internal fun galleryDayBounds(day:LocalDate):Pair<Long,Long> {
     var visible by remember {mutableStateOf(false)}
     val latestCommit by rememberUpdatedState(onCommit)
     val latestLabel by rememberUpdatedState(labelFor)
-    LaunchedEffect(scrolling,dragging){if(scrolling || dragging)visible=true else {delay(900);visible=false}}
+    LaunchedEffect(scrolling,dragging,pendingRank){if(scrolling || dragging || pendingRank!=null)visible=true else {delay(900);visible=false}}
     LaunchedEffect(dragging,target){if(dragging){delay(100);label=try{latestLabel(target)}catch(c:kotlinx.coroutines.CancellationException){throw c}catch(_:Exception){null}}else label=null}
     BoxWithConstraints(modifier.width(18.dp).fillMaxHeight().semantics {
         contentDescription="Быстрая прокрутка"
@@ -75,7 +84,11 @@ internal fun galleryDayBounds(day:LocalDate):Pair<Long,Long> {
             }finally{dragging=false}
         }
     },contentAlignment=Alignment.TopCenter) {
-        val fraction=(if(dragging)target else rank).coerceIn(0,total-1).toFloat()/(total-1)
+        val fraction=when{
+            dragging->target.coerceIn(0,total-1).toFloat()/(total-1)
+            pendingRank!=null->pendingRank.coerceIn(0,total-1).toFloat()/(total-1)
+            else->liveProgress?.coerceIn(0f,1f) ?: rank.coerceIn(0,total-1).toFloat()/(total-1)
+        }
         if(visible || dragging) {
             val thumb=40.dp.coerceAtMost(maxHeight)
             val travel=(maxHeight-thumb).coerceAtLeast(0.dp)
