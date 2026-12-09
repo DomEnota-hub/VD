@@ -386,9 +386,17 @@ private fun GalleryTile(source: ImportSource, selected: Boolean, enabled: Boolea
     // Reset immediately when identity changes; the old image must not label a new item.
     var pixels by remember(source.uri){mutableStateOf(0)}
     val bucket=galleryThumbnailBucket(pixels)
-    var bitmap by remember(source.uri, loader) { mutableStateOf<android.graphics.Bitmap?>(null) }
-    LaunchedEffect(source.uri, source.size, loader, bucket,pixels>0) {
-        if(pixels>0)bitmap = loader?.load(source,bucket)
+    var bitmap by remember(source, loader) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    LaunchedEffect(source,loader,bucket,pixels>0,enabled) {
+        if(pixels>0 && enabled && loader!=null){
+            // A transient provider miss should not leave a visible tile blank.
+            // Delay happens outside the shared decoder permits and is cancellable.
+            for(attempt in 0 until 2){
+                if(attempt>0)kotlinx.coroutines.delay(250)
+                val ready=loader.load(source,bucket)
+                if(ready!=null){bitmap=ready;break}
+            }
+        }
     }
     Card(Modifier.fillMaxWidth().semantics { this.selected = selected; contentDescription = source.name }
         .clickable(enabled = enabled, role = Role.Checkbox, onClick = onClick),

@@ -1,3 +1,8 @@
+# 10.12.2026 — combined candidate ready for targeted checks
+Gallery grid now resets previews on full source identity, pauses loading during import, retains an existing preview across a failed resize, and retries one transient miss outside decoder permits. Gallery cache key is a typed source+size key, not concatenated strings. PDF workspaces reclaim only recognized generated snapshots and PDFBox scratch files under the private stage gate, including abandoned prior operations; unknown entries and the durable replacement journal are untouched. Added cleanup and independent extraction DAO fixtures. The agreed source package is ready for its single combined pdf-catalog Build/Core/App verification. No full/emulator run, no release/signing; actual results must be read from CI, and visual/device acceptance remains outstanding.
+
+---
+
 # 10.12.2026 — targeted qualification coverage
 Source audit identified missing new module/tests in the existing pdf-catalog profile and core/pdf offline SDK setup. Corrected exact targeted Core/App test lists, added UI semantics/48dp reachability and count-state fixture, and added release dependency inventory assertions. Provider thumbnail helper API29 annotation and PDF source-list retry state corrected. No tests executed, no APK or release. Latest agreed physical scope is delete/reorder/extract/merge; physical CropBox rewrite is not part of this package, and reversible reading/cover crop remains independent. Earlier visual proposal for a thumbnail-recovery organization category is not a confirmed final-stage requirement; do not mislabel absent expendable cache entries as failed thumbnails. Exact visual mockup assets unavailable in this session; source-level compact design is not pixel or device acceptance.
 

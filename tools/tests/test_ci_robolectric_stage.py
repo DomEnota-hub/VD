@@ -67,7 +67,7 @@ class CiRobolectricStageTest(unittest.TestCase):
                       "PdfReplacementJournalTest", ":core:pdf:testDebugUnitTest", "PdfObjectWriterTest")),
             ("App", ("ThumbnailRequestLocksTest", "PdfPhysicalEditPlanTest",
                      "PdfPageOutputVerificationTest", "PdfCropRoutingUiTest",
-                     "PdfReaderToolbarsTest", "CatalogRuleControlsTest")),
+                     "PdfReaderToolbarsTest", "CatalogRuleControlsTest", "PdfStagingCleanupTest")),
         ):
             with self.subTest(stage=stage):
                 result, calls = self.run_stage(stage, shared=True, tier="pdf-catalog")

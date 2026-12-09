@@ -67,6 +67,9 @@ internal class PdfEditWorkspace(context: Context, private val catalog: CatalogDa
                 if (!root.isDirectory) root.mkdir()
                 check(root.isDirectory && root.canonicalFile == root.absoluteFile &&
                     Files.isDirectory(root.toPath(), NOFOLLOW_LINKS)) { "PDF_EDIT_STAGE_PATH" }
+                // The gate excludes active workspaces; recover abandoned copies
+                // before reserving space. Never visit catalog-owned storage.
+                cleanupPdfEditStages(root)
                 check(root.usableSpace >= Math.addExact(Math.multiplyExact(bytes, 3L), RESERVE)) { "PDF_EDIT_SPACE" }
                 val directory = Files.createTempDirectory(root.toPath(), "edit-").toFile()
                 val snapshots = linkedMapOf<String, File>()
@@ -121,6 +124,7 @@ internal class PdfEditWorkspace(context: Context, private val catalog: CatalogDa
                     // unknown entries and never touch catalog-owned originals.
                     for (file in created.asReversed()) if (regular(file)) file.delete()
                     directory.delete()
+                    cleanupPdfEditStages(root)
                 }
             }
         }
@@ -190,6 +194,34 @@ internal class PdfEditWorkspace(context: Context, private val catalog: CatalogDa
             checkAccess()
             check(file.length() == count)
             return count to hex(digest.digest())
+        }
+    }
+}
+
+/** Cleanup is restricted to the private stage root and generated file names.
+ * Called only while the workspace gate is held. Unknown files, directories and
+ * symbolic links are preserved; the durable replacement journal is elsewhere. */
+internal fun cleanupPdfEditStages(root:File) {
+    if(root.name!="pdf-edit-stage" || !runCatching {
+            root.canonicalFile==root.absoluteFile && Files.isDirectory(root.toPath(),NOFOLLOW_LINKS)
+        }.getOrDefault(false))return
+    val directories=root.listFiles() ?: return
+    for(directory in directories){
+        runCatching {
+            if(!directory.name.matches(Regex("edit-[0-9]+")) ||
+                directory.canonicalFile!=directory.absoluteFile ||
+                !Files.isDirectory(directory.toPath(),NOFOLLOW_LINKS))return@runCatching
+            val files=directory.listFiles() ?: return@runCatching
+            fun owned(file:File)=
+                (file.name=="candidate.pdf" || file.name.matches(Regex("source-[0-9]+\\.pdf")) ||
+                    file.name.matches(Regex("PDFBox[0-9]+\\.tmp"))) &&
+                file.parentFile==directory && file.canonicalFile==file.absoluteFile &&
+                Files.isRegularFile(file.toPath(),NOFOLLOW_LINKS)
+            if(!files.all(::owned))return@runCatching
+            for(file in files){
+                if(!owned(file) || !file.delete())return@runCatching
+            }
+            directory.delete()
         }
     }
 }

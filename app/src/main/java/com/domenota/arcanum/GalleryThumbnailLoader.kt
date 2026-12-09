@@ -30,18 +30,19 @@ internal class GalleryThumbnailLoader(context: Context, private val isAuthorized
     private val permits = Semaphore(3)
     private val requestLocks = ThumbnailRequestLocks()
     private val cacheEpoch = java.util.concurrent.atomic.AtomicLong()
-    private val cache = object : LruCache<String, Bitmap>(12 * 1024 * 1024) {
-        override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
+    private data class CacheKey(val source:ImportSource,val side:Int)
+    private val cache = object : LruCache<CacheKey, Bitmap>(12 * 1024 * 1024) {
+        override fun sizeOf(key: CacheKey, value: Bitmap): Int = value.allocationByteCount
     }
 
     suspend fun load(source: ImportSource, measuredPixels:Int=192): Bitmap? {
         val side=galleryThumbnailBucket(measuredPixels)
-        val key="${source.uri}|${source.kind}|${source.size}|${source.name}|$side"
+        val key=CacheKey(source,side)
         if (!isAuthorized()) return null
         val epoch = cacheEpoch.get()
         fun valid() = isAuthorized() && cacheEpoch.get() == epoch
         cache.get(key)?.let { if (valid()) return it }
-        return requestLocks.forKey(key).withLock {
+        return requestLocks.forKey(key.toString()).withLock {
             currentCoroutineContext().ensureActive()
             if (!valid()) return@withLock null
             cache.get(key)?.let { return@withLock it }
@@ -51,7 +52,7 @@ internal class GalleryThumbnailLoader(context: Context, private val isAuthorized
             cache.get(key)?.let { return@withPermit it }
             val bitmap = try {
                 withContext(Dispatchers.IO) {
-                    if (!isAuthorized()) null
+                    if (!valid()) null
                     else {
                         // Propagate cancellation to the provider when a row leaves composition or import starts.
                         val uri=Uri.parse(source.uri)
