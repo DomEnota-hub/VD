@@ -53,6 +53,15 @@ interface MediaDao {
         AND NOT EXISTS(SELECT 1 FROM private_removals r WHERE r.mediaId=media.id AND r.state='PENDING')""")
     suspend fun updatePdfCover(id:String,sha:String?,size:Long,expected:Long,spec:String?):Int
 
+    @Query("""UPDATE media SET continueHidden=:hidden WHERE id=:id AND trashedAt IS NULL
+        AND kind IN ('VIDEO','PDF') AND continueHidden!=:hidden""")
+    suspend fun setContinueHidden(id:String,hidden:Boolean):Int
+
+    @Query("""UPDATE media SET continueHidden=1 WHERE trashedAt IS NULL AND continueHidden=0
+        AND ((kind='VIDEO' AND positionMs>0 AND NOT EXISTS(SELECT 1 FROM view_states v WHERE v.mediaId=media.id AND v.watched=1))
+        OR (kind='PDF' AND (positionMs>0 OR EXISTS(SELECT 1 FROM view_states v WHERE v.mediaId=media.id AND v.pdfPage>0))))""")
+    suspend fun clearContinueList():Int
+
     @Query("UPDATE media SET favorite = :favorite WHERE id = :id AND trashedAt IS NULL")
     suspend fun setActiveFavorite(id: String, favorite: Boolean): Int
 }

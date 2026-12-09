@@ -32,5 +32,6 @@ data class MediaEntity(
     val coverTimeMs:Long?=null,
     @androidx.room.ColumnInfo(defaultValue="0") val coverRevision:Long=0L,
     val previewPlan:String?=null,
-    val pdfCoverSpec:String?=null
+    val pdfCoverSpec:String?=null,
+    @androidx.room.ColumnInfo(defaultValue="0") val continueHidden:Boolean=false
 )

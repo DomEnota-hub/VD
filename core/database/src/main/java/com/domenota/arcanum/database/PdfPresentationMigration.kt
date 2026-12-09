@@ -14,6 +14,7 @@ val MIGRATION_11_12=object:Migration(11,12){
         }
         if(!hasColumn("people","createdAt"))db.execSQL("ALTER TABLE people ADD COLUMN createdAt INTEGER")
         if(!hasColumn("media","pdfCoverSpec"))db.execSQL("ALTER TABLE media ADD COLUMN pdfCoverSpec TEXT")
+        if(!hasColumn("media","continueHidden"))db.execSQL("ALTER TABLE media ADD COLUMN continueHidden INTEGER NOT NULL DEFAULT 0")
         db.execSQL("""CREATE TABLE IF NOT EXISTS pdf_page_crops (
             mediaId TEXT NOT NULL,page INTEGER NOT NULL,leftEdge REAL NOT NULL,topEdge REAL NOT NULL,
             rightEdge REAL NOT NULL,bottomEdge REAL NOT NULL,PRIMARY KEY(mediaId,page),

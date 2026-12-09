@@ -111,6 +111,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     var feedLabels by remember(preferences) { mutableStateOf(preferences.getBoolean("feedLabels", true)) }
     var viewing by remember(session){mutableStateOf<MediaEntity?>(null)}
     var autoPlay by remember(session){mutableStateOf(false)}
+    var clearContinue by remember(session){mutableStateOf(false)}
     var selecting by session.selecting
     HideRootChrome(selecting, selection=true)
     HideRootChrome(viewing!=null && isAuthorized())
@@ -138,6 +139,12 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val notices=LocalArcanumNotices.current
+    LaunchedEffect(viewing?.id){
+        val opened=viewing
+        if(opened!=null && opened.continueHidden && opened.trashedAt==null && isAuthorized())try{
+            catalog.mediaDao().setContinueHidden(opened.id,false)
+        }catch(c:CancellationException){throw c}catch(_:Exception){}
+    }
     val keyboard = LocalSoftwareKeyboardController.current
     val photos = remember(catalog) { PrivatePhotos(context, isAuthorized) }
     DisposableEffect(photos) { onDispose { photos.clearMemory() } }
@@ -347,6 +354,9 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 }
             }
         }
+        }
+        if(section==LibraryScope.CONTINUE && !selecting && !annotationResults)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){
+            TextButton(enabled=!busy && isAuthorized(),onClick={clearContinue=true}){Icon(Icons.Outlined.ClearAll,null,Modifier.size(18.dp));Spacer(Modifier.width(6.dp));Text("Очистить список")}
         }
         if (error) {
             ErrorNotice(stringResource(R.string.catalog_error))
@@ -590,6 +600,10 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 onInfo = { selected = item }, catalog=catalog)
         }
     }
+    if(clearContinue && isAuthorized())ArcanumAlertDialog(onDismissRequest={if(!busy)clearContinue=false},title={Text("Очистить список просмотра?")},
+        text={Text("Все материалы будут убраны из раздела. Файлы, закладки и позиции просмотра сохранятся.")},
+        confirmButton={PrimaryAction(enabled=!busy,onClick={action{val removed=catalog.mediaDao().clearContinueList();clearContinue=false;notices?.show("Убрано: $removed")}}){Text("Очистить")}},
+        dismissButton={SecondaryAction(enabled=!busy,onClick={clearContinue=false}){Text("Отмена")}})
     trashTarget?.takeIf { isAuthorized() }?.let { target ->
         ArcanumAlertDialog(destructive=true,onDismissRequest = { trashTarget = null }, title = { Text("Переместить в корзину?") },
             text = { Text("Материал можно восстановить. Файл не будет удалён с устройства.") },
@@ -635,6 +649,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 HorizontalDivider()
                 if (item.kind !in setOf("IMAGE", "VIDEO", "PDF")) Text(stringResource(R.string.library_viewer_pending), style = MaterialTheme.typography.bodySmall)
                 if (section != LibraryScope.TRASH) {
+                    if(section==LibraryScope.CONTINUE)MaterialAction(Icons.Outlined.Close,"Убрать из списка",enabled=!busy,onClick={action{catalog.mediaDao().setContinueHidden(item.id,true);selected=null;notices?.show("Убрано из списка")}})
                     if(seriesContext && item.kind=="VIDEO") {
                         val episodeFlow=remember(catalog,collectionId,item.id) {catalog.relationsDao().observeEpisode(requireNotNull(collectionId),item.id)}
                         val info by episodeFlow.collectAsState(null)
