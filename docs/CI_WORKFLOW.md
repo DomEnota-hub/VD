@@ -1,3 +1,8 @@
+# 10.12.2026 — catalog-controls targeted recovery
+CI298 Build/Core passed; only one of 77 App tests failed (40dp catalog rule toggle instead of required 48dp). New explicit catalog-controls tier runs Build (unsigned release and existing APK audit) and App (CatalogRuleControlsTest only) independently, retaining the exact-SHA private artifact fallback. Core and unrelated App/UI suites are not repeated for this isolated presentation fix. No change to full, pdf-catalog, or ordinary build coverage. Old results are not relabeled as passing on a different commit.
+
+---
+
 # 10.12.2026 — combined PDF/catalog candidate qualification
 The existing explicit pdf-catalog tier retains independent Build/Core/App only. Core now includes the new smart rule/Room rewrite tests, durable storage recovery and core/pdf writer fixtures; App adds page-plan/output verification, thumbnail request gates, PDF crop/toolbar regressions and compact catalog rule control tests. core/pdf uses the same prepared API35 Robolectric SDK. Release audit checks the resolved PDFBox and pinned Bouncy Castle family in the packaged inventory in addition to existing privacy, notices, alignment and unsigned checks. No change to ordinary build/full/UI policy, no intermediate Android runner requested.
 

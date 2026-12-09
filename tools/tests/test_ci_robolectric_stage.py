@@ -76,3 +76,18 @@ class CiRobolectricStageTest(unittest.TestCase):
                 for item in required:
                     self.assertIn(item, calls[0])
                 self.assertNotIn("assemble", calls[0])
+
+    def test_catalog_controls_recovery_runs_only_the_affected_test_class(self):
+        result, calls = self.run_stage("App", shared=True, tier="catalog-controls")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(1, len(calls))
+        self.assertIn(":app:testDebugUnitTest --tests com.domenota.arcanum.CatalogRuleControlsTest", calls[0])
+        self.assertEqual(1, calls[0].count("--tests "))
+        self.assertNotIn(":core:", calls[0])
+        self.assertNotIn("assemble", calls[0])
+        result, calls = self.run_stage("Build", shared=True, tier="catalog-controls")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(1, len(calls))
+        self.assertIn(":app:assembleRelease", calls[0])
+        self.assertNotIn("assembleDebug", calls[0])
+        self.assertNotIn("testDebugUnitTest", calls[0])

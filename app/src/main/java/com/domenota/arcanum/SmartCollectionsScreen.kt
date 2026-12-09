@@ -2,6 +2,11 @@ package com.domenota.arcanum
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -210,11 +215,23 @@ internal fun RuleStatePicker(label:String,value:String,yes:String,no:String,yesI
         Text(label,Modifier.weight(1f),style=MaterialTheme.typography.labelLarge)
         listOf(Triple("ANY","Любое состояние: $label",Icons.Outlined.AllInclusive),Triple("YES",yes,yesIcon),Triple("NO",no,noIcon)).forEach{(key,description,icon)->
             val active=value==key
-            IconToggleButton(checked=active,onCheckedChange={onChange(key)},enabled=enabled,
-                colors=IconButtonDefaults.iconToggleButtonColors(
-                    checkedContainerColor=MaterialTheme.colorScheme.primaryContainer,
-                    checkedContentColor=MaterialTheme.colorScheme.onPrimaryContainer)){
-                Icon(icon,description)
+            val colors=MaterialTheme.colorScheme
+            Box(Modifier.size(48.dp).clip(CircleShape)
+                .semantics(mergeDescendants=true){contentDescription=description}
+                .toggleable(value=active,enabled=enabled,role=Role.Checkbox,onValueChange={onChange(key)}),
+                contentAlignment=Alignment.Center){
+                // Keep the 40dp visual container and 24dp icon, but make the
+                // actual toggle semantics and touch target a full 48dp square.
+                Surface(modifier=Modifier.size(40.dp),shape=CircleShape,
+                    color=if(active)colors.primaryContainer else androidx.compose.ui.graphics.Color.Transparent){
+                    Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){
+                        Icon(icon,null,Modifier.size(24.dp),tint=when{
+                            !enabled->colors.onSurface.copy(alpha=.38f)
+                            active->colors.onPrimaryContainer
+                            else->colors.onSurfaceVariant
+                        })
+                    }
+                }
             }
         }
     }

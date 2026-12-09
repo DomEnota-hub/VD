@@ -1,3 +1,8 @@
+# 10.12.2026 — CI298 compact rule toggle correction
+CI298 on 8a896462783dca752717dad1b3feb39d4d00c699: Build and Core passed; App 76/77, only CatalogRuleControlsTest.iconStatesAreExclusiveReachableAndDisabledWhenBusy failed because the Material toggle semantics width measured 40dp instead of 48dp. Replace Material toggle with explicit 48dp toggleable semantics/gesture container, 40dp visual surface and 24dp icon; preserve accessible descriptions, checked/disabled states and existing test assertions. No database, file mutation, PDF or authorization changes. Explicit catalog-controls recovery selects one App test class plus release Build on the corrected SHA; no Core rerun, no full suite or emulator. Previous successes are historical evidence on the preceding SHA, not full acceptance of the new one. No signing before successful exact-SHA APK checks; actual device acceptance remains required.
+
+---
+
 # 10.12.2026 — combined candidate ready for targeted checks
 Gallery grid now resets previews on full source identity, pauses loading during import, retains an existing preview across a failed resize, and retries one transient miss outside decoder permits. Gallery cache key is a typed source+size key, not concatenated strings. PDF workspaces reclaim only recognized generated snapshots and PDFBox scratch files under the private stage gate, including abandoned prior operations; unknown entries and the durable replacement journal are untouched. Added cleanup and independent extraction DAO fixtures. The agreed source package is ready for its single combined pdf-catalog Build/Core/App verification. No full/emulator run, no release/signing; actual results must be read from CI, and visual/device acceptance remains outstanding.
 
