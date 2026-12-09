@@ -28,6 +28,7 @@ class CiPlanTest(unittest.TestCase):
         self.assertEqual(("playback-import", "all", ["Build", "Core", "App"]), ci_plan.select("push", "[ci playback-import]"))
         self.assertEqual(("pdf-edit-preview", "all", ["Build", "Core", "App"]), ci_plan.select("push", "[ci pdf-edit-preview]"))
         self.assertEqual(("device-fixes", "all", ["Build", "App"]), ci_plan.select("push", "[ci device-fixes]"))
+        self.assertEqual(("pdf-catalog", "all", ["Build", "Core", "App"]), ci_plan.select("push", "[ci pdf-catalog]"))
         for stage in ("Build", "Lint", "Core", "App", "UI"):
             self.assertEqual([stage], ci_plan.select("push", "[ci " + stage.lower() + "]")[2])
         self.assertEqual(("ui", "import-ui", ["UI"]), ci_plan.select("push", "[ci ui-import]"))

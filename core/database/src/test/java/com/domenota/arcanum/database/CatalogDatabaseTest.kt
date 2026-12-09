@@ -47,6 +47,25 @@ class CatalogDatabaseTest {
         assertNotNull(dao.tag("new")!!.createdAt)
     }
 
+    @Test fun peopleSortMatchesTagSortAndPreservesLegacyUnknownDates()=runBlocking<Unit>{
+        val dao=db.relationsDao()
+        dao.savePerson(PersonEntity("a","Alpha","alpha",createdAt=10L),emptyList(),emptyList()){true}
+        dao.savePerson(PersonEntity("b","Beta","beta",createdAt=20L),emptyList(),emptyList()){true}
+        dao.savePerson(PersonEntity("z","Zeta","zeta",createdAt=null),emptyList(),emptyList()){true}
+        for(i in 0..2)db.mediaDao().insert(MediaEntity("p$i","IMAGE","p$i.bin","Photo","p.jpg","image/jpeg",9L,1L))
+        dao.addPerson(MediaPersonEntity("p0","a"));dao.addPerson(MediaPersonEntity("p1","a"));dao.addPerson(MediaPersonEntity("p2","b"))
+        suspend fun ids(sort:String,reverse:Boolean=false)=dao.people("",200,0,false,sort,reverse).first().map{it.id}
+        assertEquals(listOf("a","b","z"),ids("NAME"))
+        assertEquals(listOf("z","b","a"),ids("NAME",true))
+        assertEquals(listOf("b","a","z"),ids("DATE"))
+        assertEquals(listOf("a","b","z"),ids("DATE",true))
+        assertEquals(listOf("a","b","z"),ids("COUNT"))
+        assertEquals(listOf("z","b","a"),ids("COUNT",true))
+        assertEquals(listOf("z"),dao.people("",200,0,true,"COUNT",true).first().map{it.id})
+        dao.savePerson(PersonEntity("z","Zeta2","zeta2"),emptyList(),emptyList()){true}
+        assertNull(dao.person("z")!!.createdAt)
+    }
+
     @Test fun previewCandidatesExcludeTrashAndNonVideoAndPageById()=runBlocking<Unit>{
         for(id in listOf("a","b","c","d","e")){
             db.mediaDao().insert(MediaEntity(id,if(id=="d")"IMAGE" else "VIDEO","$id.bin",id,id,"video/mp4",9L,1L,

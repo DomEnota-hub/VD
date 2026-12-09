@@ -39,6 +39,32 @@ class LibraryQueryTest {
         assertTrue(dao.find("trash")!!.favorite)
     }
 
+    @Test fun dismissContinuePreservesMediaTagsBookmarksAndProgress()=runBlocking<Unit>{
+        val org=db.organizationDao()
+        val resume=LibraryQuery(scope=LibraryScope.CONTINUE)
+        dao.insert(item("video").copy(positionMs=250,durationMs=1000))
+        dao.insert(item("pdf","PDF").copy(favorite=true))
+        dao.insert(item("trash").copy(positionMs=250,trashedAt=10))
+        org.insertTag(TagEntity("tag","Tag","tag"));org.addTag(MediaTagEntity("pdf","tag"))
+        db.annotationDao().savePdfPosition("pdf",2,4,.5f,1f,20,{true})
+        db.annotationDao().saveBookmark(PdfBookmarkEntity("bookmark","pdf","Saved",2),4){true}
+        assertEquals(2,count(resume))
+        assertEquals(1,dao.setContinueHidden("video",true))
+        assertEquals(1,count(resume))
+        assertEquals(250L,dao.find("video")!!.positionMs)
+        assertEquals(2,count(resume.copy(includeHiddenContinue=true)))
+        assertEquals(1,dao.clearContinueList())
+        assertEquals(0,count(resume))
+        assertEquals(2,count(LibraryQuery()))
+        assertEquals(listOf("tag"),org.tagIds("pdf"))
+        assertEquals(2,db.annotationDao().bookmark("bookmark")!!.page)
+        assertEquals(2,db.annotationDao().viewState("pdf")!!.pdfPage)
+        assertTrue(dao.find("pdf")!!.favorite)
+        assertFalse(dao.find("trash")!!.continueHidden)
+        assertEquals(1,dao.setContinueHidden("pdf",false))
+        assertEquals(1,count(resume))
+    }
+
     @Test fun seriesSeasonOrderIncludesEpisodeAndMatchesKeysetNavigation() = runBlocking<Unit> {
         val relations=db.relationsDao()
         relations.saveCollection(CollectionEntity("series","Series",kind="SERIES")){true}

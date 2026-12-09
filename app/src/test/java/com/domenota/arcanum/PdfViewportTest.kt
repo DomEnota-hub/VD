@@ -25,6 +25,25 @@ class PdfViewportTest {
         assertEquals(240f,g.cropBottom,.01f)
         assertEquals(.2f,PdfCrop().withBottom(.01f).bottom,.001f)
     }
+    @Test fun batchCropPreservesUnselectedAndResetsOnlyTargets(){
+        val old=PdfCrop(.1f,.8f)
+        val next=PdfCrop(.2f,.9f)
+        assertEquals(mapOf(0 to old,1 to next,3 to next),applyPdfCrop(mapOf(0 to old,1 to old),setOf(1,3),next,4))
+        assertEquals(mapOf(0 to old),applyPdfCrop(mapOf(0 to old,1 to old),setOf(1),PdfCrop(),4))
+        assertEquals(setOf(0,2,3,4),pdfPageRange("1,3-5",5))
+        assertNull(pdfPageRange("1-6",5))
+    }
+    @Test fun handleAndCoverCoordinates(){
+        val c=PdfCrop(.25f,.75f,.25f,.75f)
+        assertEquals(PdfCropHandle.TOP_LEFT,pdfCropHandle(c,400f,600f,88f,140f,24f))
+        assertEquals(PdfCropHandle.RIGHT,pdfCropHandle(c,400f,600f,319f,300f,24f))
+        assertNull(pdfCropHandle(c,400f,600f,200f,300f,24f))
+        val moved=c.drag(PdfCropHandle.TOP_LEFT,-.1f,-.1f)
+        assertEquals(.15f,moved.left,.0001f);assertEquals(.15f,moved.top,.0001f)
+        val rotated=moved.rotated(90).rotated(-90)
+        assertEquals(moved.left,rotated.left,.0001f);assertEquals(moved.top,rotated.top,.0001f)
+        assertEquals(PdfCoverSpec(2,c),PdfCoverSpec.decode(PdfCoverSpec(2,c).encode()))
+    }
     @Test fun rightHalfFitsViewportWithoutShowingLeft(){
         val g=pdfPageGeometry(400f,1200f,2f/3f,1f,PdfCrop(.5f,1f),0f,0f,true)
         assertEquals(800f,g.width,.01f);assertEquals(-400f,g.left,.01f)

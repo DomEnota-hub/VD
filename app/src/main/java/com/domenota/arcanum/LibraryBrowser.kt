@@ -394,7 +394,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
             Button(enabled=!busy,onClick={
                 action {
                     val ordered=query.copy(kind=LibraryKind.VIDEO,sort=LibrarySort.SEASON,ascending=true,unwatched=true,seasonNumber=null)
-                    val inProgress=catalog.mediaDao().libraryRows(ordered.copy(scope=LibraryScope.CONTINUE).page(1,0)).firstOrNull()
+                    val inProgress=catalog.mediaDao().libraryRows(ordered.copy(scope=LibraryScope.CONTINUE,includeHiddenContinue=true).page(1,0)).firstOrNull()
                     val target=inProgress ?: catalog.mediaDao().libraryRows(ordered.page(1,0)).firstOrNull()
                     if(target!=null && isAuthorized()) {autoPlay=true;viewing=target}
                     else if(isAuthorized()) notices?.show("Все серии просмотрены или нет подходящих видео")

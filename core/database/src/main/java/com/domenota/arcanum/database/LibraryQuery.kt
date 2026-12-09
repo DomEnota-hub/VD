@@ -53,7 +53,8 @@ data class LibraryQuery(
     val withoutTags: Boolean = false,
     val ascending: Boolean? = null,
     val visualOnly: Boolean = false,
-    val seasonNumber: Int? = null
+    val seasonNumber: Int? = null,
+    val includeHiddenContinue:Boolean=false
 ) {
     fun statementForRead(): CatalogStatement=statement()
     private fun dateBase()=copy(sort=LibrarySort.NEWEST).statement()
@@ -91,8 +92,11 @@ data class LibraryQuery(
         val clauses=mutableListOf<String>();val args=mutableListOf<Any>()
         clauses+=if(scope==LibraryScope.TRASH) "m.trashedAt IS NOT NULL" else "m.trashedAt IS NULL"
         if(scope==LibraryScope.FAVORITES || onlyFavorite) clauses+="m.favorite=1"
-        if(scope==LibraryScope.CONTINUE) clauses+="""(m.continueHidden=0 AND ((m.kind='VIDEO' AND m.positionMs>0 AND coalesce(vs.watched,0)=0)
-            OR (m.kind='PDF' AND (coalesce(vs.pdfPage,0)>0 OR m.positionMs>0))))"""
+        if(scope==LibraryScope.CONTINUE){
+            if(!includeHiddenContinue)clauses+="m.continueHidden=0"
+            clauses+="""((m.kind='VIDEO' AND m.positionMs>0 AND coalesce(vs.watched,0)=0)
+                OR (m.kind='PDF' AND (coalesce(vs.pdfPage,0)>0 OR m.positionMs>0)))"""
+        }
         if(kind!=LibraryKind.ALL) {clauses+="m.kind=?";args+=kind.name}
         if(visualOnly)clauses+="m.kind IN ('IMAGE','VIDEO')"
         seasonNumber?.let {number ->

@@ -39,11 +39,22 @@ class PdfReadingMigrationTest {
                 dao.saveHiddenPages("pdf",5,setOf(3)){true}
                 assertEquals(setOf(3),dao.hiddenPages("pdf",5){true})
                 assertEquals(media,upgraded.mediaDao().find("pdf"))
+                val crop1=PdfPageCropEntity("pdf",1,.1f,.2f,.9f,.8f)
+                val crop2=PdfPageCropEntity("pdf",2,.2f,0f,.9f,1f)
+                dao.savePageCrops("pdf",5,listOf(crop1,crop2)){true}
+                dao.savePageCrops("pdf",5,listOf(PdfPageCropEntity("pdf",1,0f,0f,1f,1f))){true}
+                assertEquals(listOf(crop2),dao.pageCrops("pdf",5){true})
+                assertTrue(runCatching{dao.savePageCrops("pdf",5,listOf(crop1)){false}}.isFailure)
+                assertEquals(1,upgraded.mediaDao().updatePdfCover("pdf",null,42L,0L,"2:0.0:1.0:0.0:1.0"))
+                assertEquals(0,upgraded.mediaDao().updatePdfCover("pdf",null,42L,0L,null))
+                assertEquals(media.copy(pdfCoverSpec="2:0.0:1.0:0.0:1.0",coverRevision=1),upgraded.mediaDao().find("pdf"))
                 upgraded.openHelper.writableDatabase.query("PRAGMA foreign_key_check").use{assertFalse(it.moveToFirst())}
             }finally{upgraded.close()}
             val reopened=Room.databaseBuilder(context,CatalogDatabase::class.java,name).build()
             try{
                 assertEquals(setOf(3),reopened.pdfReadingDao().hiddenPages("pdf",5){true})
+                assertEquals(listOf(2),reopened.pdfReadingDao().pageCrops("pdf",5){true}.map{it.page})
+                assertEquals("2:0.0:1.0:0.0:1.0",reopened.mediaDao().find("pdf")!!.pdfCoverSpec)
                 reopened.pdfReadingDao().saveHiddenPages("pdf",5,emptySet()){true}
                 assertTrue(reopened.pdfReadingDao().hiddenPages("pdf",5){true}.isEmpty())
             }finally{reopened.close()}
