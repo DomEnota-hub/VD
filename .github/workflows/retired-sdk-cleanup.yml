@@ -1,0 +1,48 @@
+name: One-time retired SDK artifact cleanup
+on:
+  push:
+    branches: ["maintenance/artifact-cleanup-20261209"]
+    paths: [".github/workflows/retired-sdk-cleanup.yml"]
+permissions:
+  actions: write
+jobs:
+  cleanup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Validate exact allowlist and remove only retired test SDK archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GH_REPO" = "DomEnota-hub/VD"
+          cat > allowlist <<'EOF'
+          16041754147 47781123115 robolectric-sdk-47781123115-1 b974f521ff39281a450bfd01f2d1830d40a8a9e0 294040274
+          16041544159 47779030808 robolectric-sdk-47779030808-1 1b9d22f0827f507cbc82428e15d52ada5ece2a30 294040274
+          16014619428 47715624669 robolectric-sdk-47715624669-1 a32b100d716fbef8697b1148e02c3ae92c3f6875 294040274
+          15995023549 47667801316 robolectric-sdk-47667801316-1 8f5cb519aba029dbf2baefa172e11f68d065f19f 294040274
+          15992307659 47661065195 robolectric-sdk-47661065195-1 ee8088d639faef13d40414d6ec373ee9110ef779 294040274
+          15981281382 47633663768 robolectric-sdk-47633663768-1 136132c28a8b5ae3a7d75d8d28ac3136706a3ffe 294040274
+          15978158047 47628030652 robolectric-sdk-47628030652-1 15d876fd5756ff4b5932fce820d554ab1226a438 294040274
+          15975527271 47621656246 robolectric-sdk-47621656246-1 1e4790da3f8684f6c1240ae54ec9dc636f049f90 294040274
+          15975142665 47620469318 robolectric-sdk-47620469318-1 36e43cf27bd1f65c20c582ad0d5841de612b199b 294040274
+          15955731233 47574375181 robolectric-sdk-47574375181-1 1719a937b420901c23faa32626eb48157831e581 294040274
+          15953176391 47567962213 robolectric-sdk-47567962213-1 1f54bd3d2676799f8219ac419e752b4f89894d72 294040274
+          15944607420 47548207934 robolectric-sdk-47548207934-1 d5949dcb41cef4b20133ba95befc0490259db351 294040274
+          15944076692 47547069467 robolectric-sdk-47547069467-1 abf02c2e21569263954ab6b427687cc3cd3da66a 294040274
+          15943216761 47544533283 robolectric-sdk-47544533283-1 edc7cdae23f78f7576ad52a50a03e30888f941ce 294040274
+          EOF
+          # Complete preflight before deleting anything. Never touch APKs or reports.
+          while read -r id run name sha bytes; do
+            gh api "repos/$GH_REPO/actions/artifacts/$id" > item.json
+            jq -e --arg name "$name" --arg sha "$sha" --argjson id "$id" --argjson run "$run" --argjson bytes "$bytes" '.id == $id and .name == $name and (.name | test("^robolectric-sdk-[0-9]+-[0-9]+$")) and .size_in_bytes == $bytes and .expired == false and .workflow_run.id == $run and .workflow_run.head_sha == $sha and .workflow_run.head_branch == "arcanum/ui-v4"' item.json
+            gh api "repos/$GH_REPO/actions/runs/$run" --jq .status | grep -Fx completed
+            printf 'Validated SDK artifact %s (%s)\n' "$id" "$name"
+          done < allowlist
+          while read -r id run name sha bytes; do
+            gh api --method DELETE "repos/$GH_REPO/actions/artifacts/$id" --silent
+            printf 'Deleted retired SDK artifact %s (%s), %s bytes\n' "$id" "$name" "$bytes" | tee -a "$GITHUB_STEP_SUMMARY"
+          done < allowlist
+          echo "Only 14 explicitly identified Robolectric SDK artifacts were removed. All APKs, builds, reports, source branches, releases and caches were left untouched." >> "$GITHUB_STEP_SUMMARY"
