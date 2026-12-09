@@ -1,3 +1,8 @@
+# 10.12.2026 — PDF catalog transaction and coordinator
+Added PdfRewriteDao and coordinator connecting the verified candidate to the durable replacement journal under the shared import/export/removal transfer mutex. Existing media ID, title, tags, relations, favorite and reading preferences retained; bookmarks on retained pages remapped without replacing their IDs or tags; deletion of a page with a bookmark is blocked, not silently destructive. Crops/hidden pages remapped, removed cover resets, removed reading anchor chooses next/previous, cache revision and file fingerprint updated. Pending import/export/removal blocks replacement. Noncancellable recovery resolves actual Room outcome. This is a source checkpoint: no UI route enabled yet, reader retirement must be wired, extraction/new-copy publication not implemented, merge source originals retained. DAO tests added but not run. No CI/build/release.
+
+---
+
 # 09.12.2026 — durable PDF replacement journal checkpoint
 Added a storage-layer, single-operation private journal: verified old backup and candidate are synced before publishing intent, atomic same-filesystem replacement, recovery chooses old/new only from the durable catalog fingerprint, verifies restored bytes, removes backups last. Normal owned-path access rejects the unresolved target; CatalogDatabase onOpen resolves the journal before DAO use. No Room schema change. Recovery tests written for crash before/after swap and committed case, not run. The writer is not yet connected to this journal or a user save route; shared transfer mutex, metadata remap/commit, stale-reader prevention and isolation must still be integrated. No CI/build/release.
 

@@ -42,6 +42,11 @@ internal class PdfEditWorkspace(context: Context, private val catalog: CatalogDa
     private val store = PrivateFileStore(app)
 
     suspend fun verifyCandidate(plan: PdfPhysicalEditPlan, writer: PdfPageObjectWriter): PdfStagedReceipt =
+        withVerifiedCandidate(plan,writer) { _,receipt -> receipt }
+
+    /** Candidate remains private and alive only for the duration of consume. */
+    suspend fun <T> withVerifiedCandidate(plan: PdfPhysicalEditPlan, writer: PdfPageObjectWriter,
+        consume: suspend (File,PdfStagedReceipt)->T): T =
         withContext(Dispatchers.IO) {
             gate.withLock {
                 val job = currentCoroutineContext()
@@ -110,7 +115,7 @@ internal class PdfEditWorkspace(context: Context, private val catalog: CatalogDa
                     }
                     access()
                     check(fingerprint(output, ::access) == expected) { "PDF_EDIT_OUTPUT_CHANGED" }
-                    PdfStagedReceipt(expected.first, expected.second, plan.pageCount)
+                    consume(output,PdfStagedReceipt(expected.first, expected.second, plan.pageCount))
                 } finally {
                     // Only these newly owned regular staging files. Never traverse
                     // unknown entries and never touch catalog-owned originals.

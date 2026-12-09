@@ -33,6 +33,7 @@ abstract class CatalogDatabase : RoomDatabase() {
     abstract fun personExtrasDao(): PersonExtrasDao
     abstract fun pdfReadingDao(): PdfReadingDao
     abstract fun smartCollections(): SmartCollectionDao
+    abstract fun pdfRewriteDao(): PdfRewriteDao
 
     companion object {
         private const val DATABASE_NAME = "arcanum-catalog.db"
