@@ -60,7 +60,21 @@ internal class PrivatePhotos(context: Context, private val isAuthorized: () -> B
             decode(file, 2048).bitmap
         }
         "VIDEO" -> media.coverTimeMs?.let{time->VideoPresentationStore.read(app,media,maxSide) ?: videoThumbnail(file,time,maxSide)} ?: automaticVideoThumbnail(file,media.durationMs,maxSide,media.id.hashCode())
-        "PDF" -> PrivatePdf(app, isAuthorized).page(media, 0, maxSide)
+        "PDF" -> {
+            val spec=PdfCoverSpec.decode(media.pdfCoverSpec)
+            val pdf=PrivatePdf(app,isAuthorized)
+            val frame=pdf.page(media,spec?.page ?: 0,if(spec!=null)minOf(1536,maxSide*2) else maxSide)
+            val crop=spec?.crop ?: PdfCrop()
+            if(crop==PdfCrop())frame else {
+                val x=(frame.width*crop.left).roundToInt().coerceIn(0,frame.width-1)
+                val y=(frame.height*crop.top).roundToInt().coerceIn(0,frame.height-1)
+                val r=(frame.width*crop.right).roundToInt().coerceIn(x+1,frame.width)
+                val b=(frame.height*crop.bottom).roundToInt().coerceIn(y+1,frame.height)
+                val result=Bitmap.createBitmap(frame,x,y,r-x,b-y)
+                if(result!==frame)frame.recycle()
+                result
+            }
+        }
         else -> throw IllegalArgumentException("Unsupported thumbnail kind")
     }
 
@@ -117,7 +131,7 @@ internal class PrivatePhotos(context: Context, private val isAuthorized: () -> B
             return requireNotNull(frame) { "VIDEO_THUMBNAIL_UNAVAILABLE" }
     }
     private fun key(media: MediaEntity, maxSide: Int = 0) = MessageDigest.getInstance("SHA-256")
-         .digest("media-thumbnail-${if(media.kind=="VIDEO")if(media.coverTimeMs==null)"v6" else "v5" else "v4"}|$maxSide|${media.kind}|${media.id}|${media.storageName}|${media.sha256}|${media.sizeBytes}${if(media.kind=="VIDEO")"|${media.coverRevision}|${media.coverTimeMs}" else ""}".toByteArray())
+         .digest("media-thumbnail-${if(media.kind=="VIDEO")if(media.coverTimeMs==null)"v6" else "v5" else "v4"}|$maxSide|${media.kind}|${media.id}|${media.storageName}|${media.sha256}|${media.sizeBytes}${if(media.kind=="VIDEO")"|${media.coverRevision}|${media.coverTimeMs}" else if(media.kind=="PDF")"|${media.coverRevision}|${media.pdfCoverSpec}" else ""}".toByteArray())
         .joinToString("") { "%02x".format(it.toInt() and 255) }
     private fun cacheDirectory(): File {
         val root = File(app.cacheDir.canonicalFile, "photo-thumbnails")
