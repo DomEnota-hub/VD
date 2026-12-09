@@ -404,6 +404,7 @@ class PrivateFileStore(
         require(canonical.parentFile == root && canonical == candidate.absoluteFile) {
             "URI is not a canonical private media file"
         }
+        PdfReplacementJournal.requireReadable(context, candidate.name)
         return canonical
     }
 

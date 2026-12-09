@@ -1,6 +1,8 @@
 package com.domenota.arcanum.database
 
 import android.content.Context
+import com.domenota.arcanum.storage.PdfFileIdentity
+import com.domenota.arcanum.storage.PdfReplacementJournal
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
@@ -64,6 +66,15 @@ abstract class CatalogDatabase : RoomDatabase() {
                         check(sync == 3 && !db.isWriteAheadLoggingEnabled &&
                             journal in setOf("delete", "truncate", "persist")) {
                             "Durable catalog configuration unavailable: synchronous=$sync, journal=$journal, wal=${db.isWriteAheadLoggingEnabled}"
+                        }
+                        // Resolve a prior interrupted PDF rewrite against the
+                        // durable catalog before any normal DAO reads/writes.
+                        PdfReplacementJournal(app).recover { id ->
+                            db.query("SELECT sizeBytes,sha256 FROM media WHERE id=? AND kind='PDF' AND storageName=? AND trashedAt IS NULL",
+                                arrayOf(id,"$id.bin")).use { cursor ->
+                                if (cursor.moveToFirst() && !cursor.isNull(1))
+                                    PdfFileIdentity(cursor.getLong(0),cursor.getString(1)) else null
+                            }
                         }
                         // SQLite synchronizes database/journal contents. Also
                         // persist the owned databases/ directory entry itself.
