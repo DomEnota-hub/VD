@@ -1,3 +1,8 @@
+# 09.12.2026 — smart collections and organization hub checkpoint
+Stages 4/5 source implementation: additive Room migration 13→14; smart rules separate from manual membership; bound typed ALL/ANY criteria for kind, favorite, watched, tags, people, category. Same LibraryQuery handles display, counts, paging, navigation, selection and independent search filters. Organization hub uses the same queries for direct missing tags, visual missing category, stored hash+size duplicate candidates, blank title/description. No automatic deletion or file mutation. Smart collection editor, directory and hub use protected existing UI controls; actual approved visual comparison and device checks pending. Added migration and query tests, updated old migration fixtures; no tests/build launched. Physical PDF editor remains unimplemented; do not release.
+
+---
+
 # 09.12.2026 — thumbnail request scheduling checkpoint
 Stage 3 partial: bounded per-key gates before decoding permits in private and import thumbnail loaders; cached import previews bypass decoder queue, clear invalidates in-flight cache publication, incoming preview stops retries on success. Existing private ownership and cache keys retained. No CI or build requested; tests added but not executed. Remaining: evaluate import scheduling and thumbnail display against approved designs, smart collections, organization hub, physical PDF editing. Do not release this checkpoint.
 

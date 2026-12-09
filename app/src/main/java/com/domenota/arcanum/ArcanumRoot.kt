@@ -34,7 +34,7 @@ import kotlinx.coroutines.launch
 private enum class Destination(val title: Int) {
     LIBRARY(R.string.library), FAVORITES(R.string.favorites), CONTINUE(R.string.continue_watching),
     CATEGORIES(R.string.categories), COLLECTIONS(R.string.collections), TAGS(R.string.tags),
-    PEOPLE(R.string.people), MARKERS(R.string.markers), TRASH(R.string.trash),
+    PEOPLE(R.string.people), MARKERS(R.string.markers), ORGANIZATION_HUB(R.string.organization_hub), TRASH(R.string.trash),
     JOURNAL(R.string.operations_journal), SETTINGS(R.string.settings), ABOUT(R.string.about)
 }
 
@@ -139,7 +139,7 @@ fun ArcanumRoot(
                     }
                     val sections = listOf(
                         "Медиатека" to listOf(Destination.LIBRARY,Destination.CONTINUE,Destination.FAVORITES),
-                        "Организация" to listOf(Destination.CATEGORIES,Destination.TAGS,Destination.PEOPLE,Destination.MARKERS),
+                        "Организация" to listOf(Destination.ORGANIZATION_HUB,Destination.CATEGORIES,Destination.TAGS,Destination.PEOPLE,Destination.MARKERS),
                         "Управление" to listOf(Destination.TRASH,Destination.JOURNAL,Destination.SETTINGS,Destination.ABOUT)
                     )
                     sections.forEachIndexed { index, (label, destinations) ->
@@ -167,6 +167,7 @@ fun ArcanumRoot(
                                 Destination.TAGS -> ArcanumTagIcon
                                 Destination.PEOPLE -> Icons.Outlined.People
                                 Destination.MARKERS -> Icons.Outlined.BookmarkBorder
+                                Destination.ORGANIZATION_HUB -> Icons.Outlined.FilterList
                                 Destination.TRASH -> Icons.Outlined.DeleteOutline
                                 Destination.JOURNAL -> Icons.Outlined.History
                                 Destination.SETTINGS -> Icons.Outlined.Settings
@@ -271,6 +272,10 @@ fun ArcanumRoot(
                             Destination.PEOPLE -> "PERSON";else -> "COLLECTION"
                         },gate,Modifier.weight(1f),onExport,onShare,onExportSelection,
                             mainCollections=destination==Destination.COLLECTIONS,searchRequest=searchRequest,createRequest=createRequest)
+                    }
+                    Destination.ORGANIZATION_HUB -> {
+                        val gate=libraryAuthorized
+                        if(gate!=null && gate()) OrganizationHub(catalog,gate,Modifier.weight(1f),onExport,onShare,onExportSelection)
                     }
                     Destination.MARKERS -> {
                         val gate=libraryAuthorized

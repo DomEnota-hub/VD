@@ -54,7 +54,9 @@ data class LibraryQuery(
     val ascending: Boolean? = null,
     val visualOnly: Boolean = false,
     val seasonNumber: Int? = null,
-    val includeHiddenContinue:Boolean=false
+    val includeHiddenContinue:Boolean=false,
+    val smartRule: SmartCollectionRule? = null,
+    val organizationIssue: OrganizationIssue? = null
 ) {
     fun statementForRead(): CatalogStatement=statement()
     private fun dateBase()=copy(sort=LibrarySort.NEWEST).statement()
@@ -99,6 +101,8 @@ data class LibraryQuery(
         }
         if(kind!=LibraryKind.ALL) {clauses+="m.kind=?";args+=kind.name}
         if(visualOnly)clauses+="m.kind IN ('IMAGE','VIDEO')"
+        smartRule?.predicate()?.let { clauses+=it.sql;args.addAll(it.args) }
+        organizationIssue?.let { clauses+="("+it.predicate+")" }
         seasonNumber?.let {number ->
             require(number>=0 && collectionId!=null)
             clauses+="EXISTS(SELECT 1 FROM media_collections season_link WHERE season_link.mediaId=m.id AND season_link.collectionId=? AND season_link.season=?)"

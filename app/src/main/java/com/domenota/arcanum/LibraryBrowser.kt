@@ -76,7 +76,8 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                             collectionId: String? = null, personId: String? = null,
                             withoutCategory: Boolean = false, personLinks: String = "ALL", seriesContext: Boolean = false,
                             compactAnnotationToggle: Boolean = false, mainLibrary: Boolean = false, searchRequest: Int = 0,
-                            seriesSeason: Int? = null) {
+                            seriesSeason: Int? = null, fixedContextId: String? = null,
+                            fixedRule: SmartCollectionRule? = null, fixedIssue: OrganizationIssue? = null) {
     val context = LocalContext.current
     val cycleFlow=remember(catalog,collectionId,seriesContext){
         if(seriesContext && collectionId!=null)catalog.relationsDao().observeCollection(collectionId)
@@ -87,10 +88,10 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     val preferences = remember(context) { context.getSharedPreferences("library_display", android.content.Context.MODE_PRIVATE) }
     val retention=remember(context,section) {readTrashRetention(context)}
     val sessionStore: LibrarySessionStore = viewModel()
-    val session=remember(section,categoryId,tagId,collectionId,personId,withoutCategory,personLinks,seriesContext,seriesSeason) {
+    val session=remember(section,categoryId,tagId,collectionId,personId,withoutCategory,personLinks,seriesContext,seriesSeason,fixedContextId) {
         val saved=runCatching {LibrarySort.valueOf(preferences.getString("sort",LibrarySort.NEWEST.name)!!)}.getOrDefault(LibrarySort.NEWEST)
         val initial=if(seriesContext) LibrarySort.SEASON else if(collectionId==null && saved in setOf(LibrarySort.SEASON,LibrarySort.EPISODE))LibrarySort.NEWEST else saved
-        sessionStore.obtain(listOf(section.name,categoryId,tagId,collectionId,personId,withoutCategory,personLinks,seriesContext,seriesSeason).joinToString(":"),
+        sessionStore.obtain(listOf(section.name,categoryId,tagId,collectionId,personId,withoutCategory,personLinks,seriesContext,seriesSeason,fixedContextId).joinToString(":"),
             initial,if(seriesContext)true else if(preferences.contains("ascending")) preferences.getBoolean("ascending",false) else null)
     }
     var typed by session.typed;var applied by session.applied;var kind by session.kind;var sort by session.sort
@@ -148,16 +149,16 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     val photos = remember(catalog) { PrivatePhotos(context, isAuthorized) }
     DisposableEffect(photos) { onDispose { photos.clearMemory() } }
     LaunchedEffect(typed) { delay(250); applied = typed }
-    val query = remember(section, kind, applied, sort, categoryId, tagId, collectionId, personId, withoutCategory, advanced, ascending, personLinks,seriesSeason,visualOnly) {
+    val query = remember(section, kind, applied, sort, categoryId, tagId, collectionId, personId, withoutCategory, advanced, ascending, personLinks,seriesSeason,visualOnly,fixedRule,fixedIssue) {
         advanced.copy(scope=section,kind=if(seriesContext)LibraryKind.VIDEO else if(visualOnly && kind==LibraryKind.PDF)LibraryKind.ALL else kind,text=applied,sort=sort,categoryId=categoryId ?: advanced.categoryId,
             tagId=tagId ?: advanced.tagId,collectionId=collectionId ?: advanced.collectionId,personId=personId ?: advanced.personId,
-            withoutCategory=if(categoryId!=null) false else withoutCategory || advanced.withoutCategory,ascending=ascending,personLinks=personLinks,visualOnly=visualOnly,seasonNumber=seriesSeason)
+            withoutCategory=if(categoryId!=null) false else withoutCategory || advanced.withoutCategory,ascending=ascending,personLinks=personLinks,visualOnly=visualOnly,seasonNumber=seriesSeason,smartRule=fixedRule,organizationIssue=fixedIssue)
     }
     val gridState=remember(session,query){androidx.compose.foundation.lazy.grid.LazyGridState()}
     var restoring by remember(session,query){mutableStateOf(true)}
     var restoreOffset by remember(session,query){mutableIntStateOf(0)}
     val additionalFilters=query.additionalFilterCount(categoryId,collectionId,personId,tagId,withoutCategory)
-    val nestedContext=categoryId!=null || tagId!=null || collectionId!=null || personId!=null || withoutCategory
+    val nestedContext=categoryId!=null || tagId!=null || collectionId!=null || personId!=null || withoutCategory || fixedContextId!=null
     val hasSearchConstraints=typed.isNotBlank() || kind!=LibraryKind.ALL || additionalFilters>0
     val latestQuery by rememberUpdatedState(query)
     var anchor by remember(query){mutableStateOf<Pair<Int,String>?>(null)}
@@ -348,7 +349,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                     }
                 }
             }
-            if(compactAnnotationToggle && !visualOnly && section!=LibraryScope.TRASH) IconButton(onClick={annotationResults=!annotationResults}) {
+            if(fixedContextId==null && compactAnnotationToggle && !visualOnly && section!=LibraryScope.TRASH) IconButton(onClick={annotationResults=!annotationResults}) {
                 Icon(if(annotationResults)Icons.Default.GridView else Icons.Default.BookmarkBorder,
                     if(annotationResults)"Материалы" else "Закладки материалов",
                     tint=if(annotationResults)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
@@ -424,7 +425,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 }
             },modifier=Modifier.fillMaxWidth()) {Text("Продолжить просмотр")}
         }
-        if(!selecting && !mainLibrary && !visualOnly && section!=LibraryScope.TRASH && !compactAnnotationToggle) TabRow(selectedTabIndex=if(annotationResults)1 else 0,containerColor=MaterialTheme.colorScheme.background) {
+        if(fixedContextId==null && !selecting && !mainLibrary && !visualOnly && section!=LibraryScope.TRASH && !compactAnnotationToggle) TabRow(selectedTabIndex=if(annotationResults)1 else 0,containerColor=MaterialTheme.colorScheme.background) {
             Tab(selected=!annotationResults,onClick={annotationResults=false},text={Text("Материалы",maxLines=1)})
             Tab(selected=annotationResults,onClick={annotationResults=true},text={Text("Закладки",maxLines=1)})
         }

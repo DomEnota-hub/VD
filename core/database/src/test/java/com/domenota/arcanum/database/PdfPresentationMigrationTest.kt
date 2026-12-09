@@ -29,7 +29,7 @@ class PdfPresentationMigrationTest {
                 sql.execSQL("ALTER TABLE old_view_states RENAME TO view_states")
                 sql.version=12
             }finally{initial.close()}
-            val upgraded=Room.databaseBuilder(context,CatalogDatabase::class.java,name).addMigrations(MIGRATION_12_13).build()
+            val upgraded=Room.databaseBuilder(context,CatalogDatabase::class.java,name).addMigrations(MIGRATION_12_13, MIGRATION_13_14).build()
             try{
                 val dao=upgraded.annotationDao();val before=requireNotNull(dao.viewState("pdf"))
                 assertEquals(3,before.pdfPage);assertEquals(2f,before.pdfZoom,0f);assertNull(before.pdfPresentation)

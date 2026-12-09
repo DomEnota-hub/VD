@@ -107,7 +107,7 @@ internal fun LibraryFiltersSheet(catalog: CatalogDatabase,current: LibraryQuery,
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 CatalogAction(Icons.Outlined.Refresh,"Сбросить",onClick={
                     draft=LibraryQuery(scope=current.scope,kind=current.kind,text=current.text,sort=current.sort,
-                        categoryId=fixedCategory,collectionId=fixedCollection,personId=fixedPerson,tagId=fixedTag,ascending=current.ascending,personLinks=current.personLinks,withoutCategory=fixedWithoutCategory,visualOnly=current.visualOnly,seasonNumber=current.seasonNumber)
+                        categoryId=fixedCategory,collectionId=fixedCollection,personId=fixedPerson,tagId=fixedTag,ascending=current.ascending,personLinks=current.personLinks,withoutCategory=fixedWithoutCategory,visualOnly=current.visualOnly,seasonNumber=current.seasonNumber,smartRule=current.smartRule,organizationIssue=current.organizationIssue)
                     after="";before="";minSize="";maxSize="";minDuration="";maxDuration=""
                 })
                 PrimaryAction(enabled=error==null && count!=null,onClick={if(authorized())onApply(parsed())},modifier=Modifier.weight(1f)) {Text("Показать (${count ?: "…"})")}

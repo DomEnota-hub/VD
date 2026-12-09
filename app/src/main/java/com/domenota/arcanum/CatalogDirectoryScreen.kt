@@ -35,6 +35,13 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
     modifier: Modifier=Modifier,onExport: ((List<String>)->Unit)?=null,onShare: ((List<String>)->Unit)?=null,onExportSelection: ((String,Boolean)->Unit)?=null,
     mainCollections: Boolean=false,searchRequest: Int=0,createRequest: Int=0) {
     val dao=catalog.relationsDao()
+    var smartOpen by remember(kind){mutableStateOf(false)}
+    var smartCreate by remember(kind){mutableStateOf(false)}
+    if(kind=="COLLECTION" && smartOpen) {
+        SmartCollectionsScreen(catalog,authorized,modifier,smartCreate,
+            onClose={smartOpen=false;smartCreate=false},onExport=onExport,onShare=onShare,onExportSelection=onExportSelection)
+        return
+    }
     var term by rememberNavigationState("directory:$kind:term"){""}
     var offset by rememberNavigationState("directory:$kind:offset"){0}
     var rows by remember(kind) { mutableStateOf(emptyList<DirectoryRow>()) }
@@ -153,6 +160,9 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
             OutlinedTextField(term,{term=it.take(120);offset=0},singleLine=true,placeholder={Text("Поиск")},leadingIcon={Icon(Icons.Default.Search,null)},trailingIcon={SearchClear(term){term="";offset=0}},shape=RoundedCornerShape(13.dp),modifier=Modifier.weight(1f))
             if(!mainCollections) IconButton(onClick={if(authorized()){if(kind=="COLLECTION")createType=true else editor=""}}) {Icon(Icons.Default.Add,"Создать")}
             if(kind=="PERSON") IconButton(onClick={peopleGrid=!peopleGrid}) {Icon(if(peopleGrid) Icons.Default.ViewList else Icons.Default.GridView,"Вид")}
+        }
+        if(kind=="COLLECTION") OutlinedButton(onClick={if(authorized()){smartCreate=false;smartOpen=true}},modifier=Modifier.fillMaxWidth()) {
+            Icon(Icons.Outlined.AutoAwesome,null,Modifier.size(20.dp));Spacer(Modifier.width(8.dp));Text("Умные коллекции",Modifier.weight(1f));Icon(Icons.Outlined.ChevronRight,null)
         }
         if(kind=="COLLECTION")Row(verticalAlignment=Alignment.CenterVertically){
             Text("${rows.size} коллекций",style=MaterialTheme.typography.bodySmall,modifier=Modifier.weight(1f))
@@ -318,6 +328,9 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
             TextButton(onClick={initialSeries=serial;createType=false;editor=""},modifier=Modifier.fillMaxWidth()) {
                 Icon(if(serial)Icons.Outlined.VideoLibrary else Icons.Outlined.Collections,null);Spacer(Modifier.width(10.dp));Text(label)
             }
+        }
+        TextButton(onClick={createType=false;smartCreate=true;smartOpen=true},modifier=Modifier.fillMaxWidth()) {
+            Icon(Icons.Outlined.AutoAwesome,null);Spacer(Modifier.width(10.dp));Text("Умная коллекция")
         }
     }},confirmButton={SecondaryAction(onClick={createType=false}){Text("Отмена")}})
     merge?.let {row->DirectoryMerge(catalog,kind,row,authorized,onClose={merge=null},onMerged={merge=null;selected=null;revision++})}

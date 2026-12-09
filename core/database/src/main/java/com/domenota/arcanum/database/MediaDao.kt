@@ -27,6 +27,11 @@ interface MediaDao {
         VideoMarkerEntity::class, PdfBookmarkEntity::class, ViewStateEntity::class, MediaSearchEntity::class, TagAliasEntity::class, PersonAliasEntity::class, MarkerTagEntity::class, MarkerPersonEntity::class, BookmarkTagEntity::class])
     fun libraryPages(query: SupportSQLiteQuery): PagingSource<Int, MediaEntity>
 
+    @RawQuery(observedEntities = [MediaEntity::class, CategoryEntity::class, TagEntity::class, MediaTagEntity::class,
+        CollectionEntity::class, MediaCollectionEntity::class, PersonEntity::class, MediaPersonEntity::class,CollectionPersonEntity::class,
+        VideoMarkerEntity::class, PdfBookmarkEntity::class, ViewStateEntity::class, MediaSearchEntity::class, TagAliasEntity::class, PersonAliasEntity::class, MarkerTagEntity::class, MarkerPersonEntity::class, BookmarkTagEntity::class])
+    fun observeLibraryCount(query: SupportSQLiteQuery): Flow<Int>
+
     @RawQuery
     suspend fun libraryCount(query: SupportSQLiteQuery): Int
 
