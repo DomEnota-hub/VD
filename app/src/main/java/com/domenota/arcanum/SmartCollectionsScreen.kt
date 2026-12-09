@@ -30,7 +30,7 @@ internal fun CatalogRuleCount(catalog: CatalogDatabase,query: LibraryQuery,autho
             .map<Int,Int?> { requireCatalogAccess(authorized);it }
             .catch { if(it is CancellationException)throw it else emit(null) }
     }
-    val count by flow.collectAsState(null)
+    val count = key(flow) { flow.collectAsState(null).value }
     return if(authorized())count else null
 }
 
@@ -57,7 +57,8 @@ internal fun SmartCollectionsScreen(catalog:CatalogDatabase,authorized:()->Boole
     }
     val rows by rowsFlow.collectAsState(emptyList())
     val selectedFlow=remember(dao,selectedId){selectedId?.let{dao.observe(it)} ?: flowOf(null)}
-    val selected by selectedFlow.collectAsState(null)
+    val observedSelected by selectedFlow.collectAsState(null)
+    val selected=observedSelected?.takeIf{it.id==selectedId}
     BackHandler { if(selectedId!=null)selectedId=null else onClose() }
     val selecting=LocalRootChrome.current?.selecting==true
     Column(modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)) {
