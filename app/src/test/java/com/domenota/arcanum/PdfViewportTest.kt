@@ -13,6 +13,18 @@ class PdfViewportTest {
         assertEquals(.495f,PdfCrop(.5f,1f).withLeft(.495f).left,.0001f)
         assertEquals(.505f,PdfCrop(0f,.5f).withRight(.505f).right,.0001f)
     }
+    @Test fun verticalCropReallyReducesScrollHeightAndPreservesOriginalCoordinates(){
+        val crop=PdfCrop(top=.1f,bottom=.4f)
+        val aspect=pdfReadingAspect(.5f,1f,crop)
+        val h=400f/aspect
+        assertEquals(240f,h,.01f)
+        val g=pdfPageGeometry(400f,h,.5f,1f,crop,0f,0f,true)
+        assertEquals(800f,g.height,.01f)
+        assertEquals(-80f,g.top,.01f)
+        assertEquals(0f,g.cropTop,.01f)
+        assertEquals(240f,g.cropBottom,.01f)
+        assertEquals(.2f,PdfCrop().withBottom(.01f).bottom,.001f)
+    }
     @Test fun rightHalfFitsViewportWithoutShowingLeft(){
         val g=pdfPageGeometry(400f,1200f,2f/3f,1f,PdfCrop(.5f,1f),0f,0f,true)
         assertEquals(800f,g.width,.01f);assertEquals(-400f,g.left,.01f)

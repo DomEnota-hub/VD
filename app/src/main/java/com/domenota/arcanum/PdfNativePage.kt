@@ -66,7 +66,7 @@ internal fun PdfNativePage(pdf: NativePdfSession,index: Int,zoom: Float,pan: Off
     val color=if(night)ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(-1f,0f,0f,0f,255f,0f,-1f,0f,0f,255f,0f,0f,-1f,0f,255f,0f,0f,0f,1f,0f))) else null
     LaunchedEffect(pdf,index,zoom,pan,box,visibleOffset,rotation,vertical,image,crop){
         detail=null
-        if((zoom>1.3f || crop.width<.99f) && rotation%360==0 && vertical && image!=null && box.width>0 && box.height>0){
+        if((zoom>1.3f || crop.width<.99f || crop.height<.99f) && rotation%360==0 && vertical && image!=null && box.width>0 && box.height>0){
             delay(180)
             val fullW=g.width.roundToInt().coerceIn(1,1_000_000)
             val fullH=g.height.roundToInt().coerceIn(1,1_000_000)
@@ -84,7 +84,7 @@ internal fun PdfNativePage(pdf: NativePdfSession,index: Int,zoom: Float,pan: Off
                 if(!selectingText)latestTap()
                 else {
                     val geo=latestGeometry
-                    if(geo.width>0 && geo.height>0 && point.x>=geo.cropLeft && point.x<=geo.cropRight){
+                    if(geo.width>0 && geo.height>0 && point.x>=geo.cropLeft && point.x<=geo.cropRight && point.y>=geo.cropTop && point.y<=geo.cropBottom){
                         val angle=rotation*Math.PI/180.0
                         val dx=point.x-(geo.left+geo.width/2f)
                         val dy=point.y-(geo.top+geo.height/2f)
@@ -144,7 +144,7 @@ internal fun PdfNativePage(pdf: NativePdfSession,index: Int,zoom: Float,pan: Off
                 if(w>0f && h>0f){
                     val cx=geo.left+geo.width/2f;val cy=geo.top+geo.height/2f
                     val left=cx-w/2f;val top=cy-h/2f
-                    clipRect(left=geo.cropLeft.coerceIn(0f,size.width),right=geo.cropRight.coerceIn(0f,size.width)){
+                    clipRect(left=geo.cropLeft.coerceIn(0f,size.width),right=geo.cropRight.coerceIn(0f,size.width),top=geo.cropTop.coerceIn(0f,size.height),bottom=geo.cropBottom.coerceIn(0f,size.height)){
                         rotate(rotation.toFloat(),pivot=Offset(cx,cy)){
                             drawImage(baseImage,dstOffset=IntOffset(left.roundToInt(),top.roundToInt()),
                                 dstSize=IntSize(w.roundToInt().coerceAtLeast(1),h.roundToInt().coerceAtLeast(1)),colorFilter=color)
