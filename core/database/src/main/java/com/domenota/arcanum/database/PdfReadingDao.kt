@@ -26,6 +26,34 @@ abstract class PdfReadingDao {
     @Query("DELETE FROM pdf_hidden_pages WHERE mediaId=:id")
     protected abstract suspend fun clear(id:String)
     @Insert protected abstract suspend fun insert(rows:List<PdfHiddenPageEntity>)
+    @Query("SELECT * FROM pdf_page_crops WHERE mediaId=:id ORDER BY page")
+    protected abstract suspend fun cropRows(id:String):List<PdfPageCropEntity>
+    @Query("DELETE FROM pdf_page_crops WHERE mediaId=:id AND page IN (:pages)")
+    protected abstract suspend fun clearCrops(id:String,pages:List<Int>)
+    @Insert(onConflict=OnConflictStrategy.REPLACE)
+    protected abstract suspend fun putCrops(rows:List<PdfPageCropEntity>)
+
+    @Transaction
+    open suspend fun pageCrops(id:String,pageCount:Int,authorized:()->Boolean):List<PdfPageCropEntity>{
+        requireCatalogAccess(authorized);require(pageCount>0)
+        val rows=cropRows(id).filter{it.page in 0 until pageCount && it.valid()}
+        requireCatalogAccess(authorized);return rows
+    }
+
+    @Transaction
+    open suspend fun savePageCrops(id:String,pageCount:Int,changes:List<PdfPageCropEntity>,authorized:()->Boolean){
+        requireCatalogAccess(authorized);require(activeKind(id)=="PDF")
+        require(pageCount>0 && changes.isNotEmpty() && changes.distinctBy{it.page}.size==changes.size &&
+            changes.all{it.mediaId==id && it.page in 0 until pageCount && it.valid()})
+        for(part in changes.chunked(400)){
+            requireCatalogAccess(authorized)
+            clearCrops(id,part.map{it.page})
+            val edits=part.filterNot{it.leftEdge==0f && it.topEdge==0f && it.rightEdge==1f && it.bottomEdge==1f}
+            if(edits.isNotEmpty())putCrops(edits)
+        }
+        requireCatalogAccess(authorized)
+    }
+
     @Transaction
     open suspend fun hiddenPages(id:String,pageCount:Int,authorized:()->Boolean):Set<Int>{
         requireCatalogAccess(authorized);require(pageCount>0)

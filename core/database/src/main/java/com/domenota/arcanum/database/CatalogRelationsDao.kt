@@ -120,8 +120,15 @@ abstract class CatalogRelationsDao {
         LEFT JOIN media m ON m.id=l.mediaId AND m.trashedAt IS NULL
         WHERE (:term='' OR instr(p.normalizedName,:term)>0 OR EXISTS(SELECT 1 FROM person_aliases a WHERE a.personId=p.id AND instr(a.normalizedName,:term)>0))
         AND (:unused=0 OR (NOT EXISTS(SELECT 1 FROM media_people WHERE personId=p.id) AND NOT EXISTS(SELECT 1 FROM marker_people WHERE personId=p.id) AND NOT EXISTS(SELECT 1 FROM collection_people WHERE personId=p.id)))
-        GROUP BY p.id ORDER BY p.normalizedName,p.id LIMIT :limit OFFSET :offset""")
-    abstract fun people(term: String, limit: Int = 200, offset: Int = 0, unused: Boolean=false): Flow<List<DirectoryRow>>
+        GROUP BY p.id ORDER BY
+        CASE WHEN :sort='DATE' THEN p.createdAt IS NULL ELSE 0 END,
+        CASE WHEN :sort='DATE' AND :reverse=0 THEN p.createdAt END DESC,
+        CASE WHEN :sort='DATE' AND :reverse=1 THEN p.createdAt END ASC,
+        CASE WHEN :sort='COUNT' AND :reverse=0 THEN COUNT(DISTINCT m.id) END DESC,
+        CASE WHEN :sort='COUNT' AND :reverse=1 THEN COUNT(DISTINCT m.id) END ASC,
+        CASE WHEN :sort='NAME' AND :reverse=1 THEN p.normalizedName END DESC,
+        p.normalizedName,p.id LIMIT :limit OFFSET :offset""")
+    abstract fun people(term: String, limit: Int = 200, offset: Int = 0, unused: Boolean=false,sort:String="NAME",reverse:Boolean=false): Flow<List<DirectoryRow>>
     @Insert protected abstract suspend fun insertPerson(row: PersonEntity)
     @Update protected abstract suspend fun updatePerson(row: PersonEntity): Int
     @Insert(onConflict = OnConflictStrategy.IGNORE) protected abstract suspend fun insertPersonAlias(row: PersonAliasEntity)
@@ -214,7 +221,8 @@ abstract class CatalogRelationsDao {
         require(name.length in 1..120 && row.description.length <= 16000)
         require(addAliases.size <= 300 && addAliases.all { catalogName(it).length in 1..120 })
         val clean = row.copy(name=name, normalizedName=catalogKey(name))
-        if (person(row.id) == null) insertPerson(clean) else check(updatePerson(clean)==1)
+        val existing=person(row.id)
+        if(existing==null)insertPerson(clean) else check(updatePerson(clean.copy(createdAt=existing.createdAt))==1)
         addAliases.forEach { insertPersonAlias(PersonAliasEntity(row.id,catalogKey(it),catalogName(it))) }
         removeAliases.forEach { removePersonAlias(row.id,catalogKey(it)) }
         requireCatalogAccess(authorized)

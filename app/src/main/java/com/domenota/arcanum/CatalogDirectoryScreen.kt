@@ -46,10 +46,10 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
     var choosingCover by remember(kind) {mutableStateOf<DirectoryRow?>(null)}
     var collectionGrid by rememberNavigationState("directory:$kind:collectionGrid"){true}
     val context=androidx.compose.ui.platform.LocalContext.current
-    val sortPrefs=remember(context){context.getSharedPreferences("tag_sort",android.content.Context.MODE_PRIVATE)}
-    var tagSort by remember{mutableStateOf(sortPrefs.getString("key","NAME")?.takeIf{it in setOf("NAME","DATE","COUNT")} ?: "NAME")}
-    var tagReverse by remember{mutableStateOf(sortPrefs.getBoolean("reverse",false))}
-    var sortMenu by remember{mutableStateOf(false)}
+    val sortPrefs=remember(context,kind){context.getSharedPreferences(if(kind=="PERSON")"people_sort" else "tag_sort",android.content.Context.MODE_PRIVATE)}
+    var tagSort by remember(kind){mutableStateOf(sortPrefs.getString("key","NAME")?.takeIf{it in setOf("NAME","DATE","COUNT")} ?: "NAME")}
+    var tagReverse by remember(kind){mutableStateOf(sortPrefs.getBoolean("reverse",false))}
+    var sortMenu by remember(kind){mutableStateOf(false)}
     val photos=remember(catalog,context){PrivatePhotos(context,authorized)}
     DisposableEffect(photos){onDispose{photos.clearMemory()}}
     var createType by remember(kind) {mutableStateOf(false)}
@@ -85,7 +85,7 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
             val flow=when(kind) {
                 "CATEGORY"->dao.categoryDirectory(catalogKey(term),200,offset)
                 "TAG"->dao.tagDirectory(catalogKey(term),200,offset,unused,tagSort,tagReverse)
-                "PERSON"->dao.people(catalogKey(term),200,offset,unused)
+                "PERSON"->dao.people(catalogKey(term),200,offset,unused,tagSort,tagReverse)
                 else->dao.collections(catalogKey(term),200,offset)
             }
             flow.collect { requireCatalogAccess(authorized);rows=it;loadedKey=viewportKey }
@@ -164,7 +164,7 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
                 leadingIcon={Icon(if(unused)Icons.Default.Check else Icons.Outlined.FilterList,null,Modifier.size(18.dp))},
                 colors=FilterChipDefaults.filterChipColors(selectedContainerColor=Color(0xFF39331F),
                     selectedLabelColor=MaterialTheme.colorScheme.primary,selectedLeadingIconColor=MaterialTheme.colorScheme.primary))
-            if(kind=="TAG"){
+            if(kind=="TAG" || kind=="PERSON"){
                 Spacer(Modifier.weight(1f))
                 fun updateSort(value:String,reverse:Boolean){
                     if(!authorized())return
@@ -174,7 +174,7 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
                 Box {
                     OutlinedButton(onClick={sortMenu=true},contentPadding=PaddingValues(horizontal=12.dp),
                         shape=RoundedCornerShape(12.dp)) {
-                        Icon(Icons.Outlined.Sort,"Сортировка тегов",tint=MaterialTheme.colorScheme.primary)
+                        Icon(Icons.Outlined.Sort,if(kind=="PERSON")"Сортировка людей" else "Сортировка тегов",tint=MaterialTheme.colorScheme.primary)
                         Icon(if(tagReverse)Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,null)
                     }
                     ArcanumMenu(sortMenu,{sortMenu=false}){

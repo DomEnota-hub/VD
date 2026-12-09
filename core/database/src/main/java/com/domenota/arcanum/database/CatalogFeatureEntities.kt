@@ -17,7 +17,7 @@ data class MediaCollectionEntity(val mediaId: String, val collectionId: String, 
 
 @Entity(tableName = "people", indices = [Index("normalizedName")])
 data class PersonEntity(@PrimaryKey val id: String, val name: String, val normalizedName: String,
-    val description: String = "", val portraitStorageName: String? = null)
+    val description: String = "", val portraitStorageName: String? = null,val createdAt:Long?=System.currentTimeMillis())
 
 @Entity(tableName = "media_people", primaryKeys = ["mediaId", "personId"], foreignKeys = [
     ForeignKey(entity = MediaEntity::class, parentColumns = ["id"], childColumns = ["mediaId"], onDelete = ForeignKey.CASCADE),

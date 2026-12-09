@@ -18,7 +18,6 @@ import androidx.compose.ui.unit.dp
 import com.domenota.arcanum.database.CatalogDatabase
 import com.domenota.arcanum.database.ImportAssignments
 import com.domenota.arcanum.database.PersonTemplateLabel
-import com.domenota.arcanum.database.TagEntity
 import kotlinx.coroutines.flow.collect
 import com.domenota.arcanum.database.requireCatalogAccess
 import kotlinx.coroutines.CancellationException
@@ -69,15 +68,6 @@ internal fun ImportAssignmentSummary(catalog:CatalogDatabase,assignments:ImportA
         try{requireCatalogAccess(authorized);val name=catalog.relationsDao().collection(id)?.name;requireCatalogAccess(authorized);collectionName=name}
         catch(e:CancellationException){throw e}catch(_:Exception){}
     }
-    var manualLabels by remember(catalog,assignments.tagIds){mutableStateOf<List<TagEntity>>(emptyList())}
-    LaunchedEffect(catalog,assignments.tagIds){
-        if(assignments.tagIds.isNotEmpty())try{
-            requireCatalogAccess(authorized)
-            catalog.personExtrasDao().selectedTagLabels(assignments.tagIds.toList()).collect{
-                requireCatalogAccess(authorized);manualLabels=it
-            }
-        }catch(c:CancellationException){throw c}catch(_:Exception){manualLabels=emptyList()}
-    }
     Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
         Text("Для всех материалов",style=MaterialTheme.typography.labelLarge)
         Surface(shape=RoundedCornerShape(12.dp),color=MaterialTheme.colorScheme.surfaceVariant,
@@ -100,8 +90,6 @@ internal fun ImportAssignmentSummary(catalog:CatalogDatabase,assignments:ImportA
                 }
             }
         }
-        if(manualLabels.isNotEmpty())Text("Вручную: "+manualLabels.joinToString(" · "){it.name},style=MaterialTheme.typography.bodySmall)
-        if(!hasPdf)ImportTemplateDetails(automatic,assignments.tagIds)
         if(hasPdf)Text("Для группы с PDF доступны теги.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

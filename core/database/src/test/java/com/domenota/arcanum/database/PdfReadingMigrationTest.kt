@@ -22,10 +22,11 @@ class PdfReadingMigrationTest {
             val media=MediaEntity("pdf","PDF","pdf.bin","Document","doc.pdf","application/pdf",42L,1L)
             try{
                 initial.mediaDao().insert(media)
+                initial.openHelper.writableDatabase.execSQL("DROP TABLE pdf_page_crops")
                 initial.openHelper.writableDatabase.execSQL("DROP TABLE pdf_hidden_pages")
                 initial.openHelper.writableDatabase.version=10
             }finally{initial.close()}
-            val upgraded=Room.databaseBuilder(context,CatalogDatabase::class.java,name).addMigrations(MIGRATION_10_11).build()
+            val upgraded=Room.databaseBuilder(context,CatalogDatabase::class.java,name).addMigrations(MIGRATION_10_11, MIGRATION_11_12).build()
             try{
                 val dao=upgraded.pdfReadingDao()
                 assertEquals(media,upgraded.mediaDao().find("pdf"))
