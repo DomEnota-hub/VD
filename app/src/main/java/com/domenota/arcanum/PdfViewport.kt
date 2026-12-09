@@ -73,17 +73,35 @@ internal enum class PdfCropHandle(val x:Int,val y:Int){
     TOP_LEFT(-1,-1),TOP_RIGHT(1,-1),BOTTOM_LEFT(-1,1),BOTTOM_RIGHT(1,1),
     LEFT(-1,0),RIGHT(1,0),TOP(0,-1),BOTTOM(0,1)
 }
+/** Identical fitted bounds for rendering and input, using the current measured canvas. */
+internal data class PdfCropPreviewBounds(val x:Float,val y:Float,val width:Float,val height:Float){
+    fun handle(crop:PdfCrop,px:Float,py:Float,radius:Float)=
+        pdfCropHandle(crop,width,height,px-x,py-y,radius)
+}
+internal fun pdfCropPreviewBounds(canvasWidth:Float,canvasHeight:Float,aspect:Float,padding:Float):PdfCropPreviewBounds?{
+    if(!canvasWidth.isFinite() || !canvasHeight.isFinite() || !aspect.isFinite() ||
+        aspect<=0f || padding<0f || canvasWidth<=2*padding || canvasHeight<=2*padding)return null
+    val w=min(canvasWidth-2*padding,(canvasHeight-2*padding)*aspect)
+    val h=w/aspect
+    return PdfCropPreviewBounds((canvasWidth-w)/2f,(canvasHeight-h)/2f,w,h)
+}
+
 internal fun pdfCropHandle(c:PdfCrop,w:Float,h:Float,x:Float,y:Float,radius:Float):PdfCropHandle?{
     if(w<=0f || h<=0f || radius<=0f)return null
     val l=c.left*w;val r=c.right*w;val t=c.top*h;val b=c.bottom*h
-    val corners=listOf(PdfCropHandle.TOP_LEFT to (l to t),PdfCropHandle.TOP_RIGHT to (r to t),
-        PdfCropHandle.BOTTOM_LEFT to (l to b),PdfCropHandle.BOTTOM_RIGHT to (r to b))
-    val closest=corners.minByOrNull{(_,p)->(x-p.first)*(x-p.first)+(y-p.second)*(y-p.second)}!!
-    val dx=x-closest.second.first;val dy=y-closest.second.second
-    if(dx*dx+dy*dy<=radius*radius)return closest.first
+    // Include all eight actual marker centers. A corner must never steal a
+    // closer midpoint, especially when the selected rectangle is narrow.
+    val closest=PdfCropHandle.entries.map{handle->
+        val px=when(handle.x){-1->l;1->r;else->(l+r)/2f}
+        val py=when(handle.y){-1->t;1->b;else->(t+b)/2f}
+        val dx=x-px;val dy=y-py
+        handle to (dx*dx+dy*dy)
+    }.minByOrNull{it.second}
+    if(closest!=null && closest.second<=radius*radius)return closest.first
+    // Also allow grabbing any part of an edge, not only its visible marker.
     val edges=buildList{
-        if(y in (t-radius)..(b+radius)){add(PdfCropHandle.LEFT to kotlin.math.abs(x-l));add(PdfCropHandle.RIGHT to kotlin.math.abs(x-r))}
-        if(x in (l-radius)..(r+radius)){add(PdfCropHandle.TOP to kotlin.math.abs(y-t));add(PdfCropHandle.BOTTOM to kotlin.math.abs(y-b))}
+        if(y in t..b){add(PdfCropHandle.LEFT to kotlin.math.abs(x-l));add(PdfCropHandle.RIGHT to kotlin.math.abs(x-r))}
+        if(x in l..r){add(PdfCropHandle.TOP to kotlin.math.abs(y-t));add(PdfCropHandle.BOTTOM to kotlin.math.abs(y-b))}
     }
     return edges.minByOrNull{it.second}?.takeIf{it.second<=radius}?.first
 }

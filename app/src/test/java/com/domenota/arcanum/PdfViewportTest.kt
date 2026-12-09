@@ -44,6 +44,28 @@ class PdfViewportTest {
         assertEquals(moved.left,rotated.left,.0001f);assertEquals(moved.top,rotated.top,.0001f)
         assertEquals(PdfCoverSpec(2,c),PdfCoverSpec.decode(PdfCoverSpec(2,c).encode()))
     }
+    @Test fun bottomMidpointUsesCurrentPreviewBoundsAndRetainsOtherEdges(){
+        for(height in listOf(180f,280f,460f,700f)){
+            for(aspect in listOf(.5f,1f,2f)){
+                val bounds=requireNotNull(pdfCropPreviewBounds(340f,height,aspect,24f))
+                for(crop in listOf(PdfCrop(),PdfCrop(.4f,.6f,.2f,.8f))){
+                    val x=bounds.x+bounds.width*crop.center
+                    val y=bounds.y+bounds.height*crop.bottom
+                    assertEquals(PdfCropHandle.BOTTOM,bounds.handle(crop,x,y,40f))
+                    val moved=crop.drag(PdfCropHandle.BOTTOM,0f,-.1f)
+                    assertEquals(crop.bottom-.1f,moved.bottom,.0001f)
+                    assertEquals(crop.top,moved.top,.0001f)
+                    assertEquals(crop.left,moved.left,.0001f)
+                    assertEquals(crop.right,moved.right,.0001f)
+                }
+            }
+        }
+        val wide=requireNotNull(pdfCropPreviewBounds(400f,600f,.7f,24f))
+        val crop=PdfCrop()
+        assertEquals(PdfCropHandle.BOTTOM,wide.handle(crop,wide.x+wide.width/2f,wide.y+wide.height+20f,40f))
+        assertEquals(PdfCropHandle.BOTTOM,wide.handle(crop,wide.x+wide.width*.7f,wide.y+wide.height-10f,40f))
+        assertNull(pdfCropPreviewBounds(40f,40f,1f,24f))
+    }
     @Test fun rightHalfFitsViewportWithoutShowingLeft(){
         val g=pdfPageGeometry(400f,1200f,2f/3f,1f,PdfCrop(.5f,1f),0f,0f,true)
         assertEquals(800f,g.width,.01f);assertEquals(-400f,g.left,.01f)

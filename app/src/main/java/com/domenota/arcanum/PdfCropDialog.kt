@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -183,29 +184,34 @@ private fun PdfCropPreview(pdf:NativePdfSession,page:Int,rotation:Int,area:PdfCr
         if(!enabled)return@pointerInput
         val turned=rotation%180!=0
         val a=if(turned)b.height.toFloat()/b.width else b.width.toFloat()/b.height
-        val padding=24.dp.toPx()
-        val w=minOf((size.width-2*padding).coerceAtLeast(1f),(size.height-2*padding).coerceAtLeast(1f)*a);val h=w/a
-        val x=(size.width-w)/2f;val y=(size.height-h)/2f
         awaitEachGesture{
-            val down=awaitFirstDown(requireUnconsumed=false)
-            val handle=pdfCropHandle(latest,w,h,down.position.x-x,down.position.y-y,padding) ?: return@awaitEachGesture
-            down.consume()
+            val down=awaitFirstDown(requireUnconsumed=false,pass=PointerEventPass.Initial)
+            if(down.isConsumed)return@awaitEachGesture
+            // Pointer coroutine may outlive a measurement. Resolve bounds at
+            // the actual down event, not when the coroutine was launched.
+            val measured=size
+            val bounds=pdfCropPreviewBounds(measured.width.toFloat(),measured.height.toFloat(),a,24.dp.toPx())
+                ?: return@awaitEachGesture
             val original=latest
+            val handle=bounds.handle(original,down.position.x,down.position.y,40.dp.toPx())
+                ?: return@awaitEachGesture
+            down.consume()
             while(true){
-                val event=awaitPointerEvent()
+                val event=awaitPointerEvent(PointerEventPass.Initial)
                 val change=event.changes.firstOrNull{it.id==down.id} ?: break
-                if(!change.pressed)break
+                if(!change.pressed || change.isConsumed || size!=measured)break
                 val delta=change.position-down.position
-                update(original.drag(handle,delta.x/w,delta.y/h));change.consume()
+                change.consume()
+                update(original.drag(handle,delta.x/bounds.width,delta.y/bounds.height))
             }
         }
     }){
         val b=image ?: return@Canvas
         val turned=rotation%180!=0
         val a=if(turned)b.height.toFloat()/b.width else b.width.toFloat()/b.height
-        val padding=24.dp.toPx()
-        val w=minOf((size.width-2*padding).coerceAtLeast(1f),(size.height-2*padding).coerceAtLeast(1f)*a);val h=w/a
-        val x=(size.width-w)/2f;val y=(size.height-h)/2f
+        val bounds=pdfCropPreviewBounds(size.width,size.height,a,24.dp.toPx()) ?: return@Canvas
+        val w=bounds.width;val h=bounds.height
+        val x=bounds.x;val y=bounds.y
         val bw=if(turned)h else w;val bh=if(turned)w else h
         rotate(rotation.toFloat(),pivot=Offset(size.width/2f,size.height/2f)){
             drawImage(b.asImageBitmap(),dstOffset=IntOffset(((size.width-bw)/2f).roundToInt(),((size.height-bh)/2f).roundToInt()),

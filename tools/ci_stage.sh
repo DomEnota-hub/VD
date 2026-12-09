@@ -32,7 +32,7 @@ case "$stage" in
       # Private device iterations: only the installable release variant.
       # Do not change global lint configuration or explicit full acceptance.
       "${gradle[@]}" :app:assembleRelease -x :app:lintVitalRelease
-    elif [[ "$tier" == resume || "$tier" == import-preview || "$tier" == documents-preview || "$tier" == people-preview || "$tier" == people-ui-retry || "$tier" == playback-import || "$tier" == pdf-edit-preview || "$tier" == device-fixes || "$tier" == pdf-catalog ]]; then
+    elif [[ "$tier" == resume || "$tier" == import-preview || "$tier" == documents-preview || "$tier" == people-preview || "$tier" == people-ui-retry || "$tier" == playback-import || "$tier" == pdf-edit-preview || "$tier" == device-fixes || "$tier" == pdf-catalog || "$tier" == pdf-handles ]]; then
       "${gradle[@]}" :app:assembleRelease
     else
       "${gradle[@]}" :app:assembleDebug :app:assembleRelease
@@ -71,6 +71,8 @@ case "$stage" in
     prepare_robolectric_sdk
     if [[ "$tier" == pdf-catalog ]]; then
       "${gradle[@]}" -ParcanumLocalRobolectric=true -ParcanumPreparedRobolectric=true :app:testDebugUnitTest --tests com.domenota.arcanum.PdfViewportTest --tests com.domenota.arcanum.AssignmentDialogLayoutTest --tests com.domenota.arcanum.ImportAutoTagSelectionTest --tests com.domenota.arcanum.ImportIngressTest --tests com.domenota.arcanum.ImportSourcesTest --tests com.domenota.arcanum.PrivatePhotosTest
+    elif [[ "$tier" == pdf-handles ]]; then
+      "${gradle[@]}" -ParcanumLocalRobolectric=true -ParcanumPreparedRobolectric=true :app:testDebugUnitTest --tests com.domenota.arcanum.PdfViewportTest
     elif [[ "$tier" == device-fixes ]]; then
       "${gradle[@]}" -ParcanumLocalRobolectric=true -ParcanumPreparedRobolectric=true :app:testDebugUnitTest --tests com.domenota.arcanum.PdfViewportTest --tests com.domenota.arcanum.LocalSeekTraceTest --tests com.domenota.arcanum.ImportAutoTagSelectionTest --tests com.domenota.arcanum.ImportResultDetailsTest --tests com.domenota.arcanum.AssignmentDialogLayoutTest --tests com.domenota.arcanum.VideoScrubPolicyTest --tests com.domenota.arcanum.VideoGesturePolicyTest --tests com.domenota.arcanum.DiagnosticJournalTest
     elif [[ "$tier" == pdf-edit-preview ]]; then

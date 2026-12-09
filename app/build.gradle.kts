@@ -17,8 +17,8 @@ android {
         applicationId = "com.domenota.arcanum"
         minSdk = 26
         targetSdk = 35
-        versionCode = 25
-        versionName = "1.1.2"
+        versionCode = 26
+        versionName = "1.1.3"
         // Owner-approved capability for Arcanum private builds; independent of version metadata.
         buildConfigField("boolean", "CONFIRMED_FILE_OPERATIONS_ENABLED", "true")
         val sourceCommit = providers.environmentVariable("GITHUB_SHA").orNull
