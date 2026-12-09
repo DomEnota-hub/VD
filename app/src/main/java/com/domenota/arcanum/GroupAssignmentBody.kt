@@ -27,6 +27,7 @@ internal fun GroupAssignmentTitle(title:String,count:Int){
 internal fun GroupAssignmentBody(catalog:CatalogDatabase,kind:String,selected:Set<String>,
     authorized:()->Boolean,enabled:Boolean,allowCreate:Boolean,single:Boolean=false,
     header:(@Composable ()->Unit)?=null,onCreatingChanged:(Boolean)->Unit={},
+    selectedProvenance:Map<String,String> = emptyMap(),protectedSelected:Set<String> = emptySet(),
     onChange:(Set<String>)->Unit){
     BoxWithConstraints(Modifier.fillMaxSize()){
         val orientation=LocalConfiguration.current.orientation
@@ -37,7 +38,7 @@ internal fun GroupAssignmentBody(catalog:CatalogDatabase,kind:String,selected:Se
             MaterialLinkChoices(catalog,kind,selected,authorized,enabled,
                 allowCreate=allowCreate,single=single,expandedModifier=Modifier.weight(1f),
                 listHeader=if(scrollHeader)header else null,searchInList=scrollHeader,
-                onCreatingChanged=onCreatingChanged,onChange=onChange)
+                onCreatingChanged=onCreatingChanged,selectedProvenance=selectedProvenance,protectedSelected=protectedSelected,onChange=onChange)
         }
     }
 }

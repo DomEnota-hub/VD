@@ -2,6 +2,8 @@ package com.domenota.arcanum
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.util.LruCache
@@ -16,10 +18,11 @@ import kotlinx.coroutines.withContext
 
 /**
  * Session-local bounded cache. No original-sized bitmap decode or disk cache.
- * API26–28 deliberately use the type placeholder until a tested legacy loader exists.
+ * Provider thumbnail first; bounded sampled local URI fallback. API26 video remains a placeholder.
  */
 internal class GalleryThumbnailLoader(context: Context, private val isAuthorized: () -> Boolean) {
-    private val resolver = context.applicationContext.contentResolver
+    private val appContext=context.applicationContext
+    private val resolver = appContext.contentResolver
     private val permits = Semaphore(3)
     private val cache = object : LruCache<String, Bitmap>(12 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
@@ -28,7 +31,7 @@ internal class GalleryThumbnailLoader(context: Context, private val isAuthorized
     suspend fun load(source: ImportSource, measuredPixels:Int=192): Bitmap? {
         val side=galleryThumbnailBucket(measuredPixels)
         val key="${source.uri}|${source.size}|${source.name}|$side"
-        if (Build.VERSION.SDK_INT < 29 || !isAuthorized()) return null
+        if (!isAuthorized()) return null
         return permits.withPermit {
             currentCoroutineContext().ensureActive()
             if (!isAuthorized()) return@withPermit null
@@ -40,7 +43,9 @@ internal class GalleryThumbnailLoader(context: Context, private val isAuthorized
                         val signal=android.os.CancellationSignal()
                         val job=currentCoroutineContext()[kotlinx.coroutines.Job]
                         // Do not wait for a thumbnail before allowing import. Provider failure remains a placeholder.
-                        if(job?.isActive==false)null else resolver.loadThumbnail(Uri.parse(source.uri), Size(side, side), signal)
+                        val uri=Uri.parse(source.uri)
+                        val primary=if(Build.VERSION.SDK_INT>=29 && job?.isActive!=false)try{resolver.loadThumbnail(uri,Size(side,side),signal)}catch(c:CancellationException){throw c}catch(_:Exception){null}else null
+                        if(primary!=null)primary else if(job?.isActive!=false && isAuthorized())localFallback(uri,source.kind,side)else null
                     }
                 }
             } catch (cancelled: CancellationException) {
@@ -52,6 +57,33 @@ internal class GalleryThumbnailLoader(context: Context, private val isAuthorized
             if (!isAuthorized()) return@withPermit null
             if (bitmap != null) cache.put(key, bitmap)
             bitmap
+        }
+    }
+
+    private fun localFallback(uri:Uri,kind:SourceKind,side:Int):Bitmap?{
+        if(uri.scheme!="content" || !isAuthorized())return null
+        return when(kind){
+            SourceKind.VIDEO->{
+                val retriever=MediaMetadataRetriever()
+                try{
+                    retriever.setDataSource(appContext,uri)
+                    val duration=retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                    val at=(duration/3L).coerceIn(0L,Long.MAX_VALUE/1000L)*1000L
+                    if(!isAuthorized())null
+                    else if(Build.VERSION.SDK_INT>=27)retriever.getScaledFrameAtTime(at,MediaMetadataRetriever.OPTION_CLOSEST_SYNC,side,side)
+                    else null
+                }finally{retriever.release()}
+            }
+            SourceKind.IMAGE->{
+                val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+                resolver.openInputStream(uri)?.use{BitmapFactory.decodeStream(it,null,bounds)}
+                if(bounds.outWidth<=0 || bounds.outHeight<=0 || !isAuthorized())return null
+                var sample=1
+                while(maxOf(bounds.outWidth,bounds.outHeight)/sample>side*2 && sample<(1 shl 28))sample*=2
+                val options=BitmapFactory.Options().apply{inSampleSize=sample;inPreferredConfig=Bitmap.Config.RGB_565}
+                resolver.openInputStream(uri)?.use{BitmapFactory.decodeStream(it,null,options)}
+            }
+            else->null
         }
     }
 

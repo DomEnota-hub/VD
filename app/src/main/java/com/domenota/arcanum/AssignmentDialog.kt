@@ -81,7 +81,8 @@ internal fun AssignmentResults(kind:String,rows:List<DirectoryRow>,enabled:Boole
     onSelect:(DirectoryRow)->Unit,createLabel:String?=null,onCreate:(()->Unit)?=null,
     more:(()->Unit)?=null,emptyLabel:String?=null,compact:Boolean=false,loading:Boolean=false,failed:Boolean=false,dense:Boolean=false,portraitCatalog:com.domenota.arcanum.database.CatalogDatabase?=null,authorized:()->Boolean={false},
     expandedModifier:Modifier?=null,selectedRows:List<Pair<String,String>> = emptyList(),
-    onRemove:((String)->Unit)?=null,searchKey:String="",listHeader:(@Composable ()->Unit)?=null,listSearch:(@Composable ()->Unit)?=null,pageCount:Int=rows.size) {
+    onRemove:((String)->Unit)?=null,searchKey:String="",listHeader:(@Composable ()->Unit)?=null,listSearch:(@Composable ()->Unit)?=null,pageCount:Int=rows.size,
+    selectedProvenance:Map<String,String> = emptyMap(),protectedSelected:Set<String> = emptySet()) {
     if(expandedModifier!=null){
         val state=rememberLazyListState()
         LaunchedEffect(searchKey){state.scrollToItem(if(listSearch!=null && listHeader!=null && searchKey.isNotEmpty())1 else 0)}
@@ -91,7 +92,7 @@ internal fun AssignmentResults(kind:String,rows:List<DirectoryRow>,enabled:Boole
             if(listHeader!=null)item(key="header"){listHeader()}
             if(listSearch!=null)item(key="search"){listSearch()}
             items(selectedRows,key={"selected:"+it.first}){(id,name)->
-                ExpandedAssignmentRow(kind,id,name,true,enabled,portraitCatalog,authorized){onRemove?.invoke(id)}
+                ExpandedAssignmentRow(kind,id,name,true,enabled,portraitCatalog,authorized,selectedProvenance[id],id in protectedSelected){onRemove?.invoke(id)}
             }
             if(createLabel!=null && onCreate!=null)item(key="create"){
                 Row(Modifier.fillMaxWidth().heightIn(min=48.dp).clickable(enabled=enabled && authorized(),onClick=onCreate).padding(horizontal=10.dp,vertical=6.dp),
@@ -141,21 +142,23 @@ internal fun AssignmentResults(kind:String,rows:List<DirectoryRow>,enabled:Boole
 /** One compact, accessible row for both assigned and available records. */
 @Composable
 private fun ExpandedAssignmentRow(kind:String,id:String,name:String,selected:Boolean,enabled:Boolean,
-    catalog:com.domenota.arcanum.database.CatalogDatabase?,authorized:()->Boolean,onClick:()->Unit){
+    catalog:com.domenota.arcanum.database.CatalogDatabase?,authorized:()->Boolean,provenance:String?=null,fixedSelection:Boolean=false,onClick:()->Unit){
     val colors=MaterialTheme.colorScheme
     val accent=colors.primary
     Surface(color=if(selected)accent.copy(alpha=.09f) else colors.surfaceVariant.copy(alpha=.42f),
         shape=RoundedCornerShape(10.dp)){
         Row(Modifier.fillMaxWidth().heightIn(min=48.dp)
-            .selectable(selected=selected,enabled=enabled && authorized(),role=Role.Checkbox,onClick={if(authorized())onClick()})
+            .selectable(selected=selected,enabled=enabled && authorized() && !fixedSelection,role=Role.Checkbox,onClick={if(authorized() && !fixedSelection)onClick()})
             .padding(horizontal=10.dp,vertical=6.dp),
             verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
             if(kind=="PERSON" && catalog!=null)PersonPortrait(catalog,id,authorized,Modifier.size(32.dp))
             else Icon(directoryIcon(kind),null,Modifier.size(22.dp),tint=if(selected || kind=="TAG")accent else colors.onSurfaceVariant)
-            Text(name,Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis,
-                style=MaterialTheme.typography.bodyMedium,color=if(selected)accent else colors.onSurface)
+            Column(Modifier.weight(1f)){
+                Text(name,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodyMedium,color=if(selected)accent else colors.onSurface)
+                provenance?.let{Text(it,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelSmall,color=colors.onSurfaceVariant)}
+            }
             Icon(if(selected)Icons.Default.Check else Icons.Default.Add,
-                if(selected)"Убрать" else "Добавить",Modifier.size(20.dp),tint=if(selected)accent else colors.onSurfaceVariant)
+                if(fixedSelection)"Автоматически выбран" else if(selected)"Убрать" else "Добавить",Modifier.size(20.dp),tint=if(selected)accent else colors.onSurfaceVariant)
         }
     }
 }

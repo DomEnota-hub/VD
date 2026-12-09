@@ -275,6 +275,7 @@ private fun MetadataTabs(active:ViewerMetadataField,category:Boolean,tags:Int,pe
 internal fun MaterialLinkChoices(catalog: CatalogDatabase,kind: String,selected: Set<String>,authorized: ()->Boolean,
     enabled: Boolean,allowCreate:Boolean=true,single:Boolean=false,dense:Boolean=false,
     expandedModifier:Modifier?=null,listHeader:(@Composable ()->Unit)?=null,searchInList:Boolean=false,onCreatingChanged:(Boolean)->Unit={},
+    selectedProvenance:Map<String,String> = emptyMap(),protectedSelected:Set<String> = emptySet(),
     onChange: (Set<String>)->Unit) {
     var term by remember(kind) {mutableStateOf("")}
     var limit by remember(kind,term){mutableIntStateOf(if(term.isBlank() && expandedModifier==null)12 else 50)}
@@ -350,7 +351,7 @@ internal fun MaterialLinkChoices(catalog: CatalogDatabase,kind: String,selected:
         },
         more=if(rows.size==limit && limit<Int.MAX_VALUE){{limit=(limit.toLong()+50).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()}} else null,
         emptyLabel=if(loaded && term.isNotBlank())"Нет совпадений" else null,compact=true,loading=!loaded && !error,failed=error,dense=dense,portraitCatalog=catalog,authorized=authorized,expandedModifier=expandedModifier,
-        selectedRows=assigned,onRemove={id->if(enabled && !creating && authorized())onChange(liveSelected-id)},searchKey=term,listHeader=listHeader,listSearch=if(searchInList)search else null,pageCount=rows.size)
+        selectedRows=assigned,onRemove={id->if(enabled && !creating && authorized() && id !in protectedSelected)onChange(liveSelected-id)},searchKey=term,listHeader=listHeader,listSearch=if(searchInList)search else null,pageCount=rows.size,selectedProvenance=selectedProvenance,protectedSelected=protectedSelected)
 }
 
 @OptIn(ExperimentalLayoutApi::class)

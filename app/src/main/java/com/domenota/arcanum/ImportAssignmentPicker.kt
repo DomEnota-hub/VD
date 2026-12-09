@@ -109,15 +109,20 @@ internal fun ImportAssignmentPicker(catalog:CatalogDatabase,kind:String,assignme
     var local by remember(kind,assignments){mutableStateOf(assignments.ids(kind))}
     val selected=draft?.pendingIds ?: local
     val preview=importTemplateLabels(catalog,if(kind=="PERSON")selected else assignments.personIds,authorized)
+    val automatic=if(kind=="TAG")preview.orEmpty() else emptyList()
+    val automaticIds=automatic.map{it.tagId}.toSet()
+    val effective=selected+automaticIds
+    val provenance=automatic.groupBy{it.tagId}.mapValues{(_,rows)->"Автоматически · "+rows.map{it.personName}.distinct().joinToString(" · ")}
     AssignmentDialog(onDismissRequest=onClose,expanded=true,title={
-        GroupAssignmentTitle(assignmentTitle(kind),selected.size)
+        GroupAssignmentTitle(assignmentTitle(kind),effective.size)
     },text={
-        GroupAssignmentBody(catalog,kind,selected,authorized,authorized(),allowCreate=false,single=kind=="COLLECTION",header=if(kind=="PERSON" || kind=="TAG"){{
+        GroupAssignmentBody(catalog,kind,effective,authorized,authorized() && (kind!="TAG" || preview!=null),allowCreate=false,single=kind=="COLLECTION",selectedProvenance=provenance,protectedSelected=automaticIds,header=if(kind=="PERSON"){{
             // Bound the preview so search and list remain usable with many selected people.
             Column(Modifier.heightIn(max=144.dp).then(Modifier.verticalScroll(rememberScrollState()))){ImportTemplateDetails(preview,if(kind=="TAG")selected else assignments.tagIds)}
-        }}else null){ids->
-            if(ids.size<=100){if(draft!=null)draft.pendingIds=ids else local=ids}
+        }}else if(kind=="TAG" && preview==null){{Text("Проверяем автотеги…",style=MaterialTheme.typography.bodySmall)}}else null){ids->
+            val manual=if(kind=="TAG")(ids-automaticIds)+(selected intersect automaticIds) else ids
+            if((manual+automaticIds).size<=100){if(draft!=null)draft.pendingIds=manual else local=manual}
         }
-    },confirmButton={PrimaryAction(enabled=authorized(),onClick={if(authorized())onApply(assignments.withIds(kind,selected))}){Text("Готово")}},
+    },confirmButton={PrimaryAction(enabled=authorized() && (kind!="TAG" || (preview!=null && effective.size<=100)),onClick={if(authorized())onApply(assignments.withIds(kind,selected))}){Text("Готово")}},
         dismissButton={SecondaryAction(onClick=onClose){Text("Отмена")}})
 }
