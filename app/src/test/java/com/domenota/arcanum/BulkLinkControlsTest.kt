@@ -32,6 +32,29 @@ class BulkLinkControlsTest{
         compose.onNodeWithText("Нет").performClick()
         compose.runOnIdle{assertEquals("NO",state)}
     }
+    @Test fun plainAddressAndSeparatorPreview(){
+        var address by mutableStateOf("site.ru/video/")
+        var separator by mutableStateOf("/")
+        compose.setContent{MaterialTheme{LinkAddressEditor(address,separator,true,{address=it},{separator=it},"49824")}}
+        compose.onNodeWithTag("link_rendered").assertTextEquals("site.ru/video/49824")
+        compose.onNodeWithTag("link_address").performTextReplacement("хрен")
+        compose.onNodeWithTag("link_rendered").assertTextEquals("хрен/49824")
+        compose.onNodeWithTag("link_separator_none").performClick()
+        compose.onNodeWithTag("link_rendered").assertTextEquals("хрен49824")
+    }
+    @Test fun persistedDraftIncludesUnfinishedValuesAndExclusions(){
+        val context=androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val store=BulkLinkDraftStore(context);store.clear()
+        try{
+            val rule=com.domenota.arcanum.database.MaterialLinkRuleEntity("draft",name="",template="незавершённый",
+                minDigits=9,maxDigits=2,separator="_").withExclusions(setOf("one","two"))
+            val value=BulkLinkDraftSession(rule,"VIDEO","cycle","Series",false)
+            store.save(value)
+            assertEquals(value,BulkLinkDraftStore(context).load())
+            store.clear()
+            assertNull(BulkLinkDraftStore(context).load())
+        }finally{store.clear()}
+    }
     @Test fun transferStatusesRemainSeparateAndManualCountIsConditional(){
         var summary by mutableStateOf(MovePreflight(9,2,1,3))
         compose.setContent{MaterialTheme{MovePreflightSummary(summary)}}

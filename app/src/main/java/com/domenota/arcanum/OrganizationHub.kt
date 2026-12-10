@@ -11,6 +11,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.domenota.arcanum.database.*
 
@@ -25,7 +26,8 @@ internal fun OrganizationHub(catalog:CatalogDatabase,authorized:()->Boolean,modi
     onExport:((List<String>)->Unit)?=null,onShare:((List<String>)->Unit)?=null,onExportSelection:((String,Boolean)->Unit)?=null) {
     if(!authorized())return
     var selected by remember{mutableStateOf<OrganizationIssue?>(null)}
-    var linksOpen by remember{mutableStateOf(false)}
+    val context=LocalContext.current
+    var linksOpen by remember{mutableStateOf(BulkLinkDraftStore(context).hasDraft())}
     HideRootChrome(selected!=null || linksOpen)
     if(linksOpen){
         BulkMaterialLinksScreen(catalog,authorized,modifier,onClose={linksOpen=false})

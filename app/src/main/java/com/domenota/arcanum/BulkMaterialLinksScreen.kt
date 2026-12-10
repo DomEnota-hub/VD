@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.domenota.arcanum.database.*
@@ -45,9 +46,14 @@ internal fun BulkMaterialLinksScreen(catalog:CatalogDatabase,authorized:()->Bool
     if(!authorized())return
     val dao=catalog.materialLinks()
     val scope=rememberCoroutineScope()
-    var kind by remember{mutableStateOf("VIDEO")}
-    var collection by remember{mutableStateOf<DirectoryRow?>(null)}
-    var original by remember{mutableStateOf(true)}
+    val context=LocalContext.current
+    val draftStore=remember(context){BulkLinkDraftStore(context)}
+    val restored=remember(draftStore){draftStore.load()}
+    val photos=remember(catalog){PrivatePhotos(context,authorized)}
+    DisposableEffect(photos){onDispose{photos.clearMemory()}}
+    var kind by remember{mutableStateOf(restored?.kind ?: "VIDEO")}
+    var collection by remember{mutableStateOf(restored?.collectionId?.let{DirectoryRow(it,restored.collectionName,0)})}
+    var original by remember{mutableStateOf(restored?.original ?: true)}
     var revision by remember{mutableIntStateOf(0)}
     var tab by remember{mutableIntStateOf(0)}
     var snapshot by remember{mutableStateOf<LinkScan?>(null)}
@@ -56,7 +62,8 @@ internal fun BulkMaterialLinksScreen(catalog:CatalogDatabase,authorized:()->Bool
     var notice by remember{mutableStateOf<String?>(null)}
     var busy by remember{mutableStateOf(false)}
     var chooseCollection by remember{mutableStateOf(false)}
-    var editor by remember{mutableStateOf<MaterialLinkRuleEntity?>(null)}
+    var editor by remember{mutableStateOf(restored?.rule)}
+    var viewing by remember{mutableStateOf<MediaEntity?>(null)}
     var deleting by remember{mutableStateOf<MaterialLinkRuleEntity?>(null)}
     var manual by remember{mutableStateOf<MaterialLinkResult?>(null)}
     var confirm by remember{mutableStateOf<String?>(null)}
@@ -82,7 +89,7 @@ internal fun BulkMaterialLinksScreen(catalog:CatalogDatabase,authorized:()->Bool
             val saved=dao.rules()
             val calculated=withContext(Dispatchers.Default){
                 val values=rows.map{row->currentCoroutineContext().ensureActive();evaluateMaterialLink(row,saved,scanKey.original)}
-                val counts=saved.associate{rule->rule.id to values.count{it.state!=MaterialLinkState.EXISTING && rule.matches(it.identifier)}}
+                val counts=saved.associate{rule->rule.id to values.count{it.state!=MaterialLinkState.EXISTING && rule.accepts(it.candidate.id,it.identifier)}}
                 LinkScan(scanKey,saved,values,counts)
             }
             requireCatalogAccess(authorized);snapshot=calculated
@@ -107,8 +114,20 @@ internal fun BulkMaterialLinksScreen(catalog:CatalogDatabase,authorized:()->Bool
             }finally{busy=false}
         }
     }
+    fun writeDraft(next:MaterialLinkRuleEntity):Boolean{
+        if(!authorized())return false
+        return try{
+            draftStore.save(BulkLinkDraftSession(next,kind,collection?.id,collection?.name.orEmpty(),original))
+            editor=next;true
+        }catch(_:Exception){actionError="Не удалось сохранить черновик";false}
+    }
+    fun openEditor(rule:MaterialLinkRuleEntity){writeDraft(rule.forSimpleEditor())}
     fun close(){if(!busy){if(tab!=0){tab=0;term=""}else onClose()}}
     BackHandler{close()}
+    viewing?.let{item->
+        LinkMaterialPreview(item,catalog,photos,authorized){viewing=null}
+        return
+    }
     Column(modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)){
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
             IconButton(onClick=::close,enabled=!busy){Icon(Icons.AutoMirrored.Filled.ArrowBack,"Назад")}
@@ -153,12 +172,12 @@ internal fun BulkMaterialLinksScreen(catalog:CatalogDatabase,authorized:()->Bool
         if(tab==0){
             LazyColumn(Modifier.weight(1f).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)){
                 items(rules,key={it.id}){rule->
-                    Card(onClick={if(!busy)editor=rule}){
+                    Card(onClick={if(!busy)openEditor(rule)}){
                         Row(Modifier.fillMaxWidth().padding(10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
                             LinkTile(Icons.Outlined.Language)
                             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)){
                                 Text(rule.name,style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
-                                Text(rule.template,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(rule.forSimpleEditor().template,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text("Совпадений: "+(current?.counts?.get(rule.id) ?: 0),color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.labelMedium)
                             }
                             IconButton(enabled=!busy,onClick={deleting=rule}){Icon(Icons.Outlined.DeleteOutline,"Удалить правило")}
@@ -170,7 +189,7 @@ internal fun BulkMaterialLinksScreen(catalog:CatalogDatabase,authorized:()->Bool
                 }
                 item{
                     OutlinedButton(enabled=!busy && current!=null && rules.size<64,onClick={
-                        editor=MaterialLinkRuleEntity(UUID.randomUUID().toString(),name=if(rules.isEmpty())"Основной сайт" else "")
+                        openEditor(MaterialLinkRuleEntity(UUID.randomUUID().toString(),name=if(rules.isEmpty())"Основной сайт" else ""))
                     },modifier=Modifier.fillMaxWidth()){
                         Icon(Icons.Outlined.Add,null);Spacer(Modifier.width(8.dp));Text("Добавить правило")
                     }
@@ -204,7 +223,7 @@ internal fun BulkMaterialLinksScreen(catalog:CatalogDatabase,authorized:()->Bool
                     Surface(shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surfaceVariant){
                         Row(Modifier.fillMaxWidth().then(if(tab==2)Modifier.clickable(enabled=!busy){manual=row} else Modifier).padding(10.dp),
                             verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                            LinkTile(if(row.candidate.kind=="VIDEO")Icons.Outlined.VideoLibrary else if(row.candidate.kind=="PDF")Icons.Outlined.PictureAsPdf else Icons.Outlined.Image)
+                            LinkMaterialThumb(row.candidate,catalog,photos,authorized,enabled=!busy,onOpen={viewing=it})
                             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)){
                                 Text(row.candidate.title,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.titleSmall)
                                 if(row.candidate.originalName!=row.candidate.title)Text(row.candidate.originalName,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodySmall)
@@ -239,9 +258,10 @@ internal fun BulkMaterialLinksScreen(catalog:CatalogDatabase,authorized:()->Bool
     }
     if(chooseCollection)LinkCollectionPicker(catalog,authorized,onClose={chooseCollection=false},onSelect={collection=it;chooseCollection=false})
     editor?.let{rule->key(rule.id){
-        MaterialLinkRuleEditor(rule,results.map{it.identifier}.distinct(),busy,authorized,onClose={if(!busy)editor=null},onSave={saved->
-            action{dao.saveRule(saved,authorized);editor=null;reload()}
-        })
+        MaterialLinkRuleEditor(rule,results,current!=null,catalog,photos,busy,authorized,
+            onDraftChanged={writeDraft(it)},
+            onClose={if(!busy)try{draftStore.clear();editor=null}catch(_:Exception){actionError="Не удалось удалить черновик"}},
+            onSave={saved->action{dao.saveRule(saved,authorized);draftStore.clear();editor=null;reload()}})
     }}
     deleting?.let{rule->ArcanumAlertDialog(onDismissRequest={if(!busy)deleting=null},title={Text("Удалить правило?")},
         text={Text(rule.name)},confirmButton={PrimaryAction(enabled=!busy,destructive=true,onClick={
@@ -252,7 +272,7 @@ internal fun BulkMaterialLinksScreen(catalog:CatalogDatabase,authorized:()->Bool
         ArcanumAlertDialog(onDismissRequest={if(!busy)manual=null},title={Text("Ссылка")},text={
             Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
                 Text(row.candidate.title,maxLines=2,overflow=TextOverflow.Ellipsis)
-                OutlinedTextField(url,{url=it.take(2048)},label={Text("Адрес")},placeholder={Text("https://…")},singleLine=true,
+                OutlinedTextField(url,{url=it.take(2048)},label={Text("Адрес")},placeholder={Text("Адрес сайта")},singleLine=true,
                     enabled=!busy,isError=url.isNotBlank() && validMaterialSourceUrl(url)==null,modifier=Modifier.fillMaxWidth())
                 actionError?.let{ErrorNotice(it)}
             }
