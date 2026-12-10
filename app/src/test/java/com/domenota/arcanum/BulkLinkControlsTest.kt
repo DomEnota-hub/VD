@@ -129,6 +129,24 @@ class BulkLinkControlsTest{
         assertNull(store.obtain("library",sort,null).viewing.value)
         assertNull(store.obtain("another-context",sort,null).viewing.value)
     }
+    @Test fun importSourceAppearsBeforeAssignmentsAndCyclesLiveUnderCollection(){
+        val context=compose.activity.applicationContext
+        val db=androidx.room.Room.inMemoryDatabaseBuilder(context,com.domenota.arcanum.database.CatalogDatabase::class.java).build()
+        val draft=ImportDraft().apply{mode=com.domenota.arcanum.database.ImportMode.COPY}
+        val sources=listOf(ImportSource("content://test/one","49876.mp4","video/mp4",10L,SourceKind.VIDEO))
+        try{
+            compose.setContent{MaterialTheme{ImportConfirmationDialog(
+                summarizeSources(sources),false,{}, {},catalog=db,sources=sources,
+                onAssignedBatchConfirm={_,_,_,_->},draft=draft)}}
+            compose.onNodeWithTag("import_source_link").assertExists().performScrollTo().performTextReplacement("lalala.boom/shutka")
+            compose.onNodeWithText("Назначить цикл").assertDoesNotExist()
+            compose.onNodeWithTag("import_assign_COLLECTION").performScrollTo().performClick()
+            compose.onNodeWithText("Обычная коллекция").assertIsDisplayed()
+            compose.onNodeWithText("Цикл").assertIsDisplayed().performClick()
+            compose.onNodeWithText("Выбрать цикл").assertIsDisplayed()
+            compose.runOnIdle{assertEquals("lalala.boom/shutka",draft.assignments.sourceLink)}
+        }finally{db.close()}
+    }
     @Test fun transferStatusesRemainSeparateAndManualCountIsConditional(){
         var summary by mutableStateOf(MovePreflight(9,2,1,3))
         compose.setContent{MaterialTheme{MovePreflightSummary(summary)}}

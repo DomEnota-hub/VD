@@ -1081,3 +1081,10 @@ Persisted compiler schema3.json exact Git blob b4d96d908fbf166168fada75685acefda
 
 ## Codex handoff
 Owner requested maximize implementation now, delegate compilation/debugging/native QA. Functional checkpoint 72019eb9c23c3831ad51134976e983cd9a7ebbc3, no local SDK/new CI for post-CI44 code. Schema artifact exact verified, handoff docs/CODEX_HANDOFF.md. Final small browser correction preserves approved grid2/3/4 and empty library string; no list-mode claim. Expected total361, actual only341 verified at b805de4. No destructive operation or new release enabled. Stop branch writes before Codex resumes. 
+
+## 1.1.9 / 32 — source links, player and import refinement
+- New rules accept a literal address without scheme or identifier template; bare two-label domain gets www, slash inserted once, match conditions optional. Legacy token rules remain readable. Saving text is separate from safe explicit HTTP(S) opening.
+- Draft keeps inactive numeric bounds, unfinished input and exclusions; one editor state, restore authorized route from durable draft after restart. Existing assigned links and DB schema unchanged.
+- Horizontal gesture seek zone lower 70% in inline and fullscreen player, one direction classifier for horizontal and vertical drags; paging and native controls retained. Physical edge gestures still governed by Android. Real-device gesture acceptance required.
+- Import source field precedes duplicates/assignments. Collection entry offers ordinary collection or cycle with numbering; selecting one replaces the other. Existing person/tag constraints preserved; no new category assignment schema.
+- Target CI source-links (Build + affected Core + App); no full qualification. Versioned Drive release backup required, see docs/RELEASE_BACKUP.md.

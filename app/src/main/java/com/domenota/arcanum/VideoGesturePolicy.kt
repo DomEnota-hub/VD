@@ -10,7 +10,7 @@ internal object VideoGesturePolicy {
     fun inlineGallerySeekFraction(): Float = .70f
 
     fun inSeekZone(startY:Float,height:Float):Boolean =
-        startY.isFinite() && height.isFinite() && height>0f && startY in 0f..height && startY>=height*.30f
+        startY.isFinite() && height.isFinite() && height>0f && startY in 0f..height && startY.toDouble()>=height.toDouble()*.30
 
     fun galleryHorizontalMode(startY: Float, height: Float, navigationReady: Boolean): GalleryHorizontalMode {
         if (!startY.isFinite() || !height.isFinite() || height <= 0f || startY !in 0f..height) return GalleryHorizontalMode.NONE
