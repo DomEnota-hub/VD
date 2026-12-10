@@ -7,11 +7,14 @@ internal enum class VideoGestureMode { NONE, SEEK, BRIGHTNESS, VOLUME }
 internal enum class GalleryHorizontalMode { NONE, SEEK, SWITCH_VIDEO }
 
 internal object VideoGesturePolicy {
-    fun inlineGallerySeekFraction(): Float = .45f
+    fun inlineGallerySeekFraction(): Float = .70f
+
+    fun inSeekZone(startY:Float,height:Float):Boolean =
+        startY.isFinite() && height.isFinite() && height>0f && startY in 0f..height && startY>=height*.30f
 
     fun galleryHorizontalMode(startY: Float, height: Float, navigationReady: Boolean): GalleryHorizontalMode {
         if (!startY.isFinite() || !height.isFinite() || height <= 0f || startY !in 0f..height) return GalleryHorizontalMode.NONE
-        if (startY >= height * (1f - inlineGallerySeekFraction())) return GalleryHorizontalMode.SEEK
+        if (inSeekZone(startY,height)) return GalleryHorizontalMode.SEEK
         return if (navigationReady) GalleryHorizontalMode.SWITCH_VIDEO else GalleryHorizontalMode.NONE
     }
 
@@ -42,7 +45,7 @@ internal object VideoGesturePolicy {
     fun mode(startX: Float, deltaX: Float, deltaY: Float, width: Float,
         startY: Float = 1f, height: Float = 1f): VideoGestureMode {
         if (width <= 0f) return VideoGestureMode.NONE
-        if (abs(deltaX) >= abs(deltaY)) return if (height > 0f && startY >= height * 0.5f)
+        if (abs(deltaX) >= abs(deltaY)) return if (inSeekZone(startY,height))
             VideoGestureMode.SEEK else VideoGestureMode.NONE
         return when {
             startX < width * 0.15f -> VideoGestureMode.BRIGHTNESS

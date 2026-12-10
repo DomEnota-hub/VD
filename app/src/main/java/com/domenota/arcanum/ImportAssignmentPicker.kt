@@ -61,7 +61,7 @@ private fun ImportTemplateDetails(rows:List<PersonTemplateLabel>?,manual:Set<Str
 
 @Composable
 internal fun ImportAssignmentSummary(catalog:CatalogDatabase,assignments:ImportAssignments,hasPdf:Boolean,
-    enabled:Boolean,authorized:()->Boolean,automatic:List<PersonTemplateLabel>?=emptyList(),onChoose:(String)->Unit) {
+    enabled:Boolean,authorized:()->Boolean,automatic:List<PersonTemplateLabel>?=emptyList(),cycleName:String?=null,onChoose:(String)->Unit) {
     var collectionName by remember(assignments.collectionId){mutableStateOf<String?>(null)}
     LaunchedEffect(catalog,assignments.collectionId){
         val id=assignments.collectionId ?: return@LaunchedEffect
@@ -75,14 +75,14 @@ internal fun ImportAssignmentSummary(catalog:CatalogDatabase,assignments:ImportA
             Column {
                 val kinds=if(hasPdf)listOf("TAG") else listOf("PERSON","TAG","COLLECTION")
                 kinds.forEachIndexed {index,kind->
-                    val count=if(kind=="TAG")effectiveImportTags(assignments.tagIds,automatic.orEmpty()).size else assignments.ids(kind).size
+                    val count=if(kind=="TAG")effectiveImportTags(assignments.tagIds,automatic.orEmpty()).size else if(kind=="COLLECTION" && cycleName!=null)1 else assignments.ids(kind).size
                     val tint=if(count>0)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     Row(Modifier.fillMaxWidth().clickable(enabled=enabled){onChoose(kind)}.heightIn(min=48.dp)
                         .padding(horizontal=12.dp,vertical=8.dp).testTag("import_assign_"+kind),
                         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                         Icon(directoryIcon(kind),null,tint=tint,modifier=Modifier.size(20.dp))
                         Text(assignmentTitle(kind),Modifier.weight(1f),style=MaterialTheme.typography.bodyMedium)
-                        Text(if(count==0)"Не выбрано" else if(kind=="COLLECTION")collectionName ?: "Выбрана" else count.toString(),
+                        Text(if(count==0)"Не выбрано" else if(kind=="COLLECTION")cycleName ?: collectionName ?: "Выбрана" else count.toString(),
                             Modifier.widthIn(max=112.dp),maxLines=1,overflow=TextOverflow.Ellipsis,color=tint,style=MaterialTheme.typography.bodySmall)
                         Icon(Icons.Outlined.ChevronRight,null,tint=tint,modifier=Modifier.size(18.dp))
                     }

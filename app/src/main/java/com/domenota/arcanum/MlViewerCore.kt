@@ -569,179 +569,81 @@ internal fun LocalVideoPlayer(
                         }
                     }
                 }
-                .pointerInput(player,galleryPagingEnabled,playbackGestureActive,playableDurationMs,gestureThresholdPx,fullscreen) {
-                    if(galleryPagingEnabled) {
-                        var mode=GalleryHorizontalMode.NONE
-                        var distanceX=0f
-                        var distanceY=0f
-                        var startPosition=0L
-                        detectHorizontalDragGestures(
-                            onDragStart={
-                                distanceX=0f;distanceY=0f
-                                startPosition=player.currentPosition.coerceAtLeast(0L)
-                                mode=if(holdSpeed.active)GalleryHorizontalMode.NONE
-                                    else if(playbackOwnsGestures()) VideoGesturePolicy.galleryHorizontalMode(gestureOrigin.y,size.height.toFloat(),liveGallerySwipe!=null)
-                                    else if(liveGallerySwipe!=null)GalleryHorizontalMode.SWITCH_VIDEO else GalleryHorizontalMode.NONE
-                                if(mode==GalleryHorizontalMode.SEEK && playableDurationMs<=0L)mode=GalleryHorizontalMode.NONE
-                                if(mode==GalleryHorizontalMode.SEEK) scrubPositionMs=startPosition
-                            },
-                            onHorizontalDrag={change,_->
-                                if(holdSpeed.active)change.consume()
-                                else if(authorized() && mode!=GalleryHorizontalMode.NONE) {
-                                    distanceX=change.position.x-gestureOrigin.x
-                                    distanceY=change.position.y-gestureOrigin.y
-                                    if(mode==GalleryHorizontalMode.SEEK && playbackOwnsGestures())
-                                        scrubPositionMs=VideoScrubPolicy.target(startPosition,distanceX,size.width,playableDurationMs)
-                                    change.consume()
+                .pointerInput(player, playableDurationMs, activity, audioManager, gestureThresholdPx, galleryPagingEnabled, fullscreen, playbackGestureActive) {
+                    var mode=VideoGestureMode.NONE
+                    var galleryMode=GalleryHorizontalMode.NONE
+                    var startPosition=0L
+                    var startLevel=0f
+                    var totalX=0f
+                    var totalY=0f
+                    detectDragGestures(
+                        onDragStart={
+                            mode=VideoGestureMode.NONE;galleryMode=GalleryHorizontalMode.NONE
+                            totalX=0f;totalY=0f
+                            startPosition=player.currentPosition.coerceAtLeast(0L)
+                        },
+                        onDrag={change,_->
+                            if(holdSpeed.active || !authorized()){change.consume();return@detectDragGestures}
+                            totalX=change.position.x-gestureOrigin.x
+                            totalY=change.position.y-gestureOrigin.y
+                            if(mode==VideoGestureMode.NONE && galleryMode==GalleryHorizontalMode.NONE){
+                                val horizontal=kotlin.math.abs(totalX)
+                                val vertical=kotlin.math.abs(totalY)
+                                if(horizontal>=gestureThresholdPx && horizontal>=vertical*1.5f){
+                                    if(galleryPagingEnabled){
+                                        galleryMode=if(playbackOwnsGestures())
+                                            VideoGesturePolicy.galleryHorizontalMode(gestureOrigin.y,size.height.toFloat(),liveGallerySwipe!=null)
+                                        else if(liveGallerySwipe!=null)GalleryHorizontalMode.SWITCH_VIDEO else GalleryHorizontalMode.NONE
+                                        if(galleryMode==GalleryHorizontalMode.SEEK && playableDurationMs>0L)mode=VideoGestureMode.SEEK
+                                    }else mode=VideoGesturePolicy.intentionalMode(gestureOrigin.x,totalX,totalY,size.width.toFloat(),
+                                        gestureThresholdPx,gestureOrigin.y,size.height.toFloat())
+                                }else if(vertical>=gestureThresholdPx && vertical>=horizontal*1.5f){
+                                    mode=VideoGesturePolicy.intentionalMode(gestureOrigin.x,totalX,totalY,size.width.toFloat(),
+                                        gestureThresholdPx,gestureOrigin.y,size.height.toFloat())
                                 }
-                            },
-                            onDragEnd={
-                                if(authorized() && !holdSpeed.active)when(mode){
-                                    GalleryHorizontalMode.SEEK->if(playbackOwnsGestures())scrubPositionMs?.let{requestSeek(it)}
-                                    GalleryHorizontalMode.SWITCH_VIDEO->VideoGesturePolicy.gallerySwipeDirection(distanceX,size.width.toFloat(),gestureThresholdPx,distanceY)?.let{liveGallerySwipe?.invoke(it)}
+                                when(mode){
+                                    VideoGestureMode.SEEK->if(playableDurationMs>0L)scrubPositionMs=startPosition
+                                    VideoGestureMode.BRIGHTNESS->{
+                                        startLevel=playerWindow?.attributes?.screenBrightness?.takeIf{it>=0f}
+                                            ?:runCatching{Settings.System.getInt(context.contentResolver,Settings.System.SCREEN_BRIGHTNESS)/255f}.getOrDefault(.5f)
+                                        adjustmentActive=true
+                                    }
+                                    VideoGestureMode.VOLUME->{
+                                        startLevel=audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat()/
+                                            audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                                        adjustmentActive=true
+                                    }
                                     else->Unit
                                 }
-                                mode=GalleryHorizontalMode.NONE;scrubPositionMs=null
-                            },
-                            onDragCancel={mode=GalleryHorizontalMode.NONE;scrubPositionMs=null}
-                        )
-                    }
-                }
-                .pointerInput(player, playableDurationMs, activity, audioManager, gestureThresholdPx, videoViewportSize, galleryPagingEnabled, fullscreen) {
-                    // Inline gallery horizontal swipes change files. Fullscreen retains player gestures.
-                    if (galleryPagingEnabled) {
-                        var mode = VideoGestureMode.NONE
-                        var distance = 0f
-                        var levelAtStart = 0f
-                        detectVerticalDragGestures(
-                            onDragStart = { mode = VideoGestureMode.NONE; distance = 0f },
-                            onVerticalDrag = { change, amount ->
-                                if(holdSpeed.active || !authorized()){change.consume();return@detectVerticalDragGestures}
-                                distance = change.position.y-gestureOrigin.y
-                                if (mode == VideoGestureMode.NONE) {
-                                    mode = VideoGesturePolicy.intentionalMode(gestureOrigin.x, 0f, distance,
-                                        size.width.toFloat(), gestureThresholdPx, gestureOrigin.y, videoViewportSize.height.toFloat())
-                                    levelAtStart = when (mode) {
-                                        VideoGestureMode.BRIGHTNESS -> playerWindow?.attributes?.screenBrightness?.takeIf { it >= 0f }
-                                            ?: runCatching { Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS) / 255f }.getOrDefault(.5f)
-                                        VideoGestureMode.VOLUME -> audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() /
-                                            audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-                                        else -> 0f
-                                    }
-                                    adjustmentActive = mode != VideoGestureMode.NONE
-                                }
-                                val level = VideoGesturePolicy.guardedLevel(levelAtStart, distance, size.height.toFloat())
-                                when (mode) {
-                                    VideoGestureMode.BRIGHTNESS -> {
-                                        playerWindow?.let { window -> window.attributes = window.attributes.apply { screenBrightness = level.coerceAtLeast(.02f) } }
-                                        adjustmentFeedback = "Яркость ${(level * 100).toInt()}%"
-                                    }
-                                    VideoGestureMode.VOLUME -> {
-                                        val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-                                        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, (level * max).toInt().coerceIn(0, max), 0)
-                                        adjustmentFeedback = "Громкость ${(level * 100).toInt()}%"
-                                    }
-                                    else -> Unit
-                                }
-                                if (mode != VideoGestureMode.NONE) change.consume()
-                            }, onDragEnd = { adjustmentActive = false }, onDragCancel = { adjustmentActive = false })
-                        return@pointerInput
-                    }
-                    var gestureMode = VideoGestureMode.NONE
-                    var startX = 0f
-                    var startY = 0f
-                    var startPosition = 0L
-                    var horizontalDistance = 0f
-                    var verticalDistance = 0f
-                    var totalX = 0f
-                    var totalY = 0f
-                    var startLevel = 0f
-                    detectDragGestures(
-                        onDragStart = { start ->
-                            gestureMode = VideoGestureMode.NONE
-                            startX = gestureOrigin.x
-                            startY = gestureOrigin.y
-                            horizontalDistance = 0f
-                            verticalDistance = 0f
-                            totalX = 0f
-                            totalY = 0f
-                        },
-                        onDrag = { change, dragAmount ->
-                            if(holdSpeed.active || !authorized()){change.consume();return@detectDragGestures}
-                            totalX += dragAmount.x
-                            totalY += dragAmount.y
-                            if (gestureMode == VideoGestureMode.NONE) {
-                                gestureMode = VideoGesturePolicy.intentionalMode(startX,
-                                    totalX, totalY, size.width.toFloat(), gestureThresholdPx, startY, videoViewportSize.height.toFloat())
-                                when (gestureMode) {
-                                    VideoGestureMode.SEEK -> {
-                                        if (playableDurationMs > 0L) {
-                                            startPosition = player.currentPosition.coerceAtLeast(0L)
-                                            scrubPositionMs = startPosition
-                                            horizontalDistance = totalX
-                                        }
-                                    }
-                                    VideoGestureMode.BRIGHTNESS -> {
-                                        startLevel = playerWindow?.attributes?.screenBrightness
-                                            ?.takeIf { it >= 0f } ?: runCatching {
-                                                Settings.System.getInt(context.contentResolver,
-                                                    Settings.System.SCREEN_BRIGHTNESS) / 255f
-                                            }.getOrDefault(0.5f)
-                                        adjustmentActive = true
-                                    }
-                                    VideoGestureMode.VOLUME -> {
-                                        val maxVolume = audioManager.getStreamMaxVolume(
-                                            AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-                                        startLevel = audioManager.getStreamVolume(
-                                            AudioManager.STREAM_MUSIC).toFloat() / maxVolume
-                                        adjustmentActive = true
-                                    }
-                                    VideoGestureMode.NONE -> Unit
-                                }
                             }
-                            when (gestureMode) {
-                                VideoGestureMode.SEEK -> if (playableDurationMs > 0L) {
-                                    horizontalDistance = totalX
-                                    val target = VideoScrubPolicy.target(startPosition,
-                                        horizontalDistance, size.width, playableDurationMs)
-                                    scrubPositionMs = target
+                            when(mode){
+                                VideoGestureMode.SEEK->if(playableDurationMs>0L && (!galleryPagingEnabled || playbackOwnsGestures()))
+                                    scrubPositionMs=VideoScrubPolicy.target(startPosition,totalX,size.width,playableDurationMs)
+                                VideoGestureMode.BRIGHTNESS->{
+                                    val level=VideoGesturePolicy.guardedLevel(startLevel,totalY,size.height.toFloat())
+                                    playerWindow?.let{window->window.attributes=window.attributes.apply{screenBrightness=level.coerceAtLeast(.02f)}}
+                                    adjustmentFeedback="Яркость ${(level*100).toInt()}%"
                                 }
-                                VideoGestureMode.BRIGHTNESS -> {
-                                    verticalDistance = totalY
-                                    val level = VideoGesturePolicy.guardedLevel(startLevel,
-                                        verticalDistance, size.height.toFloat())
-                                    playerWindow?.let { window ->
-                                        window.attributes = window.attributes.apply {
-                                            screenBrightness = level.coerceAtLeast(0.02f)
-                                        }
-                                    }
-                                    adjustmentFeedback = "Яркость ${((level * 100).toInt())}%"
+                                VideoGestureMode.VOLUME->{
+                                    val level=VideoGesturePolicy.guardedLevel(startLevel,totalY,size.height.toFloat())
+                                    val max=audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                                    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC,(level*max).toInt().coerceIn(0,max),0)
+                                    adjustmentFeedback="Громкость ${(level*100).toInt()}%"
                                 }
-                                VideoGestureMode.VOLUME -> {
-                                    verticalDistance = totalY
-                                    val level = VideoGesturePolicy.guardedLevel(startLevel,
-                                        verticalDistance, size.height.toFloat())
-                                    val maxVolume = audioManager.getStreamMaxVolume(
-                                        AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-                                    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC,
-                                        (level * maxVolume).toInt().coerceIn(0, maxVolume), 0)
-                                    adjustmentFeedback = "Громкость ${((level * 100).toInt())}%"
-                                }
-                                VideoGestureMode.NONE -> Unit
+                                else->Unit
                             }
                             change.consume()
                         },
-                        onDragEnd = {
-                            if (gestureMode == VideoGestureMode.SEEK) {
-                                scrubPositionMs?.let{requestSeek(it)}
+                        onDragEnd={
+                            if(authorized() && !holdSpeed.active){
+                                if(mode==VideoGestureMode.SEEK && (!galleryPagingEnabled || playbackOwnsGestures()))
+                                    scrubPositionMs?.let{requestSeek(it)}
+                                else if(galleryMode==GalleryHorizontalMode.SWITCH_VIDEO)
+                                    VideoGesturePolicy.gallerySwipeDirection(totalX,size.width.toFloat(),gestureThresholdPx,totalY)?.let{liveGallerySwipe?.invoke(it)}
                             }
-                            scrubPositionMs = null
-                            adjustmentActive = false
+                            scrubPositionMs=null;adjustmentActive=false
                         },
-                        onDragCancel = {
-                            scrubPositionMs = null
-                            adjustmentActive = false
-                        },
+                        onDragCancel={scrubPositionMs=null;adjustmentActive=false}
                     )
                 }
                 .pointerInput(player) {

@@ -472,14 +472,28 @@ internal fun ImportConfirmationDialog(summary: SourceSummary, busy: Boolean,
     val s=if(sequence)0 else season.toIntOrNull();val n=episode.toIntOrNull()
     val plan=if(available && cycleReady && seriesId!=null && s!=null && s>=0 && n!=null && n>=0 && n.toLong()+sources.size-1<=Int.MAX_VALUE)
         ImportSeriesPlan(requireNotNull(seriesId),s,n) else null
+    if(editingAssignment=="COLLECTION_KIND" && catalog!=null){
+        AssignmentDialog(onDismissRequest={editingAssignment=null},compact=true,title={Text("Коллекция")},text={
+            Column(verticalArrangement=Arrangement.spacedBy(4.dp)){
+                TextButton(enabled=authorized(),modifier=Modifier.fillMaxWidth(),onClick={editingAssignment="COLLECTION"}){Icon(Icons.Outlined.CollectionsBookmark,null);Spacer(Modifier.width(8.dp));Text("Обычная коллекция")}
+                if(available)TextButton(enabled=authorized(),modifier=Modifier.fillMaxWidth(),onClick={editingAssignment=null;chooseSeries=true}){Icon(Icons.Outlined.VideoLibrary,null);Spacer(Modifier.width(8.dp));Text("Цикл")}
+                if(assignments.collectionId!=null || seriesId!=null)TextButton(enabled=authorized(),modifier=Modifier.fillMaxWidth(),onClick={assignments=assignments.copy(collectionId=null);seriesId=null;editingAssignment=null}){Text("Без коллекции")}
+            }
+        },confirmButton={SecondaryAction(onClick={editingAssignment=null}){Text("Отмена")}})
+        return
+    }
     editingAssignment?.let{kind->
-        if(catalog!=null && authorized())ImportAssignmentPicker(catalog,kind,assignments,authorized,onClose={editingAssignment=null;owner.pendingIds=null},onApply={assignments=it;editingAssignment=null;owner.pendingIds=null},draft=owner)
+        if(catalog!=null && authorized())ImportAssignmentPicker(catalog,kind,assignments,authorized,onClose={editingAssignment=null;owner.pendingIds=null},onApply={
+            assignments=it
+            if(kind=="COLLECTION" && it.collectionId!=null){seriesId=null;seriesName=""}
+            editingAssignment=null;owner.pendingIds=null
+        },draft=owner)
         return
     }
     // Never stack the cycle picker over the import confirmation.
     if(chooseSeries && catalog!=null) {
         SeriesPickerDialog(catalog,authorized,onClose={chooseSeries=false},onSelect={
-            if(seriesId!=it){cycleReady=false;season="1";episode="1"};seriesId=it;chooseSeries=false
+            if(seriesId!=it){cycleReady=false;season="1";episode="1"};seriesId=it;assignments=assignments.copy(collectionId=null);chooseSeries=false
         })
         return
     }
@@ -509,16 +523,24 @@ internal fun ImportConfirmationDialog(summary: SourceSummary, busy: Boolean,
                         if(check.unsupported>0)TextButton(onClick={owner.mode=ImportMode.COPY},enabled=!busy){Text("Копировать вместо переноса")}
                     }
                 }
+                if(assignmentEnabled) {
+                    val raw=assignments.sourceLink.orEmpty()
+                    OutlinedTextField(raw,{assignments=assignments.copy(sourceLink=it.take(2048).takeIf{v->v.isNotEmpty()})},
+                        label={Text("Ссылка")},placeholder={Text("Адрес сайта")},singleLine=true,
+                        leadingIcon={Icon(Icons.Outlined.Link,null)},trailingIcon={SearchClear(raw){assignments=assignments.copy(sourceLink=null)}},
+                        enabled=!busy && authorized(),isError=raw.isNotBlank() && validMaterialSourceUrl(raw)==null,modifier=Modifier.fillMaxWidth().testTag("import_source_link"))
+                    if(raw.isNotBlank() && validMaterialSourceUrl(raw)==null)Text("Некорректный адрес",color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
+                }
                 if(onBatchConfirm!=null || onAssignedBatchConfirm!=null)SettingsChoiceRow("Дубликаты",policy.name,
                     buildList {
                         if(TransferAcceptance.PRIVATE_SOURCE_REMOVAL)add("SKIP" to "Пропустить")
                         add("KEEP_BOTH" to "Сохранить оба");add("ASK" to "Спрашивать")
                     },!busy){policy=ImportDuplicatePolicy.valueOf(it)}
                 if(assignmentEnabled){
-                    ImportAssignmentSummary(requireNotNull(catalog),assignments,hasPdf,enabled=!busy && authorized(),authorized=authorized,automatic=automatic,onChoose={owner.pendingIds=null;editingAssignment=it})
+                    ImportAssignmentSummary(requireNotNull(catalog),assignments,hasPdf,enabled=!busy && authorized(),authorized=authorized,automatic=automatic,cycleName=seriesId?.let{seriesName.ifBlank{"Цикл"}},onChoose={owner.pendingIds=null;editingAssignment=if(it=="COLLECTION" && available)"COLLECTION_KIND" else it})
                 }
                 if(available) {
-                    TextButton(enabled=!busy,onClick={chooseSeries=true}) {Text(if(seriesId==null)"Назначить цикл" else seriesName.ifBlank {"Выбрать другой цикл"})}
+                    if(!assignmentEnabled)TextButton(enabled=!busy,onClick={chooseSeries=true}) {Text(if(seriesId==null)"Коллекция · цикл" else seriesName.ifBlank {"Выбрать цикл"})}
                     if(seriesId!=null) {
                         Row {
                             if(!sequence)OutlinedTextField(season,{season=it.filter(Char::isDigit).take(10)},label={Text("Сезон")},modifier=Modifier.weight(1f),singleLine=true,enabled=!busy)
@@ -531,14 +553,6 @@ internal fun ImportConfirmationDialog(summary: SourceSummary, busy: Boolean,
                         if(sorted.size>5)Text("Ещё ${sorted.size-5}",style=MaterialTheme.typography.bodySmall)
                         TextButton(enabled=!busy,onClick={seriesId=null;seriesName=""}) {Text("Не назначать цикл")}
                     }
-                }
-                if(assignmentEnabled) {
-                    val raw=assignments.sourceLink.orEmpty()
-                    OutlinedTextField(raw,{assignments=assignments.copy(sourceLink=it.take(2048).takeIf{v->v.isNotEmpty()})},
-                        label={Text("Ссылка")},placeholder={Text("Адрес сайта")},singleLine=true,
-                        leadingIcon={Icon(Icons.Outlined.Link,null)},trailingIcon={SearchClear(raw){assignments=assignments.copy(sourceLink=null)}},
-                        enabled=!busy && authorized(),isError=raw.isNotBlank() && validMaterialSourceUrl(raw)==null,modifier=Modifier.fillMaxWidth().testTag("import_source_link"))
-                    if(raw.isNotBlank() && validMaterialSourceUrl(raw)==null)Text("Некорректный адрес",color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
                 }
                 if(assignmentEnabled && finalTags.size>100)ErrorNotice("Вместе с автотегами выбрано больше 100 тегов. Уменьшите количество.")
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
