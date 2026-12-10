@@ -1,3 +1,8 @@
+# 10.12.2026 — file info navigation follow-up
+Owner requested minimal file information and clickable relations. Remove size, resolution, page count, extension and duplicate original name; show only populated people/tags/category/collections plus source URL. Each individual relation navigates via stable catalog ID to the existing directory detail, person page or series. Resolve current identity and authorization before opening; no name search. Move info below favorite and above trash divider. Prior CI302 already started for address/draft fixes; this is a separate source change, not qualified by CI302. Device appearance/navigation still needs acceptance.
+
+---
+
 ## 10.12.2026 — targeted 1.1.8 verification
 Added regression fixtures for simple literal addresses, separator preview, persistent incomplete draft, lazy complete match-list selection beyond the first six items, persisted rule exclusions and stale-preview rejection, and additive Room 15→16 migration from old rule rows. Source-links Build/Core/App dispatched on this candidate; no full suite, emulator or signature until results are confirmed. Device restoration and actual thumbnail performance remain manual acceptance items.
 

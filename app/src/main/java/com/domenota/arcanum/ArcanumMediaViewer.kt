@@ -285,7 +285,7 @@ internal fun ArcanumMediaViewer(
         }
         if(info && authorized())MlCatalogInfo(item,catalog,authorized,onClose={info=false},onMetadata=onMetadata?.let { edit ->
             { field -> info=false;edit(field) }
-        })
+        },onLeaveViewer=onBack)
     }
 }
 
@@ -296,9 +296,10 @@ private fun ViewerViewportWindow(onBack:()->Unit,content:@Composable ()->Unit) {
 
 @Composable
 internal fun MlCatalogInfo(item: MediaEntity,catalog: CatalogDatabase,authorized: () -> Boolean,
-    onClose: () -> Unit,onMetadata: ((ViewerMetadataField)->Unit)?) {
+    onClose: () -> Unit,onMetadata: ((ViewerMetadataField)->Unit)?,onLeaveViewer:(()->Unit)?=null) {
     val context=LocalContext.current
-    var relations by remember(item.id) {mutableStateOf<List<Pair<ViewerMetadataField,String>>?>(null)}
+    val navigate=LocalFileRelationNavigation.current
+    var relations by remember(item.id) {mutableStateOf<List<FileRelationGroup>?>(null)}
     var error by remember(item.id) {mutableStateOf(false)}
     var actual by remember(item.id){mutableStateOf<MediaEntity?>(null)}
     var link by remember(item.id){mutableStateOf<String?>(null)}
@@ -309,14 +310,9 @@ internal fun MlCatalogInfo(item: MediaEntity,catalog: CatalogDatabase,authorized
             val snapshot=catalog.withTransaction {
                 val current=requireNotNull(catalog.mediaDao().find(item.id))
                 check(current.trashedAt==null)
-                val metadata=catalog.organizationDao().materialMetadata(current)
-                val collections=catalog.relationsDao().materialCollections(item.id)
-                val people=catalog.relationsDao().materialPeople(item.id)
+                val groups=loadFileRelationGroups(catalog,current,authorized)
                 val source=catalog.materialLinks().find(item.id)
-                Triple(current,listOf(ViewerMetadataField.PEOPLE to people.joinToString(", "){it.name},
-                    ViewerMetadataField.TAGS to metadata.tags.joinToString(", "),
-                    ViewerMetadataField.CATEGORY to metadata.category,
-                    ViewerMetadataField.COLLECTIONS to collections.joinToString(", "){it.name}).filter{it.second.isNotBlank()},source)
+                Triple(current,groups,source)
             }
             requireCatalogAccess(authorized)
             actual=snapshot.first;relations=snapshot.second;link=snapshot.third
@@ -326,14 +322,11 @@ internal fun MlCatalogInfo(item: MediaEntity,catalog: CatalogDatabase,authorized
     ArcanumAlertDialog(onDismissRequest=onClose,title={Text("О файле")},text={
         Column(Modifier.heightIn(max=400.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
             actual?.let{current->
-                Text(current.title,style=MaterialTheme.typography.titleMedium)
-                if(current.originalName!=current.title)Text(current.originalName,style=MaterialTheme.typography.bodySmall)
-                Text(listOfNotNull(Formatter.formatFileSize(context,current.sizeBytes),
-                    if(current.width!=null && current.height!=null)"${current.width} × ${current.height}" else null,
-                    current.pageCount?.let{"$it стр."}).joinToString(" · "),style=MaterialTheme.typography.bodySmall)
+                Text(materialLinkIdentifier(current.title),style=MaterialTheme.typography.titleMedium)
             }
             if(relations?.isNotEmpty()==true || !link.isNullOrBlank())HorizontalDivider()
-            relations?.forEach { (field,value) ->
+            relations?.forEach { group ->
+                val field=group.field
                 Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                     Icon(when(field){
                         ViewerMetadataField.CATEGORY->Icons.Rounded.FolderOpen
@@ -346,7 +339,11 @@ internal fun MlCatalogInfo(item: MediaEntity,catalog: CatalogDatabase,authorized
                         Text(when(field){ViewerMetadataField.CATEGORY->"Категория";ViewerMetadataField.TAGS->"Теги"
                             ViewerMetadataField.COLLECTIONS->"Коллекции";ViewerMetadataField.PEOPLE->"Люди";else->"Сведения"},
                             style=MaterialTheme.typography.labelMedium)
-                        Text(value,style=MaterialTheme.typography.bodyMedium)
+                        FileRelationRows(group.targets,enabled=navigate!=null && authorized()){target->
+                            if(authorized() && navigate!=null){
+                                onClose();onLeaveViewer?.invoke();navigate(target)
+                            }
+                        }
                     }
                     if(onMetadata!=null)IconButton(onClick={if(authorized())onMetadata(field)}) {Icon(Icons.Rounded.Edit,"Изменить")}
                 }

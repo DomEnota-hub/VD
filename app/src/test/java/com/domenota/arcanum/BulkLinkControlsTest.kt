@@ -75,6 +75,16 @@ class BulkLinkControlsTest{
             compose.runOnIdle{assertTrue(excluded.isEmpty())}
         }finally{photos.clearMemory();db.close()}
     }
+    @Test fun fileInfoRelationsAreIndividuallyClickable(){
+        var chosen:FileRelationTarget?=null
+        val first=FileRelationTarget("TAG","tag-a","Одинаковое имя")
+        val second=FileRelationTarget("TAG","tag-b","Одинаковое имя")
+        compose.setContent{MaterialTheme{FileRelationRows(listOf(first,second),true){chosen=it}}}
+        compose.onNodeWithTag("file_relation_TAG_tag-b").performClick()
+        compose.runOnIdle{assertEquals(second,chosen)}
+        compose.onNodeWithTag("file_relation_TAG_tag-a").performClick()
+        compose.runOnIdle{assertEquals(first,chosen)}
+    }
     @Test fun transferStatusesRemainSeparateAndManualCountIsConditional(){
         var summary by mutableStateOf(MovePreflight(9,2,1,3))
         compose.setContent{MaterialTheme{MovePreflightSummary(summary)}}

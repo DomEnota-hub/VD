@@ -33,11 +33,12 @@ import java.util.UUID
 @Composable
 internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,authorized: () -> Boolean,
     modifier: Modifier=Modifier,onExport: ((List<String>)->Unit)?=null,onShare: ((List<String>)->Unit)?=null,onExportSelection: ((String,Boolean)->Unit)?=null,
-    mainCollections: Boolean=false,searchRequest: Int=0,createRequest: Int=0) {
+    mainCollections: Boolean=false,searchRequest: Int=0,createRequest: Int=0,
+    relationRequest:FileRelationTarget?=null,onRelationConsumed:()->Unit={}) {
     val dao=catalog.relationsDao()
     var smartOpen by remember(kind){mutableStateOf(false)}
     var smartCreate by remember(kind){mutableStateOf(false)}
-    if(kind=="COLLECTION" && smartOpen) {
+    if(kind=="COLLECTION" && smartOpen && relationRequest==null) {
         SmartCollectionsScreen(catalog,authorized,modifier,smartCreate,
             onClose={smartOpen=false;smartCreate=false},onExport=onExport,onShare=onShare,onExportSelection=onExportSelection)
         return
@@ -113,6 +114,25 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
             if(name==null){selected=null;seasonNumber=null}else selected=saved.copy(name=name)
         }catch(e:CancellationException){throw e}catch(_:Exception){selected=null;seasonNumber=null}
         selectionValidated=true
+    }
+    val navMemory=LocalNavigationMemory.current
+    val navPrefix=LocalNavigationPrefix.current
+    LaunchedEffect(relationRequest){
+        val request=relationRequest ?: return@LaunchedEffect
+        if(request.kind!=kind || !authorized())return@LaunchedEffect
+        try{
+            val row=resolveFileRelation(catalog,request,authorized)
+            if(row!=null && authorized()){
+                smartOpen=false;smartCreate=false;seasonNumber=null
+                if(kind=="PERSON"){
+                    navMemory?.state("$navPrefix/person:${row.id}:tab"){"MEDIA"}?.value="MEDIA"
+                    navMemory?.state("$navPrefix/person:${row.id}:links"){"ALL"}?.value="ALL"
+                    navMemory?.state<DirectoryRow?>("$navPrefix/person:${row.id}:collection"){null}?.value=null
+                }
+                selected=row;selectionValidated=true
+            }else failure=true
+        }catch(c:CancellationException){throw c}catch(_:Exception){failure=true}
+        finally{onRelationConsumed()}
     }
     fun openGroup(row:DirectoryRow){if(authorized()){if(selected?.id!=row.id)seasonNumber=null;selected=row}}
     val group=selected?.takeIf{selectionValidated}?.let {current->rows.firstOrNull{it.id==current.id} ?: current}

@@ -80,6 +80,19 @@ fun ArcanumRoot(
             DiagnosticArea.UI,DiagnosticEvent.UI_DESTINATION,value=destination.ordinal.toLong())
     }
     val chrome = remember { RootChrome() }
+    var relationRequest by remember{mutableStateOf<FileRelationTarget?>(null)}
+    val navigateRelation:(FileRelationTarget)->Unit={target->
+        if(libraryAuthorized?.invoke()==true){
+            relationRequest=target
+            chrome.viewer=null
+            destination=when(target.kind){
+                "PERSON"->Destination.PEOPLE
+                "TAG"->Destination.TAGS
+                "CATEGORY"->Destination.CATEGORIES
+                else->Destination.COLLECTIONS
+            }
+        }
+    }
     val viewingMedia=chrome.viewer!=null
     LaunchedEffect(catalog,libraryAuthorized,viewingMedia) {
         val gate=libraryAuthorized ?: return@LaunchedEffect
@@ -108,7 +121,7 @@ fun ArcanumRoot(
             else android.widget.Toast.makeText(context,"Для выхода нажмите «Назад» ещё раз",android.widget.Toast.LENGTH_SHORT).show()
         }
     }
-    CompositionLocalProvider(LocalRootChrome provides chrome) {
+    CompositionLocalProvider(LocalRootChrome provides chrome,LocalFileRelationNavigation provides navigateRelation) {
     Box(Modifier.fillMaxSize()) {
     Box(Modifier.fillMaxSize().then(if(chrome.viewer!=null)Modifier.clearAndSetSemantics{} else Modifier)) {
     ModalNavigationDrawer(
@@ -271,7 +284,10 @@ fun ArcanumRoot(
                             Destination.CATEGORIES -> "CATEGORY";Destination.TAGS -> "TAG"
                             Destination.PEOPLE -> "PERSON";else -> "COLLECTION"
                         },gate,Modifier.weight(1f),onExport,onShare,onExportSelection,
-                            mainCollections=destination==Destination.COLLECTIONS,searchRequest=searchRequest,createRequest=createRequest)
+                            mainCollections=destination==Destination.COLLECTIONS,searchRequest=searchRequest,createRequest=createRequest,
+                            relationRequest=relationRequest?.takeIf{it.kind==when(destination){
+                                Destination.CATEGORIES->"CATEGORY";Destination.TAGS->"TAG";Destination.PEOPLE->"PERSON";else->"COLLECTION"
+                            }},onRelationConsumed={relationRequest=null})
                     }
                     Destination.ORGANIZATION_HUB -> {
                         val gate=libraryAuthorized
