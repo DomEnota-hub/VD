@@ -1,3 +1,8 @@
+# 10.12.2026 — full-screen file information
+Replaced the alert with a protected full-screen information page, large bounded cached media thumbnail and play/open action, compact title without extension and individual populated relation groups. Opening from library uses the normal viewer and starts video; opening from existing viewer returns to it without a second player. PDF uses the normal reader. No size, resolution or page-count fields. Link row opens only explicitly. Separate visual/real-device acceptance remains required.
+
+---
+
 # 10.12.2026 — file info navigation follow-up
 Owner requested minimal file information and clickable relations. Remove size, resolution, page count, extension and duplicate original name; show only populated people/tags/category/collections plus source URL. Each individual relation navigates via stable catalog ID to the existing directory detail, person page or series. Resolve current identity and authorization before opening; no name search. Move info below favorite and above trash divider. Prior CI302 already started for address/draft fixes; this is a separate source change, not qualified by CI302. Device appearance/navigation still needs acceptance.
 

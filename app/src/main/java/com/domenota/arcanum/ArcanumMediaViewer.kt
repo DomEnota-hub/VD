@@ -10,7 +10,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import android.net.Uri
-import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -296,9 +295,12 @@ private fun ViewerViewportWindow(onBack:()->Unit,content:@Composable ()->Unit) {
 
 @Composable
 internal fun MlCatalogInfo(item: MediaEntity,catalog: CatalogDatabase,authorized: () -> Boolean,
-    onClose: () -> Unit,onMetadata: ((ViewerMetadataField)->Unit)?,onLeaveViewer:(()->Unit)?=null) {
+    onClose: () -> Unit,onMetadata: ((ViewerMetadataField)->Unit)?,onLeaveViewer:(()->Unit)?=null,
+    onOpenMedia:((MediaEntity)->Unit)?=null) {
     val context=LocalContext.current
     val navigate=LocalFileRelationNavigation.current
+    val photos=remember(context,catalog){PrivatePhotos(context,authorized)}
+    DisposableEffect(photos){onDispose{photos.clearMemory()}}
     var relations by remember(item.id) {mutableStateOf<List<FileRelationGroup>?>(null)}
     var error by remember(item.id) {mutableStateOf(false)}
     var actual by remember(item.id){mutableStateOf<MediaEntity?>(null)}
@@ -319,53 +321,94 @@ internal fun MlCatalogInfo(item: MediaEntity,catalog: CatalogDatabase,authorized
         } catch(c: CancellationException){throw c}catch(_: Exception){error=true}
     }
     if(!authorized())return
-    ArcanumAlertDialog(onDismissRequest=onClose,title={Text("О файле")},text={
-        Column(Modifier.heightIn(max=400.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-            actual?.let{current->
-                Text(materialLinkIdentifier(current.title),style=MaterialTheme.typography.titleMedium)
-            }
-            if(relations?.isNotEmpty()==true || !link.isNullOrBlank())HorizontalDivider()
-            relations?.forEach { group ->
-                val field=group.field
-                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                    Icon(when(field){
-                        ViewerMetadataField.CATEGORY->Icons.Rounded.FolderOpen
-                        ViewerMetadataField.TAGS->ArcanumTagIcon
-                        ViewerMetadataField.COLLECTIONS->Icons.Rounded.CollectionsBookmark
-                        ViewerMetadataField.PEOPLE->Icons.Rounded.People
-                        else->Icons.Rounded.Info
-                    },null,tint=MaterialTheme.colorScheme.onSurfaceVariant)
-                    Column(Modifier.weight(1f)) {
-                        Text(when(field){ViewerMetadataField.CATEGORY->"Категория";ViewerMetadataField.TAGS->"Теги"
-                            ViewerMetadataField.COLLECTIONS->"Коллекции";ViewerMetadataField.PEOPLE->"Люди";else->"Сведения"},
-                            style=MaterialTheme.typography.labelMedium)
-                        FileRelationRows(group.targets,enabled=navigate!=null && authorized()){target->
-                            if(authorized() && navigate!=null){
-                                onClose();onLeaveViewer?.invoke();navigate(target)
+    ProtectedFullscreenWindow(onDismissRequest=onClose){
+        Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background){
+            Column(Modifier.fillMaxSize().safeDrawingPadding()){
+                Row(Modifier.fillMaxWidth().padding(horizontal=4.dp),verticalAlignment=Alignment.CenterVertically){
+                    IconButton(onClick=onClose){Icon(Icons.AutoMirrored.Rounded.ArrowBack,"Назад")}
+                    Text("О файле",Modifier.weight(1f),style=MaterialTheme.typography.titleLarge)
+                }
+                HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+                    verticalArrangement=Arrangement.spacedBy(12.dp)){
+                    actual?.let{current->
+                        FileInfoMediaHeader(current,photos,authorized,onOpen={
+                            if(authorized()){
+                                if(onOpenMedia!=null)onOpenMedia(current) else onClose()
+                            }
+                        })
+                        Text(materialLinkIdentifier(current.title).ifBlank{materialLinkIdentifier(current.originalName)},
+                            style=MaterialTheme.typography.titleLarge)
+                    }
+                    relations?.forEach { group ->
+                        val field=group.field
+                        Surface(shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surfaceVariant){
+                            Column(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=8.dp)){
+                                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                    Icon(when(field){
+                                        ViewerMetadataField.CATEGORY->Icons.Rounded.FolderOpen
+                                        ViewerMetadataField.TAGS->ArcanumTagIcon
+                                        ViewerMetadataField.COLLECTIONS->Icons.Rounded.CollectionsBookmark
+                                        ViewerMetadataField.PEOPLE->Icons.Rounded.People
+                                        else->Icons.Rounded.Info
+                                    },null,Modifier.size(20.dp),tint=MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(when(field){ViewerMetadataField.CATEGORY->"Категория";ViewerMetadataField.TAGS->"Теги"
+                                        ViewerMetadataField.COLLECTIONS->"Коллекции";ViewerMetadataField.PEOPLE->"Люди";else->"Сведения"},
+                                        Modifier.weight(1f),style=MaterialTheme.typography.labelLarge)
+                                    if(onMetadata!=null)IconButton(onClick={if(authorized())onMetadata(field)}){Icon(Icons.Rounded.Edit,"Изменить")}
+                                }
+                                FileRelationRows(group.targets,enabled=navigate!=null && authorized()){target->
+                                    if(authorized() && navigate!=null){
+                                        onClose();onLeaveViewer?.invoke();navigate(target)
+                                    }
+                                }
                             }
                         }
                     }
-                    if(onMetadata!=null)IconButton(onClick={if(authorized())onMetadata(field)}) {Icon(Icons.Rounded.Edit,"Изменить")}
-                }
-            }
-            link?.takeIf{it.isNotBlank()}?.let{url->
-                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
-                    Icon(Icons.Rounded.Link,null,tint=MaterialTheme.colorScheme.onSurfaceVariant)
-                    Column(Modifier.weight(1f)){
-                        Text("Ссылка",style=MaterialTheme.typography.labelMedium)
-                        Text(url,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.primary)
+                    link?.takeIf{it.isNotBlank()}?.let{url->
+                        Surface(shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surfaceVariant,
+                            onClick={
+                                if(authorized())try{
+                                    val address=requireNotNull(materialSourceOpenUrl(url))
+                                    context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,Uri.parse(address)).addCategory(android.content.Intent.CATEGORY_BROWSABLE))
+                                }catch(_:Exception){linkError=true}
+                            },enabled=authorized()){
+                            Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically,
+                                horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                                Icon(Icons.Rounded.Link,null,tint=MaterialTheme.colorScheme.onSurfaceVariant)
+                                Column(Modifier.weight(1f)){
+                                    Text("Ссылка",style=MaterialTheme.typography.labelMedium)
+                                    Text(url,style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.primary)
+                                }
+                                Icon(Icons.Rounded.OpenInNew,"Открыть ссылку",tint=MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                        if(linkError)ErrorNotice("Не удалось открыть ссылку")
                     }
-                    IconButton(onClick={
-                        if(authorized())try{
-                            val address=requireNotNull(materialSourceOpenUrl(url))
-                            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,Uri.parse(address)).addCategory(android.content.Intent.CATEGORY_BROWSABLE))
-                        }catch(_:Exception){linkError=true}
-                    }){Icon(Icons.Rounded.OpenInNew,"Открыть ссылку")}
+                    if(relations==null && !error)CircularProgressIndicator()
+                    if(error)ErrorNotice("Не удалось загрузить сведения")
                 }
-                if(linkError)ErrorNotice("Не удалось открыть ссылку")
             }
-            if(relations==null && !error)CircularProgressIndicator()
-            if(error)ErrorNotice("Не удалось загрузить сведения")
         }
-    },confirmButton={PrimaryAction(onClick=onClose){Text("Закрыть")}})
+    }
+}
+
+@Composable
+private fun FileInfoMediaHeader(item:MediaEntity,photos:PrivatePhotos,authorized:()->Boolean,onOpen:()->Unit){
+    val supported=item.kind in setOf("VIDEO","IMAGE","PDF")
+    Surface(onClick={if(authorized())onOpen()},enabled=supported && authorized(),
+        shape=MaterialTheme.shapes.large,color=MaterialTheme.colorScheme.surfaceVariant,
+        border=androidx.compose.foundation.BorderStroke(1.dp,MaterialTheme.colorScheme.outlineVariant),
+        modifier=Modifier.fillMaxWidth().testTag("file_info_media")){
+        Box(Modifier.fillMaxWidth().heightIn(max=260.dp).aspectRatio(16f/9f),contentAlignment=Alignment.Center){
+            if(authorized())PrivateMediaThumbnail(item,photos,ContentScale.Fit){}
+            if(supported)Surface(shape=androidx.compose.foundation.shape.CircleShape,color=Color.Black.copy(alpha=.65f),
+                modifier=Modifier.size(56.dp)){
+                Box(contentAlignment=Alignment.Center){
+                    Icon(when(item.kind){"VIDEO"->Icons.Rounded.PlayArrow;"PDF"->Icons.Rounded.MenuBook;else->Icons.Rounded.Fullscreen},
+                        if(item.kind=="VIDEO")"Воспроизвести" else "Открыть материал",tint=Color.White,modifier=Modifier.size(30.dp))
+                }
+            }
+        }
+    }
 }

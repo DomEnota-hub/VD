@@ -101,6 +101,7 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
         } catch(c: CancellationException) {throw c} catch(_: Exception) {failure=true}
     }
     LaunchedEffect(kind){
+        if(relationRequest!=null)return@LaunchedEffect
         val saved=selected
         if(saved!=null)try{
             requireCatalogAccess(authorized)

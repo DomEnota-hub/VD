@@ -24,7 +24,7 @@ internal suspend fun loadFileRelationGroups(catalog:CatalogDatabase,item:MediaEn
     val category=item.categoryId?.let{dao.category(it)}?.let{listOf(FileRelationTarget("CATEGORY",it.id,it.name))}.orEmpty()
     val collections=dao.materialCollections(item.id).map{FileRelationTarget("COLLECTION",it.id,it.name)}
     requireCatalogAccess(authorized)
-    return listOf(FileRelationGroup(ViewerMetadataField.PEOPLE,people),FileRelationGroup(ViewerMetadataField.TAGS,tags),
+    return listOf(FileRelationGroup(ViewerMetadataField.TAGS,tags),FileRelationGroup(ViewerMetadataField.PEOPLE,people),
         FileRelationGroup(ViewerMetadataField.CATEGORY,category),FileRelationGroup(ViewerMetadataField.COLLECTIONS,collections)).filter{it.targets.isNotEmpty()}
 }
 internal suspend fun resolveFileRelation(catalog:CatalogDatabase,target:FileRelationTarget,authorized:()->Boolean):DirectoryRow?{

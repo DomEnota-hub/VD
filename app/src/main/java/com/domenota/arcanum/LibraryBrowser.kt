@@ -679,7 +679,8 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
             editing = null
         }, field = editingField)
     }
-    fileInfo?.takeIf{isAuthorized()}?.let{target->MlCatalogInfo(target,catalog,isAuthorized,onClose={fileInfo=null},onMetadata=null,onLeaveViewer={viewing=null})}
+    fileInfo?.takeIf{isAuthorized()}?.let{target->MlCatalogInfo(target,catalog,isAuthorized,onClose={fileInfo=null},onMetadata=null,onLeaveViewer={viewing=null},
+        onOpenMedia={current->if(isAuthorized()){fileInfo=null;selected=null;autoPlay=current.kind=="VIDEO";viewing=current}})}
     val item = selected
     if (item != null && isAuthorized()) ModalBottomSheet(onDismissRequest={selected=null},sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),containerColor=MaterialTheme.colorScheme.surface,dragHandle=null) {
             Column(Modifier.fillMaxWidth().padding(top=12.dp).padding(horizontal=16.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(2.dp)) {
