@@ -1,3 +1,8 @@
+## 10.12.2026 — Arcanum 1.1.7 signed private candidate
+CI301 (48518102893), SHA b897bb50b81aceadb9fa48321d31bedd1abe93bf, source-links: plan, shared SDK, Build, Core, App and private delivery all successful. Private draft ZIP SHA256 169626bca9fa7841038a587da3ec0683da94627500106a0679b312248981b221 matched owner's Drive upload and local bytes; internal scope and unsigned APK SHA256 ec42620ccb66ad59e5a2b9414a760db3d61c611c15cff39126c22cd708b4831c verified. Official Build Tools 35 archive verified; local signing with existing key, certificate SHA256 05c361d2c4a3068711091e0e961c27290da0568f36ad875443ba8f18475a05ff, one signer, v2/v3 and zipalign -P16 verified. All 879 ZIP payload entries unchanged. Package com.domenota.arcanum, 1.1.7/code 30, minSdk26 target35, no INTERNET, allowBackup=false. Signed APK 42929246 bytes SHA256 26eb0038b49ec4d0339cd4df8ab8dda977e9ac27e99033225723f0a6d19e44fc; private Drive file 1RNtlR0vYN_BNrKXiO9rX2czmL2RqrPlg metadata matches. Install over existing version; real-device migration, UI, bulk-rule preview, exceptions and undo remain to be accepted. No additional CI or published release.
+
+---
+
 # 10.12.2026 — source-links final source review
 Prepared targeted source-links CI tier (Build/Core/App) and control regression fixtures. Corrected ANY mode to treat special-character policy as a gate, never as an accidentally universal OR-clause. Explicit error clears stale apply confirmation. No test execution or workflow dispatch; prior CI300 green only for pre-link candidate. No release/signing. Rule editor and wizard need real-device acceptance.
 
