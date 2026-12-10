@@ -45,6 +45,26 @@ class MaterialLinkRulesTest{
         specialsOnly.validate()
         assertTrue(specialsOnly.matches("12_34"));assertFalse(specialsOnly.matches("1234"))
     }
+    @Test fun simpleAddressesAndRuleSpecificExclusions(){
+        assertEquals("site.ru/video/00082",renderMaterialLink("site.ru/video","00082"))
+        assertEquals("site.ru/video/00082",renderMaterialLink("site.ru/video/","00082"))
+        assertEquals("хрен/00082",renderMaterialLink("хрен","00082"))
+        assertEquals("site.ru/v=00082",renderMaterialLink("site.ru/v=","00082",""))
+        assertEquals("site.ru/video_00082",renderMaterialLink("site.ru/video","00082","_"))
+        assertEquals("http://site.ru/00082",renderMaterialLink("http://site.ru/","00082"))
+        assertEquals("https://site.ru/video/00082",materialSourceOpenUrl("site.ru/video/00082"))
+        assertNotNull(materialSourceOpenUrl("хрен/00082"))
+        assertNull(materialSourceOpenUrl("not a real address"))
+        assertNull(validMaterialSourceUrl("intent://bad"))
+        assertNull(validMaterialSourceUrl("file:///bad"))
+        val row=candidate("49824")
+        val simple=primary.copy(template="site.ru/video").withExclusions(setOf(row.id))
+        simple.validate()
+        assertEquals(MaterialLinkState.NO_MATCH,evaluateMaterialLink(row,listOf(simple),true).state)
+        assertEquals("https://example.org/group/video/file/49824",evaluateMaterialLink(row,listOf(simple,primary),true).url)
+        val old=primary.forSimpleEditor()
+        assertEquals(primary.renderLink("49824"),old.renderLink("49824"))
+    }
     @Test fun urlTemplateOnlyEncodesPathOrQuery(){
         assertEquals("https://example.org/file/a%2Fb%3F%23",renderMaterialLink("https://example.org/file/{id}","a/b?#"))
         assertNull(renderMaterialLink("https://{id}.example.org/file","host"))

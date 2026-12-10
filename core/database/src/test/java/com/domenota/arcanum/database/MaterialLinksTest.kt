@@ -44,6 +44,35 @@ class MaterialLinksTest{
         }finally{db.close()}
     }
 
+    @Test fun upgrade15RetainsLegacyRulesAndLinks()=runBlocking<Unit>{
+        val context=ApplicationProvider.getApplicationContext<Context>()
+        val name="link-rules-15-upgrade.db"
+        context.deleteDatabase(name)
+        try{
+            val row=MediaEntity("old","VIDEO","old.bin","49824","49824.mp4","video/mp4",10,1)
+            val old=Room.databaseBuilder(context,CatalogDatabase::class.java,name).build()
+            try{
+                old.mediaDao().insert(row)
+                old.materialLinks().save("old","https://example.org/old"){true}
+                val sql=old.openHelper.writableDatabase
+                sql.execSQL("DROP TABLE material_link_rules")
+                MIGRATION_14_15.migrate(sql)
+                sql.execSQL("INSERT INTO material_link_rules(id,name,template,matchMode,digits,minDigits,maxDigits,letters,minLetters,maxLetters,symbols,allowedSymbols,minLength,maxLength,containsText,prefix,suffix,caseSensitive) VALUES('rule','Old','https://example.org/{id}','ALL','YES',4,5,'NO',NULL,NULL,'NO','_-',NULL,NULL,'','','',0)")
+                sql.version=15
+            }finally{old.close()}
+            val upgraded=Room.databaseBuilder(context,CatalogDatabase::class.java,name).addMigrations(MIGRATION_15_16).build()
+            try{
+                assertEquals(row,upgraded.mediaDao().find("old"))
+                assertEquals("https://example.org/old",upgraded.materialLinks().find("old"))
+                val rule=upgraded.materialLinks().rules().single()
+                assertEquals("https://example.org/49824",rule.renderLink("49824"))
+                assertTrue(rule.excludedIds().isEmpty())
+                upgraded.materialLinks().saveRule(rule.withExclusions(setOf("old"))){true}
+                assertEquals(setOf("old"),upgraded.materialLinks().rules().single().excludedIds())
+            }finally{upgraded.close()}
+        }finally{context.deleteDatabase(name)}
+    }
+
     @Test fun migrationPreservesExistingMediaAndBatch()=runBlocking<Unit>{
         val context=ApplicationProvider.getApplicationContext<Context>()
         val name="material-links-migration.db"
@@ -60,7 +89,7 @@ class MaterialLinksTest{
                 old.openHelper.writableDatabase.execSQL("DROP TABLE import_batch_links")
                 old.openHelper.writableDatabase.version=14
             }finally{old.close()}
-            val upgraded=Room.databaseBuilder(context,CatalogDatabase::class.java,name).addMigrations(MIGRATION_14_15).build()
+            val upgraded=Room.databaseBuilder(context,CatalogDatabase::class.java,name).addMigrations(MIGRATION_14_15,MIGRATION_15_16).build()
             try{
                 assertEquals(row,upgraded.mediaDao().find("old"))
                 assertEquals(batch,upgraded.importDao().batch("oldbatch"))

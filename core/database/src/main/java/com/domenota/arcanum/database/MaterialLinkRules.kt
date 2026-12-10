@@ -1,6 +1,7 @@
 package com.domenota.arcanum.database
 
 import androidx.room.Entity
+import androidx.room.ColumnInfo
 import androidx.room.ForeignKey
 import androidx.room.PrimaryKey
 import java.net.URI
@@ -10,12 +11,27 @@ import java.util.Locale
 /** No user regex, executable code or SQL. Counts use ASCII decimal digits and Unicode letters. */
 @Entity(tableName="material_link_rules")
 data class MaterialLinkRuleEntity(
-    @PrimaryKey val id:String,val name:String="",val template:String="https://",
+    @PrimaryKey val id:String,val name:String="",val template:String="",
     val matchMode:String="ALL",val digits:String="YES",val minDigits:Int?=4,val maxDigits:Int?=5,
     val letters:String="NO",val minLetters:Int?=null,val maxLetters:Int?=null,
     val symbols:String="NO",val allowedSymbols:String="_-",val minLength:Int?=null,val maxLength:Int?=null,
-    val containsText:String="",val prefix:String="",val suffix:String="",val caseSensitive:Boolean=false
+    val containsText:String="",val prefix:String="",val suffix:String="",val caseSensitive:Boolean=false,
+    @ColumnInfo(defaultValue="'/'") val separator:String="/",
+    @ColumnInfo(defaultValue="''") val excludedMediaIds:String=""
 ){
+    fun excludedIds():Set<String> = if(excludedMediaIds.isEmpty())emptySet() else excludedMediaIds.split('\n').toSet()
+    fun withExclusions(ids:Set<String>)=copy(excludedMediaIds=ids.sorted().joinToString("\n"))
+    fun accepts(mediaId:String,value:String)=mediaId !in excludedIds() && matches(value)
+    fun renderLink(identifier:String)=renderMaterialLink(template,identifier,separator)
+    /** Convert the common legacy suffix templates for display without changing their result.
+     * Complex old templates remain compatible until the owner replaces the address. */
+    fun forSimpleEditor():MaterialLinkRuleEntity{
+        if(!template.endsWith("{id}"))return this
+        val base=template.removeSuffix("{id}")
+        if(base.endsWith("/") && !base.endsWith("//"))return copy(template=base.dropLast(1),separator="/")
+        if(base.endsWith("_") || base.endsWith("-"))return copy(template=base.dropLast(1),separator=base.takeLast(1))
+        return copy(template=base,separator="")
+    }
     fun validate(){
         require(id.isNotBlank() && id.length<=100 && name.trim().length in 1..120)
         require(matchMode in setOf("ALL","ANY") && listOf(digits,letters,symbols).all{it in setOf("ANY","YES","NO")})
@@ -31,7 +47,10 @@ data class MaterialLinkRuleEntity(
         require(digits!="ANY" || letters!="ANY" || symbols!="ANY" || minDigits!=null || maxDigits!=null ||
             minLetters!=null || maxLetters!=null || minLength!=null || maxLength!=null ||
             containsText.isNotEmpty() || prefix.isNotEmpty() || suffix.isNotEmpty())
-        require(renderMaterialLink(template,"sample123")!=null)
+        require(separator in setOf("/","","_","-"))
+        val excluded=excludedIds()
+        require(excluded.size<=10000 && excluded.all{it.isNotBlank() && it.length<=160 && it.none(Char::isISOControl)})
+        require(renderLink("sample123")!=null)
     }
 
     fun matches(value:String):Boolean{
@@ -72,19 +91,24 @@ fun materialLinkIdentifier(value:String):String{
     return if(dot>0 && value.substring(dot+1).lowercase(Locale.ROOT) in mediaExtensions)value.substring(0,dot) else value
 }
 
-fun renderMaterialLink(template:String,identifier:String):String?{
+fun renderMaterialLink(template:String,identifier:String,separator:String="/"):String?{
     if(identifier.isBlank() || identifier in setOf(".","..") || identifier.length>250 || identifier.any(Char::isISOControl))return null
     val token="{id}"
     val clean=template.trim()
     if(clean.length>2048)return null
     val at=clean.indexOf(token)
-    if(at<0 || clean.indexOf(token,at+token.length)>=0)return null
+    val encoded=URLEncoder.encode(identifier,"UTF-8").replace("+","%20").replace("*","%2A")
+    if(at<0){
+        if(separator !in setOf("/","","_","-") || validMaterialSourceUrl(clean)==null)return null
+        val base=if(separator=="/")clean.trimEnd('/') else clean
+        return validMaterialSourceUrl(base+separator+encoded)
+    }
+    if(clean.indexOf(token,at+token.length)>=0)return null
     val marker="ARCANUM_ID_TOKEN_8731"
     if(marker in clean)return null
     val probe=runCatching{URI(clean.replace(token,marker))}.getOrNull() ?: return null
     if(probe.rawAuthority?.contains(marker)==true || probe.rawFragment?.contains(marker)==true ||
         (probe.rawPath?.contains(marker)!=true && probe.rawQuery?.contains(marker)!=true))return null
-    val encoded=URLEncoder.encode(identifier,"UTF-8").replace("+","%20").replace("*","%2A")
     val value=validMaterialSourceUrl(clean.replace(token,encoded)) ?: return null
     val uri=runCatching{URI(value)}.getOrNull() ?: return null
     if(uri.rawAuthority!=probe.rawAuthority || uri.scheme!=probe.scheme)return null
@@ -94,10 +118,10 @@ fun renderMaterialLink(template:String,identifier:String):String?{
 fun evaluateMaterialLink(candidate:MaterialLinkCandidate,rules:List<MaterialLinkRuleEntity>,originalName:Boolean):MaterialLinkResult{
     val id=materialLinkIdentifier(if(originalName)candidate.originalName else candidate.title)
     if(candidate.url!=null)return MaterialLinkResult(candidate,id,MaterialLinkState.EXISTING,candidate.url)
-    val matched=rules.filter{it.matches(id)}
+    val matched=rules.filter{it.accepts(candidate.id,id)}
     val names=matched.map{it.name}
     if(matched.isEmpty())return MaterialLinkResult(candidate,id,MaterialLinkState.NO_MATCH)
-    val urls=matched.map{runCatching{it.validate();renderMaterialLink(it.template,id)}.getOrNull()}
+    val urls=matched.map{runCatching{it.validate();it.renderLink(id)}.getOrNull()}
     if(urls.any{it==null})return MaterialLinkResult(candidate,id,MaterialLinkState.INVALID,ruleNames=names)
     val distinct=urls.distinct()
     return if(distinct.size==1)MaterialLinkResult(candidate,id,MaterialLinkState.MATCHED,distinct.single(),names)

@@ -360,7 +360,7 @@ internal fun MlCatalogInfo(item: MediaEntity,catalog: CatalogDatabase,authorized
                     }
                     IconButton(onClick={
                         if(authorized())try{
-                            val address=requireNotNull(validMaterialSourceUrl(url))
+                            val address=requireNotNull(materialSourceOpenUrl(url))
                             context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,Uri.parse(address)).addCategory(android.content.Intent.CATEGORY_BROWSABLE))
                         }catch(_:Exception){linkError=true}
                     }){Icon(Icons.Rounded.OpenInNew,"Открыть ссылку")}

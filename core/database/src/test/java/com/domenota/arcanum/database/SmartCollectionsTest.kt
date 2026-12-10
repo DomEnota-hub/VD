@@ -56,7 +56,7 @@ class SmartCollectionsTest {
                 original.openHelper.writableDatabase.execSQL("DROP TABLE smart_collections")
                 original.openHelper.writableDatabase.version=13
             }finally{original.close()}
-            val upgraded=Room.databaseBuilder(context,CatalogDatabase::class.java,name).addMigrations(MIGRATION_13_14, MIGRATION_14_15).build()
+            val upgraded=Room.databaseBuilder(context,CatalogDatabase::class.java,name).addMigrations(MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16).build()
             try{
                 assertEquals(media,upgraded.mediaDao().find(media.id))
                 assertTrue(upgraded.smartCollections().directory("").first().isEmpty())

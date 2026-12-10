@@ -5,7 +5,34 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 /** Optional user-entered provenance, separate from owned paths and original bytes. */
-fun validMaterialSourceUrl(raw:String):String?=validPersonSourceUrl(raw)
+/** Store literal user text, with or without a protocol. Never dispatch non-web schemes.
+ * An unqualified value can be saved even if no real web page exists. */
+fun validMaterialSourceUrl(raw:String):String?{
+    val text=raw.trim()
+    if(text.length !in 1..2048 || text.any(Char::isISOControl))return null
+    if(text.startsWith("//"))return null
+    val scheme=Regex("^[A-Za-z][A-Za-z0-9+.-]*:").find(text)?.value
+    if(scheme!=null && materialSourceOpenUrl(text)==null)return null
+    return text
+}
+
+/** Only at the explicit external-open action, normalize to an HTTP(S) URL.
+ * IDN hosts are encoded, invalid addresses simply remain stored text. */
+fun materialSourceOpenUrl(raw:String):String?{
+    val text=raw.trim()
+    if(text.isEmpty() || text.any{it.isWhitespace() || it.isISOControl()} || text.startsWith("//"))return null
+    val scheme=Regex("^[A-Za-z][A-Za-z0-9+.-]*:").find(text)?.value
+    if(scheme!=null && !scheme.equals("http:",true) && !scheme.equals("https:",true))return null
+    val full=if(scheme==null)"https://"+text else text
+    validPersonSourceUrl(full)?.let{return it}
+    val parsed=runCatching{java.net.URI(full)}.getOrNull() ?: return null
+    val host=parsed.rawAuthority ?: return null
+    if(host.isBlank() || host.any{it in "@:%[]\\\\"})return null
+    val ascii=runCatching{java.net.IDN.toASCII(host,java.net.IDN.USE_STD3_ASCII_RULES)}.getOrNull() ?: return null
+    val rebuilt=parsed.scheme+"://"+ascii+(parsed.rawPath ?: "")+
+        (parsed.rawQuery?.let{"?"+it} ?: "")+(parsed.rawFragment?.let{"#"+it} ?: "")
+    return validPersonSourceUrl(rebuilt)
+}
 
 @Entity(tableName="material_source_links",foreignKeys=[ForeignKey(entity=MediaEntity::class,
     parentColumns=["id"],childColumns=["mediaId"],onDelete=ForeignKey.CASCADE)])
@@ -143,5 +170,19 @@ val MIGRATION_14_15=object:Migration(14,15){
         db.execSQL("""CREATE TABLE IF NOT EXISTS material_link_undo (
             mediaId TEXT NOT NULL PRIMARY KEY,url TEXT NOT NULL,
             FOREIGN KEY(mediaId) REFERENCES media(id) ON UPDATE NO ACTION ON DELETE CASCADE)""")
+    }
+}
+
+/** Both columns are additive. The guard also supports legacy migration fixtures
+ * whose synthetic downgrade retained a newer rule table. */
+val MIGRATION_15_16=object:Migration(15,16){
+    override fun migrate(db:SupportSQLiteDatabase){
+        val columns=db.query("PRAGMA table_info(material_link_rules)").use{cursor->
+            val result=mutableSetOf<String>()
+            while(cursor.moveToNext())result+=cursor.getString(cursor.getColumnIndexOrThrow("name"))
+            result
+        }
+        if("separator" !in columns)db.execSQL("ALTER TABLE material_link_rules ADD COLUMN separator TEXT NOT NULL DEFAULT '/'")
+        if("excludedMediaIds" !in columns)db.execSQL("ALTER TABLE material_link_rules ADD COLUMN excludedMediaIds TEXT NOT NULL DEFAULT ''")
     }
 }
