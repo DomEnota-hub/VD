@@ -167,7 +167,6 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     var calendarBounds by remember(query){mutableStateOf<Pair<java.time.LocalDate,java.time.LocalDate>?>(null)}
     val gridNavigator=remember(catalog,isAuthorized){LibraryNavigator(catalog,isAuthorized)}
     fun navDate(row:MediaEntity):Long=if(query.sort==LibrarySort.CREATED)row.createdAt ?: row.addedAt else if(query.scope==LibraryScope.TRASH)row.trashedAt ?: row.addedAt else row.addedAt
-    fun jumpRank(index:Int){scope.launch{try{requireCatalogAccess(isAuthorized);val target=gridNavigator.at(query,index) ?: return@launch;requireCatalogAccess(isAuthorized);if(latestQuery!=query)return@launch;anchor=index to target.id;jumpRevision++}catch(c:CancellationException){throw c}catch(_:Exception){error=true}}}
     fun openCalendar(){scope.launch{try{requireCatalogAccess(isAuthorized);val first=catalog.mediaDao().libraryRows(query.dateBoundary(true)).firstOrNull() ?: return@launch;val last=catalog.mediaDao().libraryRows(query.dateBoundary(false)).firstOrNull() ?: return@launch;requireCatalogAccess(isAuthorized);if(latestQuery!=query)return@launch;calendarBounds=galleryDay(navDate(first)) to galleryDay(navDate(last))}catch(c:CancellationException){throw c}catch(_:Exception){error=true}}}
     LaunchedEffect(session,query){
         restoring=true
@@ -193,7 +192,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     val flow = remember(catalog, query,jumpRevision,initialResolved) {
         if(!initialResolved) kotlinx.coroutines.flow.flowOf(androidx.paging.PagingData.empty<MediaEntity>()) else
         Pager(PagingConfig(pageSize = 60, prefetchDistance = 12, enablePlaceholders = true,
-            maxSize = 240),initialKey=anchor?.first) {
+            maxSize = 240,jumpThreshold = 180),initialKey=anchor?.first) {
             catalog.mediaDao().libraryPages(query.build())
         }.flow
     }
@@ -201,6 +200,15 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     // Room offset paging with placeholders exposes absolute catalog indices,
     // including unloaded/dropped windows. Never count/rank the database on each scroll.
     val navTotal=media.itemCount
+    // Repeated pointer updates coalesce into layout. Absolute Paging slots
+    // remain valid outside loaded windows; distant accesses trigger a jump.
+    // Calendar and session restore keep the separate ID-bound anchor path.
+    fun dragToRank(index:Int){
+        if(!isAuthorized() || restoring || latestQuery!=query || media.itemCount<=0)return
+        previewId=null
+        anchor=null
+        gridState.requestScrollToItem(index.coerceIn(0,media.itemCount-1))
+    }
     val navProgress by remember(media,gridState,feed,seriesContext,columns){
         derivedStateOf {
             val first=gridState.firstVisibleItemIndex
@@ -303,14 +311,18 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
             Text("Фильтры: $additionalFilters",modifier=Modifier.weight(1f),style=MaterialTheme.typography.bodySmall)
             IconButton(onClick={advanced=LibraryQuery()}) {Icon(Icons.Outlined.Clear,"Сбросить фильтры")}
         }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        LibraryToolbarLayout {
             var kindMenu by remember {mutableStateOf(false)}
-            Box(Modifier.weight(1f)) {
-                TextButton(onClick={kindMenu=true},contentPadding=PaddingValues(horizontal=4.dp)) {
-                    Icon(libraryKindIcon(kind),null,Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(libraryKindLabel(kind),maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f,fill=false))
-                    Icon(Icons.Outlined.ArrowDropDown,"Тип материалов",modifier=Modifier.size(20.dp))
+            Box(Modifier.fillMaxSize()) {
+                LibraryToolbarTap("Тип материалов",onClick={kindMenu=true}){
+                    Row(Modifier.fillMaxWidth().padding(horizontal=4.dp),
+                        horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically){
+                        Icon(libraryKindIcon(kind),null,Modifier.size(18.dp),tint=MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(4.dp))
+                        Text(libraryKindLabel(kind),maxLines=1,overflow=TextOverflow.Ellipsis,
+                            modifier=Modifier.weight(1f,fill=false),color=MaterialTheme.colorScheme.primary)
+                        Icon(Icons.Outlined.ArrowDropDown,null,modifier=Modifier.size(20.dp),tint=MaterialTheme.colorScheme.primary)
+                    }
                 }
                 ArcanumMenu(kindMenu,{kindMenu=false}) {
                     LibraryKind.entries.filter {(!visualOnly || it!=LibraryKind.PDF) && (!seriesContext || it==LibraryKind.VIDEO)}.forEach { value ->
@@ -320,18 +332,16 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                     }
                 }
             }
-            if(!mainLibrary) CatalogAction(Icons.Outlined.Search,"Поиск"){searchOpen=!searchOpen}
-            if(!annotationResults && !selecting)CatalogAction(Icons.Outlined.CalendarToday,"Перейти к дате",enabled=navTotal>0){openCalendar()}
-            IconButton(onClick={showFilters=true}) {
+            if(!mainLibrary) LibraryToolbarIcon(Icons.Outlined.Search,"Поиск"){searchOpen=!searchOpen}
+            if(!annotationResults && !selecting)LibraryToolbarIcon(Icons.Outlined.CalendarToday,"Перейти к дате",enabled=navTotal>0){openCalendar()}
+            LibraryToolbarTap("Расширенные фильтры",onClick={showFilters=true}) {
                 BadgedBox(badge={if(additionalFilters>0)Badge {Text(additionalFilters.toString())}}) {
-                    Icon(Icons.Outlined.FilterAlt,"Расширенные фильтры",tint=if(additionalFilters>0)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(Icons.Outlined.FilterAlt,null,Modifier.size(24.dp),tint=if(additionalFilters>0)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             var menu by remember { mutableStateOf(false) }
-            Box {
-                IconButton(onClick = { menu = true }) {
-                    Icon(Icons.Outlined.Sort, "Сортировка: "+stringResource(sortLabel(sort)))
-                }
+            Box(Modifier.fillMaxSize()) {
+                LibraryToolbarIcon(Icons.Outlined.Sort,"Сортировка: "+stringResource(sortLabel(sort))){menu=true}
                 ArcanumMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     ArcanumMenuAction(if(ascending==true)"По возрастанию" else "По убыванию",onClick={
                             ascending=!(ascending ?: (sort in setOf(LibrarySort.OLDEST,LibrarySort.TITLE,LibrarySort.SEASON,LibrarySort.EPISODE)))
@@ -349,18 +359,14 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                     }
                 }
             }
-            if(fixedContextId==null && compactAnnotationToggle && !visualOnly && section!=LibraryScope.TRASH) IconButton(onClick={annotationResults=!annotationResults}) {
-                Icon(if(annotationResults)Icons.Default.GridView else Icons.Default.BookmarkBorder,
-                    if(annotationResults)"Материалы" else "Закладки материалов",
-                    tint=if(annotationResults)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            if(!selecting && !annotationResults) IconButton(onClick={selecting=true}) {Icon(Icons.Outlined.CheckCircle,"Выбрать материалы")}
+            if(fixedContextId==null && compactAnnotationToggle && !visualOnly && section!=LibraryScope.TRASH)
+                LibraryToolbarIcon(if(annotationResults)Icons.Default.GridView else Icons.Default.BookmarkBorder,
+                    if(annotationResults)"Материалы" else "Закладки материалов",active=annotationResults){annotationResults=!annotationResults}
+            if(!selecting && !annotationResults) LibraryToolbarIcon(Icons.Outlined.CheckCircle,"Выбрать материалы"){selecting=true}
             var displayMenu by remember { mutableStateOf(false) }
-            if(!seriesContext) Box {
-                IconButton(onClick = { displayMenu = true }) {
-                    Icon(if (feed) Icons.Outlined.ViewStream else Icons.Outlined.GridView,
-                        stringResource(R.string.library_display))
-                }
+            if(!seriesContext) Box(Modifier.fillMaxSize()) {
+                LibraryToolbarIcon(if(feed)Icons.Outlined.ViewStream else Icons.Outlined.GridView,
+                    stringResource(R.string.library_display)){displayMenu=true}
                 ArcanumMenu(expanded = displayMenu, onDismissRequest = { displayMenu = false }) {
                     listOf(2, 3, 4).forEach { n ->
                         ArcanumMenuRow("$n в ряд",!feed && columns==n,onClick = {
@@ -546,8 +552,8 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
             }
         }
         GalleryFastScrollLane(navTotal,galleryRank(navProgress,navTotal),gridState.isScrollInProgress,!selecting && !restoring && isAuthorized(),
-            labelFor={i->gridNavigator.at(query,i)?.let{galleryDateText(navDate(it))}},onCommit=::jumpRank,
-            liveProgress=navProgress,pendingRank=anchor?.first)
+            labelFor={i->gridNavigator.at(query,i)?.let{galleryDateText(navDate(it))}},onCommit=::dragToRank,
+            liveProgress=navProgress,pendingRank=anchor?.first,onDragRank=::dragToRank)
         }
     }
         if(section==LibraryScope.TRASH) {

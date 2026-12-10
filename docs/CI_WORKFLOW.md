@@ -1,3 +1,8 @@
+# 10.12.2026 — library-ui-fixes
+Explicit targeted device feedback tier for 1.1.7: independent Build (release APK and existing privacy/dependency audit) and App (GalleryScrollProgressTest, LibraryFastScrollUiTest, DirectoryDisplayPreferencesTest, LibraryToolbarLayoutTest, LibraryFilterCountTest). Exact-SHA private delivery fallback retained. No Core rerun or full UI suite; existing other tiers unchanged.
+
+---
+
 # 10.12.2026 — catalog-controls targeted recovery
 CI298 Build/Core passed; only one of 77 App tests failed (40dp catalog rule toggle instead of required 48dp). New explicit catalog-controls tier runs Build (unsigned release and existing APK audit) and App (CatalogRuleControlsTest only) independently, retaining the exact-SHA private artifact fallback. Core and unrelated App/UI suites are not repeated for this isolated presentation fix. No change to full, pdf-catalog, or ordinary build coverage. Old results are not relabeled as passing on a different commit.
 

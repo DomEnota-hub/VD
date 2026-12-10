@@ -51,8 +51,9 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
     var editor by remember(kind) { mutableStateOf<String?>(null) }
     var adding by remember(kind) {mutableStateOf<DirectoryRow?>(null)}
     var choosingCover by remember(kind) {mutableStateOf<DirectoryRow?>(null)}
-    var collectionGrid by rememberNavigationState("directory:$kind:collectionGrid"){true}
     val context=androidx.compose.ui.platform.LocalContext.current
+    val displayPrefs=remember(context){DirectoryDisplayPreferences(context)}
+    var collectionGrid by remember(displayPrefs){mutableStateOf(displayPrefs.grid("COLLECTION"))}
     val sortPrefs=remember(context,kind){context.getSharedPreferences(if(kind=="PERSON")"people_sort" else "tag_sort",android.content.Context.MODE_PRIVATE)}
     var tagSort by remember(kind){mutableStateOf(sortPrefs.getString("key","NAME")?.takeIf{it in setOf("NAME","DATE","COUNT")} ?: "NAME")}
     var tagReverse by remember(kind){mutableStateOf(sortPrefs.getBoolean("reverse",false))}
@@ -76,7 +77,7 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
     var failure by remember { mutableStateOf(false) }
     var revision by remember { mutableIntStateOf(0) }
     var unused by rememberNavigationState("directory:$kind:unused"){false}
-    var peopleGrid by rememberNavigationState("directory:$kind:peopleGrid"){false}
+    var peopleGrid by remember(displayPrefs){mutableStateOf(displayPrefs.grid("PERSON"))}
     val scope=rememberCoroutineScope()
     fun action(block: suspend ()->Unit) {
         if(!authorized()) return
@@ -159,14 +160,14 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
         if(searchOpen || term.isNotBlank() || !mainCollections) Row(verticalAlignment=Alignment.CenterVertically) {
             OutlinedTextField(term,{term=it.take(120);offset=0},singleLine=true,placeholder={Text("Поиск")},leadingIcon={Icon(Icons.Default.Search,null)},trailingIcon={SearchClear(term){term="";offset=0}},shape=RoundedCornerShape(13.dp),modifier=Modifier.weight(1f))
             if(!mainCollections) IconButton(onClick={if(authorized()){if(kind=="COLLECTION")createType=true else editor=""}}) {Icon(Icons.Default.Add,"Создать")}
-            if(kind=="PERSON") IconButton(onClick={peopleGrid=!peopleGrid}) {Icon(if(peopleGrid) Icons.Default.ViewList else Icons.Default.GridView,"Вид")}
+            if(kind=="PERSON") IconButton(onClick={if(authorized()){peopleGrid=!peopleGrid;displayPrefs.setGrid("PERSON",peopleGrid)}}) {Icon(if(peopleGrid) Icons.Default.ViewList else Icons.Default.GridView,"Вид")}
         }
         if(kind=="COLLECTION") OutlinedButton(onClick={if(authorized()){smartCreate=false;smartOpen=true}},modifier=Modifier.fillMaxWidth()) {
             Icon(Icons.Outlined.AutoAwesome,null,Modifier.size(20.dp));Spacer(Modifier.width(8.dp));Text("Умные коллекции",Modifier.weight(1f));Icon(Icons.Outlined.ChevronRight,null)
         }
         if(kind=="COLLECTION")Row(verticalAlignment=Alignment.CenterVertically){
             Text("${rows.size} коллекций",style=MaterialTheme.typography.bodySmall,modifier=Modifier.weight(1f))
-            IconButton(onClick={collectionGrid=!collectionGrid}){Icon(if(collectionGrid)Icons.Default.ViewList else Icons.Default.GridView,"Вид")}
+            IconButton(onClick={if(authorized()){collectionGrid=!collectionGrid;displayPrefs.setGrid("COLLECTION",collectionGrid)}}){Icon(if(collectionGrid)Icons.Default.ViewList else Icons.Default.GridView,"Вид")}
         }
 
         if(kind in setOf("TAG","PERSON")) Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {

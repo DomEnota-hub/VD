@@ -48,28 +48,32 @@ internal fun galleryDayBounds(day:LocalDate):Pair<Long,Long> {
         DatePicker(state, title={Text("Перейти к дате",Modifier.padding(16.dp))},showModeToggle=true)
     }
 }
-/** Dedicated lane; only a deliberate drag changes rank. Actual database position
- * is resolved asynchronously, never inferred from the number of loaded tiles. */
+/** Absolute-index libraries follow the finger live; cursor-based import galleries retain release-only jumps. */
 @Composable internal fun GalleryFastScrollLane(total:Int,rank:Int,scrolling:Boolean,enabled:Boolean,
     modifier:Modifier=Modifier,labelFor:suspend (Int)->String?,onCommit:(Int)->Unit,
-    liveProgress:Float?=null,pendingRank:Int?=null) {
+    liveProgress:Float?=null,pendingRank:Int?=null,onDragRank:((Int)->Unit)?=null) {
     if(total<=1 || !enabled)return
     var dragging by remember {mutableStateOf(false)}
     var target by remember {mutableIntStateOf(0)}
     var label by remember {mutableStateOf<String?>(null)}
     var visible by remember {mutableStateOf(false)}
     val latestCommit by rememberUpdatedState(onCommit)
+    val latestDrag by rememberUpdatedState(onDragRank)
     val latestLabel by rememberUpdatedState(labelFor)
     LaunchedEffect(scrolling,dragging,pendingRank){if(scrolling || dragging || pendingRank!=null)visible=true else {delay(900);visible=false}}
     LaunchedEffect(dragging,target){if(dragging){delay(100);label=try{latestLabel(target)}catch(c:kotlinx.coroutines.CancellationException){throw c}catch(_:Exception){null}}else label=null}
     BoxWithConstraints(modifier.width(18.dp).fillMaxHeight().semantics {
         contentDescription="Быстрая прокрутка"
-        progressBarRangeInfo=ProgressBarRangeInfo(rank.toFloat(),0f..(total-1).toFloat())
+        progressBarRangeInfo=ProgressBarRangeInfo((if(dragging)target else pendingRank ?: rank).coerceIn(0,total-1).toFloat(),0f..(total-1).toFloat())
         setProgress { latestCommit(it.roundToInt().coerceIn(0,total-1));true }
     }.pointerInput(total,enabled){
         awaitEachGesture {
             val down=awaitFirstDown();down.consume();dragging=true
-            fun update(y:Float){target=galleryRank(y/size.height.coerceAtLeast(1),total)}
+            var delivered:Int?=null
+            fun update(y:Float){
+                target=galleryRank(y/size.height.coerceAtLeast(1),total)
+                if(delivered!=target){delivered=target;latestDrag?.invoke(target)}
+            }
             update(down.position.y)
             var released=false
             try {

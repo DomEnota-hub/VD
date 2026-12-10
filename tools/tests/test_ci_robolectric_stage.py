@@ -91,3 +91,17 @@ class CiRobolectricStageTest(unittest.TestCase):
         self.assertIn(":app:assembleRelease", calls[0])
         self.assertNotIn("assembleDebug", calls[0])
         self.assertNotIn("testDebugUnitTest", calls[0])
+
+    def test_library_ui_fixes_is_targeted(self):
+        result, calls = self.run_stage("App", shared=True, tier="library-ui-fixes")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(1, len(calls))
+        for test in ("GalleryScrollProgressTest", "LibraryFastScrollUiTest", "DirectoryDisplayPreferencesTest", "LibraryToolbarLayoutTest", "LibraryFilterCountTest"):
+            self.assertIn("--tests com.domenota.arcanum." + test, calls[0])
+        self.assertEqual(5, calls[0].count("--tests "))
+        self.assertNotIn(":core:", calls[0])
+        result, calls = self.run_stage("Build", shared=True, tier="library-ui-fixes")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(1, len(calls))
+        self.assertIn(":app:assembleRelease", calls[0])
+        self.assertNotIn("assembleDebug", calls[0])
