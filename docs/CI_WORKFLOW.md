@@ -1,3 +1,8 @@
+# 10.12.2026 — source-links-ui
+Build + affected App tests only, for the full-screen file info follow-up. Core passed CI302 on identical core source; retain that evidence. Private exact-SHA APK delivery fallback enabled. No emulator or full CI.
+
+---
+
 # 10.12.2026 — source-links tier (prepared, not dispatched)
 Targeted Build/Core/App profile for current unreleased 1.1.7 link changes. Core covers new source-link storage, rule matching/preview/undo, import and organization queries, PDF copy route and all existing migration fixtures; App covers new controls and affected import/assignment routes. Private fallback retained. No full/emulator run. Dispatch only on owner instruction.
 

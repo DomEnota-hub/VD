@@ -121,3 +121,13 @@ class CiRobolectricStageTest(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn(":app:assembleRelease", calls[0])
         self.assertNotIn("assembleDebug", calls[0])
+
+    def test_source_links_ui_reuses_core_and_runs_targeted_app(self):
+        result, calls = self.run_stage("App", shared=True, tier="source-links-ui")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(1, len(calls))
+        self.assertIn("BulkLinkControlsTest", calls[0])
+        self.assertNotIn(":core:", calls[0])
+        result, calls = self.run_stage("Build", shared=True, tier="source-links-ui")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn(":app:assembleRelease", calls[0])

@@ -1,3 +1,8 @@
+# 10.12.2026 — final targeted validation
+CI302 Core passed on 1db990c. Follow-up commits modify only app/docs/CI, so source-links-ui runs Build and affected App tests including clickable file relation identity. No repeat Core. CI302's APK is superseded; sign only the final successful SHA. Real-device UI acceptance remains outstanding.
+
+---
+
 # 10.12.2026 — full-screen file information
 Replaced the alert with a protected full-screen information page, large bounded cached media thumbnail and play/open action, compact title without extension and individual populated relation groups. Opening from library uses the normal viewer and starts video; opening from existing viewer returns to it without a second player. PDF uses the normal reader. No size, resolution or page-count fields. Link row opens only explicitly. Separate visual/real-device acceptance remains required.
 

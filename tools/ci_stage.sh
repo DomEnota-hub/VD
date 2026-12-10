@@ -32,7 +32,7 @@ case "$stage" in
       # Private device iterations: only the installable release variant.
       # Do not change global lint configuration or explicit full acceptance.
       "${gradle[@]}" :app:assembleRelease -x :app:lintVitalRelease
-    elif [[ "$tier" == resume || "$tier" == import-preview || "$tier" == documents-preview || "$tier" == people-preview || "$tier" == people-ui-retry || "$tier" == playback-import || "$tier" == pdf-edit-preview || "$tier" == device-fixes || "$tier" == pdf-catalog || "$tier" == pdf-handles || "$tier" == catalog-controls || "$tier" == library-ui-fixes || "$tier" == source-links ]]; then
+    elif [[ "$tier" == resume || "$tier" == import-preview || "$tier" == documents-preview || "$tier" == people-preview || "$tier" == people-ui-retry || "$tier" == playback-import || "$tier" == pdf-edit-preview || "$tier" == device-fixes || "$tier" == pdf-catalog || "$tier" == pdf-handles || "$tier" == catalog-controls || "$tier" == library-ui-fixes || "$tier" == source-links || "$tier" == source-links-ui ]]; then
       "${gradle[@]}" :app:assembleRelease
     else
       "${gradle[@]}" :app:assembleDebug :app:assembleRelease
@@ -77,7 +77,7 @@ case "$stage" in
     prepare_robolectric_sdk
     if [[ "$tier" == pdf-catalog ]]; then
       "${gradle[@]}" -ParcanumLocalRobolectric=true -ParcanumPreparedRobolectric=true :app:testDebugUnitTest --tests com.domenota.arcanum.PdfViewportTest --tests com.domenota.arcanum.AssignmentDialogLayoutTest --tests com.domenota.arcanum.ImportAutoTagSelectionTest --tests com.domenota.arcanum.ImportIngressTest --tests com.domenota.arcanum.ImportSourcesTest --tests com.domenota.arcanum.PrivatePhotosTest --tests com.domenota.arcanum.PdfDocumentPreferencesTest --tests com.domenota.arcanum.GalleryScrollProgressTest --tests com.domenota.arcanum.ThumbnailRequestLocksTest --tests com.domenota.arcanum.PdfPhysicalEditPlanTest --tests com.domenota.arcanum.PdfPageOutputVerificationTest --tests com.domenota.arcanum.PdfCropRoutingUiTest --tests com.domenota.arcanum.PdfReaderToolbarsTest --tests com.domenota.arcanum.CatalogRuleControlsTest --tests com.domenota.arcanum.PdfStagingCleanupTest
-    elif [[ "$tier" == source-links ]]; then
+    elif [[ "$tier" == source-links || "$tier" == source-links-ui ]]; then
       "${gradle[@]}" -ParcanumLocalRobolectric=true -ParcanumPreparedRobolectric=true :app:testDebugUnitTest --tests com.domenota.arcanum.BulkLinkControlsTest --tests com.domenota.arcanum.ImportAutoTagSelectionTest --tests com.domenota.arcanum.ImportSourcesTest --tests com.domenota.arcanum.ImportServiceTest --tests com.domenota.arcanum.AssignmentDialogLayoutTest
     elif [[ "$tier" == library-ui-fixes ]]; then
       "${gradle[@]}" -ParcanumLocalRobolectric=true -ParcanumPreparedRobolectric=true :app:testDebugUnitTest --tests com.domenota.arcanum.GalleryScrollProgressTest --tests com.domenota.arcanum.LibraryFastScrollUiTest --tests com.domenota.arcanum.DirectoryDisplayPreferencesTest --tests com.domenota.arcanum.LibraryToolbarLayoutTest --tests com.domenota.arcanum.LibraryFilterCountTest
