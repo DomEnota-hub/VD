@@ -22,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import com.domenota.arcanum.database.CatalogDatabase
 import com.domenota.arcanum.database.ImportSeriesPlan
 import com.domenota.arcanum.database.ImportAssignments
+import com.domenota.arcanum.database.validMaterialSourceUrl
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -502,10 +503,7 @@ internal fun ImportConfirmationDialog(summary: SourceSummary, busy: Boolean,
                     style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 if(mode==ImportMode.MOVE && sources.isNotEmpty() && TransferAcceptance.EXTERNAL_SOURCE_REMOVAL) {
                     val check=preflight
-                    Text(if(check==null)"Проверяем доступ к источникам…" else
-                        "Кандидаты на перенос: ${check.candidates} · Нужен доступ: ${check.needsAccess} · Неподдерживаемые: ${check.unsupported}",
-                        style=MaterialTheme.typography.bodySmall)
-                    if(check!=null && check.manual>0)Text("С отдельным подтверждением: ${check.manual}",style=MaterialTheme.typography.bodySmall)
+                    MovePreflightSummary(check)
                     if(check!=null && check.needsAccess+check.unsupported>0) {
                         Text("Без подтверждённого доступа исходники останутся.",style=MaterialTheme.typography.bodySmall)
                         if(check.unsupported>0)TextButton(onClick={owner.mode=ImportMode.COPY},enabled=!busy){Text("Копировать вместо переноса")}
@@ -534,13 +532,21 @@ internal fun ImportConfirmationDialog(summary: SourceSummary, busy: Boolean,
                         TextButton(enabled=!busy,onClick={seriesId=null;seriesName=""}) {Text("Не назначать цикл")}
                     }
                 }
+                if(assignmentEnabled) {
+                    val raw=assignments.sourceLink.orEmpty()
+                    OutlinedTextField(raw,{assignments=assignments.copy(sourceLink=it.take(2048).takeIf{v->v.isNotEmpty()})},
+                        label={Text("Ссылка")},placeholder={Text("https://…")},singleLine=true,
+                        leadingIcon={Icon(Icons.Outlined.Link,null)},trailingIcon={SearchClear(raw){assignments=assignments.copy(sourceLink=null)}},
+                        enabled=!busy && authorized(),isError=raw.isNotBlank() && validMaterialSourceUrl(raw)==null,modifier=Modifier.fillMaxWidth().testTag("import_source_link"))
+                    if(raw.isNotBlank() && validMaterialSourceUrl(raw)==null)Text("Укажите ссылку HTTP или HTTPS",color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
+                }
                 if(assignmentEnabled && finalTags.size>100)ErrorNotice("Вместе с автотегами выбрано больше 100 тегов. Уменьшите количество.")
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
         },
         confirmButton = {
-            PrimaryAction(onClick = { if(onAssignedBatchConfirm!=null)onAssignedBatchConfirm(mode,plan,policy,assignments.copy(tagIds=finalTags)) else if(onBatchConfirm!=null)onBatchConfirm(mode,plan,policy) else if(plan!=null)requireNotNull(onPlanConfirm).invoke(mode,plan) else onConfirm(mode) },
-                enabled = !busy && tagsReady && summary.count > 0 && (seriesId==null || plan!=null) && (mode!=ImportMode.MOVE || sources.isEmpty() || !TransferAcceptance.EXTERNAL_SOURCE_REMOVAL || preflight!=null),modifier=Modifier.testTag("import_confirm_batch")) {
+            PrimaryAction(onClick = { if(onAssignedBatchConfirm!=null)onAssignedBatchConfirm(mode,plan,policy,assignments.copy(tagIds=finalTags,sourceLink=validMaterialSourceUrl(assignments.sourceLink.orEmpty()))) else if(onBatchConfirm!=null)onBatchConfirm(mode,plan,policy) else if(plan!=null)requireNotNull(onPlanConfirm).invoke(mode,plan) else onConfirm(mode) },
+                enabled = !busy && tagsReady && (assignments.sourceLink.isNullOrBlank() || validMaterialSourceUrl(assignments.sourceLink.orEmpty())!=null) && summary.count > 0 && (seriesId==null || plan!=null) && (mode!=ImportMode.MOVE || sources.isEmpty() || !TransferAcceptance.EXTERNAL_SOURCE_REMOVAL || preflight!=null),modifier=Modifier.testTag("import_confirm_batch")) {
                 Text(if(mode==ImportMode.MOVE)"Переместить" else "Копировать")
             }
         },

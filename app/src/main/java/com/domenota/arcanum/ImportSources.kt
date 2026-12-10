@@ -549,7 +549,7 @@ internal class ImportSelectionQueue(private val dao: ImportDao, private val isAu
         }
         currentCoroutineContext().ensureActive()
         if (!isAuthorized()) throw ImportAccessDenied()
-        dao.enqueueOnce(batch, items)
+        dao.enqueueOnceWithLink(batch, items, assignments.sourceLink)
         return requestId
     }
 }

@@ -127,6 +127,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     DisposableEffect(previewPrefs){val listener=android.content.SharedPreferences.OnSharedPreferenceChangeListener{_,key->if(key=="video_previews")previewEnabled=previewPrefs.getBoolean(key,true)};previewPrefs.registerOnSharedPreferenceChangeListener(listener);onDispose{previewPrefs.unregisterOnSharedPreferenceChangeListener(listener)}}
     var coverTarget by remember(section){mutableStateOf<Pair<MediaEntity,Long?>?>(null)}
     var editing by remember(section) { mutableStateOf<MediaEntity?>(null) }
+    var fileInfo by remember(section) { mutableStateOf<MediaEntity?>(null) }
     var editingField by remember(section) { mutableStateOf(ViewerMetadataField.ALL) }
     var trashTarget by remember(section) { mutableStateOf<MediaEntity?>(null) }
     var purgeTarget by remember(section) { mutableStateOf<MediaEntity?>(null) }
@@ -678,6 +679,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
             editing = null
         }, field = editingField)
     }
+    fileInfo?.takeIf{isAuthorized()}?.let{target->MlCatalogInfo(target,catalog,isAuthorized,onClose={fileInfo=null},onMetadata=null)}
     val item = selected
     if (item != null && isAuthorized()) ModalBottomSheet(onDismissRequest={selected=null},sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),containerColor=MaterialTheme.colorScheme.surface,dragHandle=null) {
             Column(Modifier.fillMaxWidth().padding(top=12.dp).padding(horizontal=16.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(2.dp)) {
@@ -705,6 +707,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                     if (onExport != null) MaterialAction(Icons.Outlined.FileDownload,"Экспорт",enabled = !busy, onClick = {
                         if (isAuthorized()) { selected = null; onExport(listOf(item.id)) }
                     })
+                    MaterialAction(Icons.Outlined.Info,"О файле",enabled=!busy,onClick={if(isAuthorized()){selected=null;fileInfo=item}})
                     MaterialAction(ArcanumTagIcon,"Теги",enabled=!busy,onClick={selected=null;editingField=ViewerMetadataField.TAGS;editing=item})
                     if(item.kind!="PDF") {
                         MaterialAction(Icons.Outlined.People,"Люди",enabled=!busy,onClick={selected=null;editingField=ViewerMetadataField.PEOPLE;editing=item})

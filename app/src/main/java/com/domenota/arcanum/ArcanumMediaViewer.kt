@@ -41,6 +41,7 @@ import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.domenota.arcanum.database.*
+import androidx.room.withTransaction
 import java.time.*
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -294,31 +295,44 @@ private fun ViewerViewportWindow(onBack:()->Unit,content:@Composable ()->Unit) {
 }
 
 @Composable
-private fun MlCatalogInfo(item: MediaEntity,catalog: CatalogDatabase,authorized: () -> Boolean,
+internal fun MlCatalogInfo(item: MediaEntity,catalog: CatalogDatabase,authorized: () -> Boolean,
     onClose: () -> Unit,onMetadata: ((ViewerMetadataField)->Unit)?) {
     val context=LocalContext.current
     var relations by remember(item.id) {mutableStateOf<List<Pair<ViewerMetadataField,String>>?>(null)}
     var error by remember(item.id) {mutableStateOf(false)}
+    var actual by remember(item.id){mutableStateOf<MediaEntity?>(null)}
+    var link by remember(item.id){mutableStateOf<String?>(null)}
+    var linkError by remember(item.id){mutableStateOf(false)}
     LaunchedEffect(item.id) {
         try {
             requireCatalogAccess(authorized)
-            val metadata=catalog.organizationDao().materialMetadata(item)
-            val collections=catalog.relationsDao().materialCollections(item.id)
-            val people=catalog.relationsDao().materialPeople(item.id)
+            val snapshot=catalog.withTransaction {
+                val current=requireNotNull(catalog.mediaDao().find(item.id))
+                check(current.trashedAt==null)
+                val metadata=catalog.organizationDao().materialMetadata(current)
+                val collections=catalog.relationsDao().materialCollections(item.id)
+                val people=catalog.relationsDao().materialPeople(item.id)
+                val source=catalog.materialLinks().find(item.id)
+                Triple(current,listOf(ViewerMetadataField.PEOPLE to people.joinToString(", "){it.name},
+                    ViewerMetadataField.TAGS to metadata.tags.joinToString(", "),
+                    ViewerMetadataField.CATEGORY to metadata.category,
+                    ViewerMetadataField.COLLECTIONS to collections.joinToString(", "){it.name}).filter{it.second.isNotBlank()},source)
+            }
             requireCatalogAccess(authorized)
-            relations=listOf(ViewerMetadataField.CATEGORY to metadata.category,
-                ViewerMetadataField.TAGS to metadata.tags.joinToString(", "),
-                ViewerMetadataField.COLLECTIONS to collections.joinToString(", "){it.name},
-                ViewerMetadataField.PEOPLE to people.joinToString(", "){it.name})
+            actual=snapshot.first;relations=snapshot.second;link=snapshot.third
         } catch(c: CancellationException){throw c}catch(_: Exception){error=true}
     }
-    ArcanumAlertDialog(onDismissRequest=onClose,title={Text("Сведения")},text={
+    if(!authorized())return
+    ArcanumAlertDialog(onDismissRequest=onClose,title={Text("О файле")},text={
         Column(Modifier.heightIn(max=400.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-            Text(item.originalName)
-            if(item.title!=item.originalName)Text(item.title)
-            if(item.width!=null && item.height!=null)Text("${item.width} × ${item.height}")
-            Text(Formatter.formatFileSize(context,item.sizeBytes))
-            HorizontalDivider()
+            actual?.let{current->
+                Text(current.title,style=MaterialTheme.typography.titleMedium)
+                if(current.originalName!=current.title)Text(current.originalName,style=MaterialTheme.typography.bodySmall)
+                Text(listOfNotNull(Formatter.formatFileSize(context,current.sizeBytes),
+                    if(current.width!=null && current.height!=null)"${current.width} × ${current.height}" else null,
+                    current.pageCount?.let{"$it стр."}).joinToString(" · "),style=MaterialTheme.typography.bodySmall)
+            }
+            if(relations?.isNotEmpty()==true || !link.isNullOrBlank())HorizontalDivider()
             relations?.forEach { (field,value) ->
                 Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                     Icon(when(field){
@@ -332,10 +346,26 @@ private fun MlCatalogInfo(item: MediaEntity,catalog: CatalogDatabase,authorized:
                         Text(when(field){ViewerMetadataField.CATEGORY->"Категория";ViewerMetadataField.TAGS->"Теги"
                             ViewerMetadataField.COLLECTIONS->"Коллекции";ViewerMetadataField.PEOPLE->"Люди";else->"Сведения"},
                             style=MaterialTheme.typography.labelMedium)
-                        Text(value.ifBlank{"Не назначено"},style=MaterialTheme.typography.bodyMedium)
+                        Text(value,style=MaterialTheme.typography.bodyMedium)
                     }
                     if(onMetadata!=null)IconButton(onClick={if(authorized())onMetadata(field)}) {Icon(Icons.Rounded.Edit,"Изменить")}
                 }
+            }
+            link?.takeIf{it.isNotBlank()}?.let{url->
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                    Icon(Icons.Rounded.Link,null,tint=MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column(Modifier.weight(1f)){
+                        Text("Ссылка",style=MaterialTheme.typography.labelMedium)
+                        Text(url,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.primary)
+                    }
+                    IconButton(onClick={
+                        if(authorized())try{
+                            val address=requireNotNull(validMaterialSourceUrl(url))
+                            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,Uri.parse(address)).addCategory(android.content.Intent.CATEGORY_BROWSABLE))
+                        }catch(_:Exception){linkError=true}
+                    }){Icon(Icons.Rounded.OpenInNew,"Открыть ссылку")}
+                }
+                if(linkError)ErrorNotice("Не удалось открыть ссылку")
             }
             if(relations==null && !error)CircularProgressIndicator()
             if(error)ErrorNotice("Не удалось загрузить сведения")

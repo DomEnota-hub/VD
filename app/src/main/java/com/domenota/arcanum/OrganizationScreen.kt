@@ -99,6 +99,8 @@ internal fun MetadataEditor(item: MediaEntity, catalog: CatalogDatabase, authori
                             field: ViewerMetadataField = ViewerMetadataField.ALL) {
     var title by remember(item.id) { mutableStateOf(item.title) }
     var description by remember(item.id) { mutableStateOf(item.description) }
+    var sourceLink by remember(item.id) { mutableStateOf("") }
+    var originalLink by remember(item.id) { mutableStateOf<String?>(null) }
     var categoryId by remember(item.id) { mutableStateOf(item.categoryId) }
     var tags by remember(item.id) { mutableStateOf("") }
     var tagInput by remember(item.id) { mutableStateOf("") }
@@ -127,6 +129,8 @@ internal fun MetadataEditor(item: MediaEntity, catalog: CatalogDatabase, authori
             collections=catalog.relationsDao().memberships(item.id).map {it.collectionId}.toSet()
             people=catalog.relationsDao().materialPeople(item.id).map {it.id}.toSet()
             oldCollections=collections;oldPeople=people;baseline=current
+            originalLink=catalog.materialLinks().find(item.id)
+            sourceLink=originalLink.orEmpty()
             requireCatalogAccess(authorized)
             title=current.title;description=current.description;categoryId=current.categoryId;tags=metadata.tags.joinToString("\n")
             if(metadata.tags.size>100) failure="Слишком много тегов: сохранение полного набора через эту форму недоступно. Связи не изменены."
@@ -151,6 +155,11 @@ internal fun MetadataEditor(item: MediaEntity, catalog: CatalogDatabase, authori
                 val titleField:@Composable ()->Unit={
                     OutlinedTextField(title,{title=it.take(250);dirty=true},label={Text("Название")},
                         enabled=editEnabled,singleLine=true,modifier=Modifier.fillMaxWidth())
+                    OutlinedTextField(sourceLink,{sourceLink=it.take(2048);dirty=true},label={Text("Ссылка")},
+                        placeholder={Text("https://…")},leadingIcon={Icon(Icons.Outlined.Link,null)},
+                        trailingIcon={SearchClear(sourceLink){sourceLink="";dirty=true}},
+                        enabled=editEnabled,singleLine=true,modifier=Modifier.fillMaxWidth(),
+                        isError=sourceLink.isNotBlank() && validMaterialSourceUrl(sourceLink)==null)
                 }
                 val tab=if(item.kind=="PDF")ViewerMetadataField.TAGS else activeTab
                 val tabs:@Composable ()->Unit={
@@ -218,7 +227,7 @@ internal fun MetadataEditor(item: MediaEntity, catalog: CatalogDatabase, authori
             }
             failure?.let{ErrorNotice(it)}
         }
-},confirmButton={PrimaryAction(enabled=ready && !saving && !creatingLink && tagInput.isBlank() && names.size<=100 && names.all {it.length<=120},onClick={
+},confirmButton={PrimaryAction(enabled=ready && !saving && !creatingLink && tagInput.isBlank() && (field!=ViewerMetadataField.ALL || sourceLink.isBlank() || validMaterialSourceUrl(sourceLink)!=null) && names.size<=100 && names.all {it.length<=120},onClick={
         if(!authorized()) return@PrimaryAction
         saving=true
         scope.launch {try {
@@ -229,6 +238,10 @@ internal fun MetadataEditor(item: MediaEntity, catalog: CatalogDatabase, authori
                 catalog.organizationDao().saveMetadata(item.id,title,description,"",names,authorized,knownTagIds=knownTags,
                     categorySelection=MetadataCategorySelection(categoryId))
                 catalog.relationsDao().applyLinks(listOf(item.id),collections-oldCollections,oldCollections-collections,people-oldPeople,oldPeople-people,authorized)
+                if(field==ViewerMetadataField.ALL && sourceLink.trim()!=originalLink.orEmpty()){
+                    check(catalog.materialLinks().find(item.id)==originalLink){"METADATA_CHANGED"}
+                    catalog.materialLinks().save(item.id,sourceLink,authorized)
+                }
                 requireCatalogAccess(authorized)
             }
             val changed=requireNotNull(catalog.mediaDao().find(item.id));requireCatalogAccess(authorized);onSaved(changed)

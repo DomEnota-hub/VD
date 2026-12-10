@@ -18,7 +18,7 @@ private fun OrganizationIssue.label()=when(this){
     OrganizationIssue.WITHOUT_TAGS->"Без тегов"
     OrganizationIssue.WITHOUT_CATEGORY->"Без категории"
     OrganizationIssue.DUPLICATES->"Возможные дубликаты"
-    OrganizationIssue.INCOMPLETE->"Без названия / описания"
+    OrganizationIssue.INCOMPLETE->"Без названия"
 }
 @Composable
 internal fun OrganizationHub(catalog:CatalogDatabase,authorized:()->Boolean,modifier:Modifier=Modifier,
