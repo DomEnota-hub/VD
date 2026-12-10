@@ -1,3 +1,8 @@
+# 10.12.2026 — source-links tier (prepared, not dispatched)
+Targeted Build/Core/App profile for current unreleased 1.1.7 link changes. Core covers new source-link storage, rule matching/preview/undo, import and organization queries, PDF copy route and all existing migration fixtures; App covers new controls and affected import/assignment routes. Private fallback retained. No full/emulator run. Dispatch only on owner instruction.
+
+---
+
 # 10.12.2026 — library-ui-fixes
 Explicit targeted device feedback tier for 1.1.7: independent Build (release APK and existing privacy/dependency audit) and App (GalleryScrollProgressTest, LibraryFastScrollUiTest, DirectoryDisplayPreferencesTest, LibraryToolbarLayoutTest, LibraryFilterCountTest). Exact-SHA private delivery fallback retained. No Core rerun or full UI suite; existing other tiers unchanged.
 

@@ -34,6 +34,17 @@ class MaterialLinkRulesTest{
         assertEquals(MaterialLinkState.EXISTING,evaluateMaterialLink(candidate("49824").copy(url="https://old.example"),rules,true).state)
         assertEquals(MaterialLinkState.NO_MATCH,evaluateMaterialLink(candidate("49824").copy(title="episode"),rules,false).state)
     }
+    @Test fun anyModeDoesNotTurnForbiddenSpecialsIntoCatchAll(){
+        val rule=primary.copy(matchMode="ANY",letters="ANY",prefix="df")
+        assertTrue(rule.matches("12345"))
+        assertTrue(rule.matches("df123"))
+        assertFalse(rule.matches("abc"))
+        assertFalse(rule.matches("123456"))
+        assertFalse(rule.matches("df_123"))
+        val specialsOnly=primary.copy(digits="ANY",minDigits=null,maxDigits=null,letters="ANY",symbols="YES",allowedSymbols="_")
+        specialsOnly.validate()
+        assertTrue(specialsOnly.matches("12_34"));assertFalse(specialsOnly.matches("1234"))
+    }
     @Test fun urlTemplateOnlyEncodesPathOrQuery(){
         assertEquals("https://example.org/file/a%2Fb%3F%23",renderMaterialLink("https://example.org/file/{id}","a/b?#"))
         assertNull(renderMaterialLink("https://{id}.example.org/file","host"))

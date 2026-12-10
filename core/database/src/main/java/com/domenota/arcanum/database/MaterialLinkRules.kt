@@ -44,15 +44,15 @@ data class MaterialLinkRuleEntity(
         fun range(n:Int,min:Int?,max:Int?)=(min==null || n>=min) && (max==null || n<=max)
         if(digits!="ANY" || minDigits!=null || maxDigits!=null)checks+=presence(digits,numbers) && range(numbers,minDigits,maxDigits)
         if(letters!="ANY" || minLetters!=null || maxLetters!=null)checks+=presence(letters,alpha) && range(alpha,minLetters,maxLetters)
-        // The allowlist is a hard safety boundary even when conditions are OR-combined.
-        if(symbols=="NO" && special.isNotEmpty())return false
+        // Character policy always gates the match. Do not count a satisfied
+        // prohibition as an OR-clause: it would make nearly every plain name match.
+        if(!presence(symbols,special.length))return false
         if(symbols!="NO" && special.any{it !in allowedSymbols})return false
-        if(symbols!="ANY")checks+=presence(symbols,special.length)
         if(minLength!=null || maxLength!=null)checks+=range(value.length,minLength,maxLength)
         if(containsText.isNotEmpty())checks+=value.contains(containsText,ignoreCase=!caseSensitive)
         if(prefix.isNotEmpty())checks+=value.startsWith(prefix,ignoreCase=!caseSensitive)
         if(suffix.isNotEmpty())checks+=value.endsWith(suffix,ignoreCase=!caseSensitive)
-        return checks.isNotEmpty() && if(matchMode=="ALL")checks.all{it} else checks.any{it}
+        return if(checks.isEmpty())symbols!="ANY" else if(matchMode=="ALL")checks.all{it} else checks.any{it}
     }
 }
 @Entity(tableName="material_link_undo",foreignKeys=[ForeignKey(entity=MediaEntity::class,
@@ -76,6 +76,7 @@ fun renderMaterialLink(template:String,identifier:String):String?{
     if(identifier.isBlank() || identifier in setOf(".","..") || identifier.length>250 || identifier.any(Char::isISOControl))return null
     val token="{id}"
     val clean=template.trim()
+    if(clean.length>2048)return null
     val at=clean.indexOf(token)
     if(at<0 || clean.indexOf(token,at+token.length)>=0)return null
     val marker="ARCANUM_ID_TOKEN_8731"

@@ -20,7 +20,7 @@ def select(event, message="", requested_tier="", requested_scope=""):
     elif event == "pull_request":
         tier = "integration"
     elif event == "push":
-        markers = ("full", "integration", "resume", "preview", "import-preview", "documents-preview", "people-preview", "people-ui-retry", "playback-import", "pdf-edit-preview", "device-fixes", "pdf-catalog", "pdf-handles", "catalog-controls", "library-ui-fixes", "build", "lint",
+        markers = ("full", "integration", "resume", "preview", "import-preview", "documents-preview", "people-preview", "people-ui-retry", "playback-import", "pdf-edit-preview", "device-fixes", "pdf-catalog", "pdf-handles", "catalog-controls", "library-ui-fixes", "source-links", "build", "lint",
                    "core", "app", "ui-import", "ui-wake", "ui", "fast")
         tier = next((name for name in markers if "[ci " + name + "]" in message), None)
         if tier in ("ui-import", "ui-wake"):
@@ -33,7 +33,7 @@ def select(event, message="", requested_tier="", requested_scope=""):
         stages = ALL[:-1]
     elif tier in ("import-preview", "documents-preview", "people-ui-retry", "device-fixes", "pdf-handles", "catalog-controls", "library-ui-fixes") and scope == "all":
         stages = ["Build", "App"]
-    elif tier in ("people-preview", "playback-import", "pdf-edit-preview", "pdf-catalog") and scope == "all":
+    elif tier in ("people-preview", "playback-import", "pdf-edit-preview", "pdf-catalog", "source-links") and scope == "all":
         stages = ["Build", "Core", "App"]
     elif tier == "fast":
         if scope == "all":

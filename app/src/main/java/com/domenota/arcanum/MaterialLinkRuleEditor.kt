@@ -9,6 +9,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.domenota.arcanum.database.*
@@ -44,7 +45,8 @@ internal fun MaterialLinkRuleEditor(initial:MaterialLinkRuleEntity,identifiers:L
                     LinkPresence("Буквы",draft.letters,enabled){v->draft=draft.copy(letters=v,minLetters=if(v=="NO")null else draft.minLetters,maxLetters=if(v=="NO")null else draft.maxLetters)}
                     if(draft.letters!="NO")LinkBounds(draft.minLetters,draft.maxLetters,enabled){a,b->draft=draft.copy(minLetters=a,maxLetters=b)}
                     HorizontalDivider()
-                    LinkPresence("Спецсимволы",draft.symbols,enabled){draft=draft.copy(symbols=it)}
+                    LinkPresence("Спецсимволы",draft.symbols,enabled,anyLabel="Разрешить"){draft=draft.copy(symbols=it)}
+                    if(draft.matchMode=="ANY")Text("Ограничения спецсимволов действуют всегда.",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                     if(draft.symbols!="NO")OutlinedTextField(draft.allowedSymbols,{draft=draft.copy(allowedSymbols=it.take(80))},
                         label={Text("Допустимые символы")},singleLine=true,enabled=enabled,modifier=Modifier.fillMaxWidth())
                     HorizontalDivider()
@@ -96,24 +98,24 @@ internal fun MaterialLinkRuleEditor(initial:MaterialLinkRuleEntity,identifiers:L
 }
 
 @Composable
-private fun LinkPresence(label:String,state:String,enabled:Boolean,onChange:(String)->Unit){
+internal fun LinkPresence(label:String,state:String,enabled:Boolean,anyLabel:String="Неважно",onChange:(String)->Unit){
     Text(label,style=MaterialTheme.typography.labelLarge)
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
-        for((value,title) in listOf("YES" to "Есть","ANY" to "Неважно","NO" to "Нет")){
+        for((value,title) in listOf("YES" to "Есть","ANY" to anyLabel,"NO" to "Нет")){
             FilterChip(state==value,{onChange(value)},{Text(title,maxLines=1)},enabled=enabled)
         }
     }
 }
 
 @Composable
-private fun LinkBounds(min:Int?,max:Int?,enabled:Boolean,onChange:(Int?,Int?)->Unit){
+internal fun LinkBounds(min:Int?,max:Int?,enabled:Boolean,onChange:(Int?,Int?)->Unit){
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
         OutlinedTextField(min?.toString().orEmpty(),{onChange(it.filter{c->c in '0'..'9'}.take(3).toIntOrNull(),max)},
-            label={Text("Минимум")},singleLine=true,enabled=enabled,modifier=Modifier.weight(1f),
+            label={Text("Минимум")},singleLine=true,enabled=enabled,modifier=Modifier.weight(1f).testTag("link_rule_min"),
             keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Number),
             isError=min!=null && (min>250 || (max!=null && min>max)))
         OutlinedTextField(max?.toString().orEmpty(),{onChange(min,it.filter{c->c in '0'..'9'}.take(3).toIntOrNull())},
-            label={Text("Максимум")},singleLine=true,enabled=enabled,modifier=Modifier.weight(1f),
+            label={Text("Максимум")},singleLine=true,enabled=enabled,modifier=Modifier.weight(1f).testTag("link_rule_max"),
             keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Number),
             isError=max!=null && (max>250 || (min!=null && min>max)))
     }

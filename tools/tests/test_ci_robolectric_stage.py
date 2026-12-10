@@ -105,3 +105,19 @@ class CiRobolectricStageTest(unittest.TestCase):
         self.assertEqual(1, len(calls))
         self.assertIn(":app:assembleRelease", calls[0])
         self.assertNotIn("assembleDebug", calls[0])
+
+    def test_source_links_checks_migration_and_affected_app_paths(self):
+        for stage, required in (
+            ("Core", ("MaterialLinksTest", "MaterialLinkRulesTest", "ImportDaoTest", "SmartCollectionsTest", "PdfRewriteDaoTest", "MigrationTest")),
+            ("App", ("BulkLinkControlsTest", "ImportSourcesTest", "ImportServiceTest", "AssignmentDialogLayoutTest")),
+        ):
+            result, calls = self.run_stage(stage, shared=True, tier="source-links")
+            self.assertEqual(0, result.returncode, result.stderr)
+            self.assertEqual(1, len(calls))
+            for name in required:
+                self.assertIn(name, calls[0])
+            self.assertNotIn("assemble", calls[0])
+        result, calls = self.run_stage("Build", shared=True, tier="source-links")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn(":app:assembleRelease", calls[0])
+        self.assertNotIn("assembleDebug", calls[0])

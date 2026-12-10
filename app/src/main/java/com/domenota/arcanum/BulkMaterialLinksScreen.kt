@@ -101,6 +101,8 @@ internal fun BulkMaterialLinksScreen(catalog:CatalogDatabase,authorized:()->Bool
             catch(e:Exception){
                 actionError=if(e.message=="LINK_PREVIEW_STALE")"Материалы или правила изменились. Проверьте результат ещё раз."
                     else "Не удалось сохранить изменения"
+                confirm=null
+                if(e.message=="LINK_PREVIEW_STALE")manual=null
                 reload()
             }finally{busy=false}
         }
@@ -206,7 +208,8 @@ internal fun BulkMaterialLinksScreen(catalog:CatalogDatabase,authorized:()->Bool
                             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)){
                                 Text(row.candidate.title,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.titleSmall)
                                 if(row.candidate.originalName!=row.candidate.title)Text(row.candidate.originalName,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodySmall)
-                                if(row.url!=null)Text(row.url,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.primary)
+                                val address=row.url
+                                if(address!=null)Text(address,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.primary)
                                 else{
                                     Text(row.state.label(),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.primary)
                                     if(row.ruleNames.isNotEmpty())Text(row.ruleNames.joinToString(" · "),maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelSmall)

@@ -1,3 +1,8 @@
+# 10.12.2026 — source-links final source review
+Prepared targeted source-links CI tier (Build/Core/App) and control regression fixtures. Corrected ANY mode to treat special-character policy as a gate, never as an accidentally universal OR-clause. Explicit error clears stale apply confirmation. No test execution or workflow dispatch; prior CI300 green only for pre-link candidate. No release/signing. Rule editor and wizard need real-device acceptance.
+
+---
+
 # 10.12.2026 — bulk link assignment wizard wired into organization hub
 New icon-led card shows active materials without source links. Wizard defaults to videos and original filename; supports all materials/other types, collection or series scope (searchable), inclusion/exclusion of individual matched files, and current title instead of original. Three views: saved rules, preview with matched/existing counts and checkbox selection, manual exceptions with reason and single-file URL save. Rule editor has digit/letter presence and min/max, special allowlist/presence, total length, literal contains/prefix/suffix, case, ALL/ANY, explicit template and live real-name sample preview; no real website preset or network lookup. Rule names/templates stored in private catalog; 64-rule/10,000-material per scope limit with explicit error. Apply and undo require confirmation, retain existing links, reload after changes. Undo survives restart and only removes unchanged wizard-created links from the latest automatic batch. Manual fixes are independent. Source and regression tests added; compile, Room migration, UI/device and performance acceptance still pending. No new CI, build or signing per owner's instruction.
 
