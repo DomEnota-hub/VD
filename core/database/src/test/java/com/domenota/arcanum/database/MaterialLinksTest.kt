@@ -54,6 +54,8 @@ class MaterialLinksTest{
             val old=Room.databaseBuilder(context,CatalogDatabase::class.java,name).build()
             try{
                 old.mediaDao().insert(row);old.importDao().insertBatch(batch)
+                old.openHelper.writableDatabase.execSQL("DROP TABLE material_link_undo")
+                old.openHelper.writableDatabase.execSQL("DROP TABLE material_link_rules")
                 old.openHelper.writableDatabase.execSQL("DROP TABLE material_source_links")
                 old.openHelper.writableDatabase.execSQL("DROP TABLE import_batch_links")
                 old.openHelper.writableDatabase.version=14

@@ -1,0 +1,75 @@
+package com.domenota.arcanum.database
+
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk=[26,35])
+class MaterialLinkRulesTest{
+    private val primary=MaterialLinkRuleEntity("a","Main","https://example.org/group/video/file/{id}")
+    private val backup=MaterialLinkRuleEntity("b","Backup","https://backup.example/file/{id}",digits="YES",minDigits=6,maxDigits=null,letters="ANY",symbols="ANY")
+    private val prefix=backup.copy(id="c",minDigits=null,prefix="df")
+    private val underscore=backup.copy(id="d",minDigits=null,symbols="YES",allowedSymbols="_",containsText="_")
+    private fun candidate(name:String)=MaterialLinkCandidate(name,name,name+".mp4","VIDEO",null)
+    @Test fun digitBoundsLeadingZerosSpecialsAndConflict(){
+        val rules=listOf(primary,backup,prefix,underscore)
+        fun result(name:String)=evaluateMaterialLink(candidate(name),rules,true)
+        assertEquals("https://example.org/group/video/file/00082",result("00082").url)
+        assertEquals(MaterialLinkState.MATCHED,result("1234").state)
+        assertEquals(MaterialLinkState.NO_MATCH,result("123").state)
+        assertEquals("https://backup.example/file/498246",result("498246").url)
+        assertEquals("https://backup.example/file/df3217",result("df3217").url)
+        assertEquals("https://backup.example/file/321_987",result("321_987").url)
+        assertEquals(MaterialLinkState.NO_MATCH,result("321!987").state)
+        assertEquals(MaterialLinkState.NO_MATCH,result("Episode 12").state)
+        val conflict=evaluateMaterialLink(candidate("49824"),listOf(primary,primary.copy(id="z",template="https://other.example/{id}")),true)
+        assertEquals(MaterialLinkState.CONFLICT,conflict.state)
+        assertEquals(MaterialLinkState.EXISTING,evaluateMaterialLink(candidate("49824").copy(url="https://old.example"),rules,true).state)
+        assertEquals(MaterialLinkState.NO_MATCH,evaluateMaterialLink(candidate("49824").copy(title="episode"),rules,false).state)
+    }
+    @Test fun urlTemplateOnlyEncodesPathOrQuery(){
+        assertEquals("https://example.org/file/a%2Fb%3F%23",renderMaterialLink("https://example.org/file/{id}","a/b?#"))
+        assertNull(renderMaterialLink("https://{id}.example.org/file","host"))
+        assertNull(renderMaterialLink("https://example.org/#{id}","x"))
+        assertNull(renderMaterialLink("file:///{id}","x"))
+        assertNull(renderMaterialLink("https://example.org/{id}",".."))
+        assertNull(renderMaterialLink("https://example.org/{id}/{id}","x"))
+    }
+    @Test fun applyRechecksAndUndoOnlyUnchangedNewLinks()=runBlocking<Unit>{
+        val db=Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(),CatalogDatabase::class.java).build()
+        try{
+            val dao=db.materialLinks()
+            dao.saveRule(primary){true}
+            for(id in listOf("1234","49824","88888","12345")){
+                db.mediaDao().insert(MediaEntity(id,"VIDEO",id+".bin",id,id+".mp4","video/mp4",10,1))
+            }
+            dao.save("88888","https://old.example"){true}
+            db.mediaDao().setTrashed("12345",3)
+            val rules=dao.rules()
+            val rows=dao.candidates("VIDEO",null){true}
+            val proposals=rows.map{evaluateMaterialLink(it,rules,true)}.filter{it.state==MaterialLinkState.MATCHED}.map{MaterialLinkProposal(it.candidate,requireNotNull(it.url))}
+            assertEquals(2,proposals.size)
+            assertTrue(runCatching{dao.applyPreview(proposals,rules,true,null){false}}.isFailure)
+            assertEquals(2,dao.applyPreview(proposals,rules,true,null){true})
+            assertEquals(2,dao.undoCount().first())
+            assertTrue(runCatching{dao.applyPreview(proposals,rules,true,null){true}}.isFailure)
+            dao.save("1234","https://new.example"){true}
+            assertEquals(1,dao.undoLast{true})
+            assertEquals("https://new.example",dao.find("1234"))
+            assertNull(dao.find("49824"));assertNull(dao.find("12345"))
+            assertEquals("https://old.example",dao.find("88888"))
+            assertEquals(0,dao.undoCount().first())
+            val current=dao.candidates("VIDEO",null){true}.single{it.id=="49824"}
+            dao.saveException(current,null,"https://manual.example"){true}
+            assertTrue(runCatching{dao.saveException(current,null,"https://wrong.example"){true}}.isFailure)
+            assertEquals("https://manual.example",dao.find("49824"))
+        }finally{db.close()}
+    }
+}

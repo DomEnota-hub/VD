@@ -15,7 +15,7 @@ import java.nio.file.StandardOpenOption
     PersonEntity::class, MediaPersonEntity::class, CollectionPersonEntity::class, TagAliasEntity::class, PersonAliasEntity::class,
     VideoMarkerEntity::class, MarkerTagEntity::class, MarkerPersonEntity::class, PdfBookmarkEntity::class,
     BookmarkTagEntity::class, ViewStateEntity::class, MediaSearchEntity::class, AnnotationSearchEntity::class, ViewedIntervalEntity::class, SelectionEntryEntity::class, TrashClockEntity::class, ExportBatchEntity::class, ExportItemEntity::class, PrivateRemovalEntity::class, MetadataJobEntity::class,
-    PersonSourceEntity::class, PersonAutoTagEntity::class, PdfHiddenPageEntity::class, PdfPageCropEntity::class, SmartCollectionEntity::class, MaterialSourceLinkEntity::class, ImportBatchLinkEntity::class],
+    PersonSourceEntity::class, PersonAutoTagEntity::class, PdfHiddenPageEntity::class, PdfPageCropEntity::class, SmartCollectionEntity::class, MaterialSourceLinkEntity::class, ImportBatchLinkEntity::class, MaterialLinkRuleEntity::class, MaterialLinkUndoEntity::class],
     version = 15, exportSchema = true)
 abstract class CatalogDatabase : RoomDatabase() {
     abstract fun mediaDao(): MediaDao
