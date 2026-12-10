@@ -25,7 +25,12 @@ internal fun OrganizationHub(catalog:CatalogDatabase,authorized:()->Boolean,modi
     onExport:((List<String>)->Unit)?=null,onShare:((List<String>)->Unit)?=null,onExportSelection:((String,Boolean)->Unit)?=null) {
     if(!authorized())return
     var selected by remember{mutableStateOf<OrganizationIssue?>(null)}
-    HideRootChrome(selected!=null)
+    var linksOpen by remember{mutableStateOf(false)}
+    HideRootChrome(selected!=null || linksOpen)
+    if(linksOpen){
+        BulkMaterialLinksScreen(catalog,authorized,modifier,onClose={linksOpen=false})
+        return
+    }
     val issue=selected
     BackHandler(issue!=null){selected=null}
     if(issue!=null)Column(modifier,verticalArrangement=Arrangement.spacedBy(4.dp)){
@@ -37,6 +42,22 @@ internal fun OrganizationHub(catalog:CatalogDatabase,authorized:()->Boolean,modi
             onExport=onExport,onShare=onShare,onExportSelection=onExportSelection,
             fixedContextId="organization:"+issue.name,fixedIssue=issue)}
     }else LazyColumn(modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)){
+        item(key="bulk_source_links"){
+            val missing by remember(catalog){catalog.materialLinks().observeMissingCount()}.collectAsState(null)
+            Card(onClick={if(authorized())linksOpen=true}){
+                Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=10.dp),
+                    horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically){
+                    Surface(shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.primaryContainer){
+                        Box(Modifier.size(40.dp),contentAlignment=Alignment.Center){
+                            Icon(Icons.Outlined.Link,null,tint=MaterialTheme.colorScheme.onPrimaryContainer)
+                        }
+                    }
+                    Text("Массовое присвоение ссылок",Modifier.weight(1f),style=MaterialTheme.typography.bodyLarge,maxLines=2)
+                    CatalogCountBadge(missing)
+                    Icon(Icons.Outlined.ChevronRight,null,tint=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.size(20.dp))
+                }
+            }
+        }
         items(OrganizationIssue.entries){entry->
             val count=CatalogRuleCount(catalog,LibraryQuery(organizationIssue=entry),authorized)
             Card(onClick={if(authorized())selected=entry}){

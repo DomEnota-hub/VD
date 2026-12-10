@@ -26,6 +26,8 @@ abstract class MaterialLinkDao{
     protected abstract suspend fun remove(id:String):Int
     @Query("DELETE FROM material_link_undo WHERE mediaId=:id")
     protected abstract suspend fun forgetUndo(id:String):Int
+    @Query("SELECT COUNT(*) FROM media m WHERE m.trashedAt IS NULL AND NOT EXISTS(SELECT 1 FROM material_source_links l WHERE l.mediaId=m.id)")
+    abstract fun observeMissingCount():kotlinx.coroutines.flow.Flow<Int?>
     @Query("SELECT * FROM material_link_rules ORDER BY name COLLATE NOCASE,id")
     abstract suspend fun rules():List<MaterialLinkRuleEntity>
     @Query("SELECT * FROM material_link_rules ORDER BY name COLLATE NOCASE,id")
