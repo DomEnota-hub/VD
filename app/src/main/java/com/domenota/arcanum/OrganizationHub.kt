@@ -27,7 +27,7 @@ internal fun OrganizationHub(catalog:CatalogDatabase,authorized:()->Boolean,modi
     if(!authorized())return
     var selected by remember{mutableStateOf<OrganizationIssue?>(null)}
     val context=LocalContext.current
-    var linksOpen by remember{mutableStateOf(BulkLinkDraftStore(context).hasDraft())}
+    var linksOpen by rememberNavigationState("source-links-open"){BulkLinkDraftStore(context).hasDraft()}
     HideRootChrome(selected!=null || linksOpen)
     if(linksOpen){
         BulkMaterialLinksScreen(catalog,authorized,modifier,onClose={linksOpen=false})

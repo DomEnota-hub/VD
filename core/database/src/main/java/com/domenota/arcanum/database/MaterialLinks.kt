@@ -10,9 +10,6 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 fun validMaterialSourceUrl(raw:String):String?{
     val text=raw.trim()
     if(text.length !in 1..2048 || text.any(Char::isISOControl))return null
-    if(text.startsWith("//"))return null
-    val scheme=Regex("^[A-Za-z][A-Za-z0-9+.-]*:").find(text)?.value
-    if(scheme!=null && materialSourceOpenUrl(text)==null)return null
     return text
 }
 

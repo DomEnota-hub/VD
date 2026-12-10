@@ -189,7 +189,7 @@ internal fun BulkMaterialLinksScreen(catalog:CatalogDatabase,authorized:()->Bool
                 }
                 item{
                     OutlinedButton(enabled=!busy && current!=null && rules.size<64,onClick={
-                        openEditor(MaterialLinkRuleEntity(UUID.randomUUID().toString(),name=if(rules.isEmpty())"Основной сайт" else ""))
+                        openEditor(newMaterialLinkRule(UUID.randomUUID().toString()).copy(name=if(rules.isEmpty())"Основной сайт" else "Правило"))
                     },modifier=Modifier.fillMaxWidth()){
                         Icon(Icons.Outlined.Add,null);Spacer(Modifier.width(8.dp));Text("Добавить правило")
                     }

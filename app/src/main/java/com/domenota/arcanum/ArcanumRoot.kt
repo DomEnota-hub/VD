@@ -60,7 +60,11 @@ fun ArcanumRoot(
     onCatalogPermissions: (() -> Unit)? = null
 ) {
     val navMemory:NavigationMemory=androidx.lifecycle.viewmodel.compose.viewModel()
-    var destination by remember(navMemory){navMemory.state("root:destination"){Destination.LIBRARY}}
+    val rootContext=androidx.compose.ui.platform.LocalContext.current
+    var destination by remember(navMemory){navMemory.state("root:destination"){
+        if(libraryAuthorized?.invoke()==true && BulkLinkDraftStore(rootContext).hasDraft())Destination.ORGANIZATION_HUB
+        else Destination.LIBRARY
+    }}
     var mainTab by remember(navMemory){navMemory.state("root:mainTab"){Destination.LIBRARY}}
     LaunchedEffect(destination){if(destination==Destination.LIBRARY || destination==Destination.COLLECTIONS)mainTab=destination}
     var importExpanded by remember { mutableStateOf(false) }

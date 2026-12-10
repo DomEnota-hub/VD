@@ -25,7 +25,7 @@ internal fun LinkAddressEditor(address:String,separator:String,enabled:Boolean,o
     onSeparator:(String)->Unit,sample:String){
     Surface(shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surfaceVariant){
         Column(Modifier.fillMaxWidth().padding(10.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
-            OutlinedTextField(address,onAddress,label={Text("Адрес перед именем файла")},placeholder={Text("site.ru/video")},
+            OutlinedTextField(address,onAddress,label={Text("Адрес")},placeholder={Text("lalala.boom/shutka")},
                 leadingIcon={Icon(Icons.Outlined.Link,null)},singleLine=true,enabled=enabled,
                 modifier=Modifier.fillMaxWidth().testTag("link_address"))
             FlowRow(horizontalArrangement=Arrangement.spacedBy(4.dp)){

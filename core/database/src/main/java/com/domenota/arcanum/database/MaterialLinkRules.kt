@@ -35,18 +35,13 @@ data class MaterialLinkRuleEntity(
     fun validate(){
         require(id.isNotBlank() && id.length<=100 && name.trim().length in 1..120)
         require(matchMode in setOf("ALL","ANY") && listOf(digits,letters,symbols).all{it in setOf("ANY","YES","NO")})
-        for((min,max) in listOf(minDigits to maxDigits,minLetters to maxLetters,minLength to maxLength)){
+        val bounds=listOfNotNull((minDigits to maxDigits).takeIf{digits!="NO"},(minLetters to maxLetters).takeIf{letters!="NO"},minLength to maxLength)
+        for((min,max) in bounds){
             require((min==null || min in 0..250) && (max==null || max in 0..250) && (min==null || max==null || min<=max))
         }
-        require(digits!="NO" || (minDigits==null && maxDigits==null))
-        require(letters!="NO" || (minLetters==null && maxLetters==null))
         require(digits!="YES" || maxDigits!=0);require(letters!="YES" || maxLetters!=0)
-        require(symbols!="YES" || allowedSymbols.isNotEmpty())
         require(allowedSymbols.length<=80 && allowedSymbols.all{!it.isLetterOrDigit() && !it.isISOControl() && !it.isWhitespace()})
         require(listOf(containsText,prefix,suffix).all{it.length<=120 && it.none(Char::isISOControl)})
-        require(digits!="ANY" || letters!="ANY" || symbols!="ANY" || minDigits!=null || maxDigits!=null ||
-            minLetters!=null || maxLetters!=null || minLength!=null || maxLength!=null ||
-            containsText.isNotEmpty() || prefix.isNotEmpty() || suffix.isNotEmpty())
         require(separator in setOf("/","","_","-"))
         val excluded=excludedIds()
         require(excluded.size<=10000 && excluded.all{it.isNotBlank() && it.length<=160 && it.none(Char::isISOControl)})
@@ -61,17 +56,17 @@ data class MaterialLinkRuleEntity(
         val checks=mutableListOf<Boolean>()
         fun presence(state:String,count:Int)=when(state){"YES"->count>0;"NO"->count==0;else->true}
         fun range(n:Int,min:Int?,max:Int?)=(min==null || n>=min) && (max==null || n<=max)
-        if(digits!="ANY" || minDigits!=null || maxDigits!=null)checks+=presence(digits,numbers) && range(numbers,minDigits,maxDigits)
-        if(letters!="ANY" || minLetters!=null || maxLetters!=null)checks+=presence(letters,alpha) && range(alpha,minLetters,maxLetters)
+        if(digits!="ANY" || minDigits!=null || maxDigits!=null)checks+=presence(digits,numbers) && (digits=="NO" || range(numbers,minDigits,maxDigits))
+        if(letters!="ANY" || minLetters!=null || maxLetters!=null)checks+=presence(letters,alpha) && (letters=="NO" || range(alpha,minLetters,maxLetters))
         // Character policy always gates the match. Do not count a satisfied
         // prohibition as an OR-clause: it would make nearly every plain name match.
         if(!presence(symbols,special.length))return false
-        if(symbols!="NO" && special.any{it !in allowedSymbols})return false
+        if(symbols!="NO" && allowedSymbols.isNotEmpty() && special.any{it !in allowedSymbols})return false
         if(minLength!=null || maxLength!=null)checks+=range(value.length,minLength,maxLength)
         if(containsText.isNotEmpty())checks+=value.contains(containsText,ignoreCase=!caseSensitive)
         if(prefix.isNotEmpty())checks+=value.startsWith(prefix,ignoreCase=!caseSensitive)
         if(suffix.isNotEmpty())checks+=value.endsWith(suffix,ignoreCase=!caseSensitive)
-        return if(checks.isEmpty())symbols!="ANY" else if(matchMode=="ALL")checks.all{it} else checks.any{it}
+        return if(checks.isEmpty())true else if(matchMode=="ALL")checks.all{it} else checks.any{it}
     }
 }
 @Entity(tableName="material_link_undo",foreignKeys=[ForeignKey(entity=MediaEntity::class,
@@ -91,6 +86,19 @@ fun materialLinkIdentifier(value:String):String{
     return if(dot>0 && value.substring(dot+1).lowercase(Locale.ROOT) in mediaExtensions)value.substring(0,dot) else value
 }
 
+/** A new rule uses literal text plus the selected separator. A bare two-label
+ * domain gets the requested www prefix; explicit schemes, existing subdomains,
+ * ports and arbitrary text are not rewritten. */
+fun simpleMaterialLinkBase(raw:String):String{
+    val base=raw.trim()
+    val host=base.substringBefore('/').substringBefore('?').substringBefore('#')
+    val bareDomain=Regex("^[A-Za-z0-9-]+\\.[A-Za-z][A-Za-z0-9-]*$")
+    return if(bareDomain.matches(host))"www."+base else base
+}
+
+fun newMaterialLinkRule(id:String)=MaterialLinkRuleEntity(id,name="Правило",digits="ANY",
+    minDigits=null,maxDigits=null,letters="ANY",symbols="ANY",allowedSymbols="")
+
 fun renderMaterialLink(template:String,identifier:String,separator:String="/"):String?{
     if(identifier.isBlank() || identifier in setOf(".","..") || identifier.length>250 || identifier.any(Char::isISOControl))return null
     val token="{id}"
@@ -100,13 +108,15 @@ fun renderMaterialLink(template:String,identifier:String,separator:String="/"):S
     val encoded=URLEncoder.encode(identifier,"UTF-8").replace("+","%20").replace("*","%2A")
     if(at<0){
         if(separator !in setOf("/","","_","-") || validMaterialSourceUrl(clean)==null)return null
-        val base=if(separator=="/")clean.trimEnd('/') else clean
+        val normalized=simpleMaterialLinkBase(clean)
+        val base=if(separator=="/")normalized.trimEnd('/') else normalized
         return validMaterialSourceUrl(base+separator+encoded)
     }
     if(clean.indexOf(token,at+token.length)>=0)return null
     val marker="ARCANUM_ID_TOKEN_8731"
     if(marker in clean)return null
     val probe=runCatching{URI(clean.replace(token,marker))}.getOrNull() ?: return null
+    if(probe.scheme!=null && !probe.scheme.equals("http",true) && !probe.scheme.equals("https",true))return null
     if(probe.rawAuthority?.contains(marker)==true || probe.rawFragment?.contains(marker)==true ||
         (probe.rawPath?.contains(marker)!=true && probe.rawQuery?.contains(marker)!=true))return null
     val value=validMaterialSourceUrl(clean.replace(token,encoded)) ?: return null

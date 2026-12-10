@@ -21,22 +21,23 @@ import com.domenota.arcanum.database.*
 internal fun MaterialLinkRuleEditor(initial:MaterialLinkRuleEntity,results:List<MaterialLinkResult>,ready:Boolean,
     catalog:CatalogDatabase,photos:PrivatePhotos,busy:Boolean,authorized:()->Boolean,
     onDraftChanged:(MaterialLinkRuleEntity)->Boolean,onClose:()->Unit,onSave:(MaterialLinkRuleEntity)->Unit){
-    var draft by remember(initial.id){mutableStateOf(initial)}
+    val draft=initial
     var discard by remember{mutableStateOf(false)}
     var showMatches by remember{mutableStateOf(false)}
     var viewing by remember{mutableStateOf<MediaEntity?>(null)}
     var draftError by remember{mutableStateOf(false)}
     val enabled=!busy && authorized()
-    val valid=remember(draft){runCatching{draft.validate()}.isSuccess}
+    val savedRule=draft.copy(name=draft.name.trim().ifBlank{"Правило"},template=draft.template.trim())
+    val valid=remember(savedRule){runCatching{savedRule.validate()}.isSuccess}
     val matches=remember(draft,results){results.filter{draft.matches(it.identifier)}}
     val eligible=remember(matches){matches.filter{it.candidate.url==null}}
     val excluded=remember(draft.excludedMediaIds){draft.excludedIds()}
     val selected=remember(eligible,excluded){eligible.count{it.candidate.id !in excluded}}
     fun update(next:MaterialLinkRuleEntity){
         if(!enabled)return
-        if(onDraftChanged(next)){draft=next;draftError=false}else draftError=true
+        if(onDraftChanged(next)){draftError=false}else draftError=true
     }
-    fun close(){if(!busy)discard=true}
+    fun close(){if(!busy && authorized())discard=true}
     if(discard){DiscardChangesDialog(onDiscard=onClose,onContinue={discard=false});return}
     viewing?.let{item->LinkMaterialPreview(item,catalog,photos,authorized){viewing=null};return}
     if(showMatches){
@@ -46,7 +47,11 @@ internal fun MaterialLinkRuleEditor(initial:MaterialLinkRuleEntity,results:List<
     }
     AssignmentDialog(onDismissRequest=::close,expanded=true,title={Text("Редактор правила")},text={
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
-            OutlinedTextField(draft.name,{update(draft.copy(name=it.take(120)))},label={Text("Название")},singleLine=true,enabled=enabled,modifier=Modifier.fillMaxWidth())
+            OutlinedTextField(draft.name,{update(draft.copy(name=it.take(120)))},label={Text("Название")},singleLine=true,enabled=enabled,modifier=Modifier.fillMaxWidth().testTag("link_rule_name"))
+            LinkAddressEditor(draft.template,draft.separator,enabled,
+                onAddress={update(draft.copy(template=it.take(2048)))},
+                onSeparator={update(draft.copy(separator=it))},
+                sample=eligible.firstOrNull()?.identifier ?: "49824")
             Row(verticalAlignment=Alignment.CenterVertically){
                 Text("Совпадение",Modifier.weight(1f),style=MaterialTheme.typography.labelLarge)
                 FilterChip(draft.matchMode=="ALL",{update(draft.copy(matchMode="ALL"))},{Text("Все")},enabled=enabled)
@@ -55,10 +60,10 @@ internal fun MaterialLinkRuleEditor(initial:MaterialLinkRuleEntity,results:List<
             }
             Surface(shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surfaceVariant){
                 Column(Modifier.fillMaxWidth().padding(10.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
-                    LinkPresence("Цифры",draft.digits,enabled){v->update(draft.copy(digits=v,minDigits=if(v=="NO")null else draft.minDigits,maxDigits=if(v=="NO")null else draft.maxDigits))}
+                    LinkPresence("Цифры",draft.digits,enabled){v->update(draft.copy(digits=v))}
                     if(draft.digits!="NO")LinkBounds(draft.minDigits,draft.maxDigits,enabled){a,b->update(draft.copy(minDigits=a,maxDigits=b))}
                     HorizontalDivider()
-                    LinkPresence("Буквы",draft.letters,enabled){v->update(draft.copy(letters=v,minLetters=if(v=="NO")null else draft.minLetters,maxLetters=if(v=="NO")null else draft.maxLetters))}
+                    LinkPresence("Буквы",draft.letters,enabled){v->update(draft.copy(letters=v))}
                     if(draft.letters!="NO")LinkBounds(draft.minLetters,draft.maxLetters,enabled){a,b->update(draft.copy(minLetters=a,maxLetters=b))}
                     HorizontalDivider()
                     LinkPresence("Спецсимволы",draft.symbols,enabled,anyLabel="Разрешить"){update(draft.copy(symbols=it))}
@@ -81,10 +86,6 @@ internal fun MaterialLinkRuleEditor(initial:MaterialLinkRuleEntity,results:List<
                     }
                 }
             }
-            LinkAddressEditor(draft.template,draft.separator,enabled,
-                onAddress={update(draft.copy(template=it.take(2048)))},
-                onSeparator={update(draft.copy(separator=it))},
-                sample=eligible.firstOrNull()?.identifier ?: "49824")
             Surface(shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surfaceVariant,
                 modifier=Modifier.fillMaxWidth().clickable(enabled=enabled && ready){showMatches=true}.testTag("link_rule_matches")){
                 Row(Modifier.fillMaxWidth().heightIn(min=56.dp).padding(horizontal=12.dp,vertical=8.dp),
@@ -99,9 +100,9 @@ internal fun MaterialLinkRuleEditor(initial:MaterialLinkRuleEntity,results:List<
                 }
             }
             if(draftError)ErrorNotice("Не удалось сохранить черновик")
-            if(!valid)Text("Проверьте диапазоны, условия и адрес.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.error)
+            if(!valid && draft.template.isNotBlank())Text("Проверьте числовые диапазоны и условия.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.error)
         }
-    },confirmButton={PrimaryAction(enabled=enabled && valid && !draftError,onClick={onSave(draft.copy(name=draft.name.trim(),template=draft.template.trim()))}){Text("Сохранить")}},
+    },confirmButton={PrimaryAction(enabled=enabled && valid && !draftError,onClick={onSave(savedRule)}){Text("Сохранить")}},
         dismissButton={SecondaryAction(enabled=!busy,onClick=::close){Text("Отмена")}})
 }
 
