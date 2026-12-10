@@ -109,12 +109,34 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     var feed by remember(preferences) { mutableStateOf(preferences.getBoolean("feed", false)) }
     var labels by remember(preferences) { mutableStateOf(preferences.getBoolean("labels", true)) }
     var feedLabels by remember(preferences) { mutableStateOf(preferences.getBoolean("feedLabels", true)) }
-    var viewing by remember(session){mutableStateOf<MediaEntity?>(null)}
+    // The catalog composition is deliberately disposed while backgrounded/locked.
+    // Keep only the existing process-local session record; never keep a decoder alive.
+    var viewing by session.viewing
     var autoPlay by remember(session){mutableStateOf(false)}
+    val retainedViewer=remember(session){session.viewing.value}
+    var restoredViewerReady by remember(session){mutableStateOf(retainedViewer==null)}
+    LaunchedEffect(session){
+        if(retainedViewer!=null){
+            try{
+                requireCatalogAccess(isAuthorized)
+                val current=catalog.mediaDao().find(retainedViewer.id)
+                requireCatalogAccess(isAuthorized)
+                if(viewing?.id==retainedViewer.id){
+                    viewing=restoreSessionViewer(retainedViewer,current,section)
+                }
+                restoredViewerReady=true
+            }catch(c:CancellationException){throw c}catch(_:Exception){
+                if(isAuthorized()){
+                    if(viewing?.id==retainedViewer.id)viewing=null
+                    restoredViewerReady=true
+                }
+            }
+        }
+    }
     var clearContinue by remember(session){mutableStateOf(false)}
     var selecting by session.selecting
     HideRootChrome(selecting, selection=true)
-    HideRootChrome(viewing!=null && isAuthorized())
+    HideRootChrome(viewing!=null && restoredViewerReady && isAuthorized())
     var trashAction by remember(session){mutableStateOf<String?>(null)}
     var rangeMode by remember(session){mutableStateOf(false)}
     var rangeAnchor by remember(session){mutableStateOf<MediaEntity?>(null)}
@@ -574,7 +596,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     calendarBounds?.takeIf{isAuthorized()}?.let{(first,last)->GalleryCalendar(first,last,{calendarBounds=null}){day->calendarBounds=null;scope.launch{try{val (start,end)=galleryDayBounds(day);requireCatalogAccess(isAuthorized);val target=catalog.mediaDao().libraryRows(query.nearestDate(start,end)).firstOrNull() ?: return@launch;val pos=gridNavigator.position(query,target);requireCatalogAccess(isAuthorized);if(latestQuery==query && pos.first>0){anchor=(pos.first-1) to target.id;jumpRevision++;notices?.show(galleryDateText(navDate(target)))}}catch(c:CancellationException){throw c}catch(_:Exception){error=true}}}}
     if(showFilters && isAuthorized()) LibraryFiltersSheet(catalog,query,isAuthorized,categoryId,collectionId,personId,tagId,
         onClose={showFilters=false},onApply={advanced=it;showFilters=false},fixedWithoutCategory=withoutCategory)
-    viewing?.takeIf { isAuthorized() }?.let { item ->
+    viewing?.takeIf { restoredViewerReady && isAuthorized() }?.let { item ->
         val active = section != LibraryScope.TRASH && item.trashedAt == null
         val onFavorite: (() -> Unit)? = if (!active) null else ({
             action {

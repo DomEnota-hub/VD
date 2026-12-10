@@ -31,3 +31,17 @@ internal class LibrarySession(initialSort: LibrarySort,initialAscending: Boolean
     val searchOpen=mutableStateOf(false)
     val annotationResults=mutableStateOf(false)
 }
+
+/** Revalidate the retained row after the foreground gate opens. Use current
+ * metadata and file identity, retaining a more recent in-process checkpoint
+ * only when it belongs to exactly the same video payload. */
+internal fun restoreSessionViewer(retained:MediaEntity,current:MediaEntity?,section:LibraryScope):MediaEntity?{
+    if(current==null || current.id!=retained.id || current.kind!=retained.kind ||
+        current.kind !in setOf("VIDEO","IMAGE","PDF") ||
+        (section==LibraryScope.TRASH)!=(current.trashedAt!=null))return null
+    if(current.kind=="VIDEO" && current.sha256==retained.sha256 && current.sha256!=null &&
+        current.trashedAt==null && retained.positionMs!=current.positionMs){
+        return current.copy(positionMs=retained.positionMs,durationMs=retained.durationMs ?: current.durationMs)
+    }
+    return current
+}

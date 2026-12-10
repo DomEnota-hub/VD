@@ -85,6 +85,25 @@ class BulkLinkControlsTest{
         compose.onNodeWithTag("file_relation_TAG_tag-a").performClick()
         compose.runOnIdle{assertEquals(first,chosen)}
     }
+    @Test fun viewerSessionSurvivesCatalogRecompositionAndRejectsRemovedRows(){
+        val store=LibrarySessionStore()
+        val sort=com.domenota.arcanum.database.LibrarySort.NEWEST
+        val section=com.domenota.arcanum.database.LibraryScope.ALL
+        val item=com.domenota.arcanum.database.MediaEntity("video","VIDEO","video.bin","49824","49824.mp4","video/mp4",10,1)
+            .copy(sha256="a".repeat(64),positionMs=28000,durationMs=90000)
+        val session=store.obtain("library",sort,null)
+        session.viewing.value=item
+        val restored=store.obtain("library",sort,null)
+        assertSame(session,restored)
+        assertEquals(item,restored.viewing.value)
+        assertEquals(28000L,restoreSessionViewer(item,item.copy(positionMs=24000),section)?.positionMs)
+        assertNull(restoreSessionViewer(item,null,section))
+        assertNull(restoreSessionViewer(item,item.copy(trashedAt=3),section))
+        assertEquals(1000L,restoreSessionViewer(item,item.copy(sha256="b".repeat(64),positionMs=1000),section)?.positionMs)
+        restored.viewing.value=null
+        assertNull(store.obtain("library",sort,null).viewing.value)
+        assertNull(store.obtain("another-context",sort,null).viewing.value)
+    }
     @Test fun transferStatusesRemainSeparateAndManualCountIsConditional(){
         var summary by mutableStateOf(MovePreflight(9,2,1,3))
         compose.setContent{MaterialTheme{MovePreflightSummary(summary)}}

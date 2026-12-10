@@ -1,3 +1,8 @@
+# 10.12.2026 — viewer foreground return correction
+Root cause: LibraryBrowser discarded its local remember(viewing) when the foreground security gate removed the catalog. Use the existing process-local LibrarySession.viewing instead, revalidate current media row and trash state after authorization before rendering; retain last in-memory video checkpoint only for matching payload hash. Resume the same viewer paused, never play while backgrounded or weaken authentication. Explicit close clears the retained selection; other library contexts are isolated. Regression fixture in BulkLinkControlsTest. Process death is not guaranteed to reopen the viewer; normal database position remains. CI303 superseded; owner offered to cancel it. No new CI launched yet.
+
+---
+
 # 10.12.2026 — final targeted validation
 CI302 Core passed on 1db990c. Follow-up commits modify only app/docs/CI, so source-links-ui runs Build and affected App tests including clickable file relation identity. No repeat Core. CI302's APK is superseded; sign only the final successful SHA. Real-device UI acceptance remains outstanding.
 
