@@ -15,6 +15,10 @@ import kotlinx.coroutines.flow.Flow
 abstract class ImportDao {
     @Insert abstract suspend fun insertBatch(batch: ImportBatchEntity)
     @Insert abstract suspend fun insertItems(items: List<ImportItemEntity>)
+    @Insert protected abstract suspend fun insertBatchLink(row:ImportBatchLinkEntity)
+    @Query("SELECT url FROM import_batch_links WHERE batchId=:id") protected abstract suspend fun batchLink(id:String):String?
+    @Query("INSERT OR IGNORE INTO material_source_links(mediaId,url) SELECT :mediaId,url FROM import_batch_links WHERE batchId=:batchId")
+    protected abstract suspend fun attachSourceLink(mediaId:String,batchId:String)
     @Query("SELECT * FROM import_batches WHERE id = :id")
     abstract suspend fun batch(id: String): ImportBatchEntity?
     /** Bounded history, newest first; no automatic recovery of unselected batches. */
@@ -237,6 +241,19 @@ abstract class ImportDao {
         insertItems(items)
     }
 
+    /** Link is persisted atomically with the confirmed batch, including replay. */
+    @Transaction
+    open suspend fun enqueueOnceWithLink(request:ImportBatchEntity,items:List<ImportItemEntity>,sourceLink:String?){
+        val clean=sourceLink?.takeIf{it.isNotBlank()}?.let{requireNotNull(validMaterialSourceUrl(it))}
+        if(batch(request.id)!=null){
+            check(batchLink(request.id)==clean){"Confirmed link changed; existing batch retained"}
+            enqueueOnce(request,items)
+        }else{
+            enqueueOnce(request,items)
+            if(clean!=null)insertBatchLink(ImportBatchLinkEntity(request.id,clean))
+        }
+    }
+
     /**
      * A confirmed, memory-scoped request has a stable batch ID and stable item IDs.
      * If cancellation races a successful commit, replay of the same selection
@@ -328,6 +345,7 @@ abstract class ImportDao {
         }
         val parent=requireNotNull(batch(row.batchId))
         attachAssignments(row,parent)
+        attachSourceLink(row.id,parent.id)
         attachEpisode(row,parent)
         check(markCatalogCommitted(id) == 1)
     }
@@ -468,6 +486,7 @@ abstract class ImportDao {
         insertMedia(MediaEntity(expected.id, expected.kind, "${expected.id}.bin",
             expected.originalName, expected.originalName, expected.mimeType, size, addedAt,
             sha256 = sha))
+        attachSourceLink(expected.id,parent.id)
         attachEpisode(expected,parent)
         val terminal = if (mode == ImportMode.COPY) "COMPLETED" else "SOURCE_RETAINED"
         // Keep this distinct from ordinary MOVE. A conflict resolution must not

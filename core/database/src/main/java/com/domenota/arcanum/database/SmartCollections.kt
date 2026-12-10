@@ -51,7 +51,7 @@ enum class OrganizationIssue(internal val predicate: String) {
     WITHOUT_TAGS("NOT EXISTS(SELECT 1 FROM media_tags t WHERE t.mediaId=m.id)"),
     WITHOUT_CATEGORY("m.kind IN ('IMAGE','VIDEO') AND m.categoryId IS NULL"),
     DUPLICATES("m.sha256 IS NOT NULL AND length(m.sha256)=64 AND EXISTS(SELECT 1 FROM media d WHERE d.id!=m.id AND d.trashedAt IS NULL AND d.sha256=m.sha256 AND d.sizeBytes=m.sizeBytes)"),
-    INCOMPLETE("trim(m.title)='' OR trim(m.description)=''")
+    INCOMPLETE("trim(m.title)=''")
 }
 
 /** Kept separate from ordinary membership tables: no import/assignment side effects.

@@ -10,10 +10,11 @@ data class ImportSeriesPlan(val seriesId: String,val season: Int,val firstEpisod
 
 /** Stable directory IDs, never display labels. Optional draft for the whole import batch. */
 data class ImportAssignments(val tagIds:Set<String> = emptySet(),val personIds:Set<String> = emptySet(),
-    val collectionId:String?=null) {
+    val collectionId:String?=null,val sourceLink:String?=null) {
     fun isEmpty()=tagIds.isEmpty() && personIds.isEmpty() && collectionId==null
     fun validate() {
         require(tagIds.size<=100 && personIds.size<=100)
+        require(sourceLink.isNullOrBlank() || validMaterialSourceUrl(sourceLink.orEmpty())!=null)
         require((tagIds+personIds+listOfNotNull(collectionId)).all{it.isNotBlank() && it.length<=200 && it.none{ch->ch.code==0}})
     }
     companion object {

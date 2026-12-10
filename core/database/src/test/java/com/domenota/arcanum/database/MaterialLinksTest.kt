@@ -1,0 +1,71 @@
+package com.domenota.arcanum.database
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk=[26,35])
+class MaterialLinksTest{
+    @Test fun batchLinkSurvivesReplayAndOnlyAttachesToNewlyCommittedRows()=runBlocking<Unit>{
+        val db=Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(),CatalogDatabase::class.java).build()
+        try{
+            val dao=db.importDao()
+            val batch=ImportBatchEntity("batch","COPY",1)
+            val rows=listOf(ImportItemEntity("one","batch",0,"content://test/one","one.mp4","video/mp4","VIDEO",9),
+                ImportItemEntity("two","batch",1,"content://test/two","two.mp4","video/mp4","VIDEO",9))
+            val url="https://example.org/source"
+            dao.enqueueOnceWithLink(batch,rows,url)
+            dao.enqueueOnceWithLink(batch,rows,url)
+            assertTrue(runCatching{dao.enqueueOnceWithLink(batch,rows,"https://example.org/other")}.isFailure)
+            assertNull(db.materialLinks().find("one"))
+            dao.claimNext("batch");dao.markVerified("one",9,"a".repeat(64));dao.commitVerified("one",2);dao.finishCopy("one")
+            assertEquals(url,db.materialLinks().find("one"))
+            dao.claimNext("batch");dao.markVerified("two",9,"a".repeat(64));dao.markDuplicatePending("two","DUPLICATE_ACTIVE")
+            dao.commitKeepBoth(requireNotNull(dao.item("two")),3)
+            assertEquals(url,db.materialLinks().find("two"))
+            db.materialLinks().save("one","https://example.org/new"){true}
+            assertEquals("https://example.org/new",db.materialLinks().find("one"))
+            assertEquals(url,db.materialLinks().find("two"))
+            assertTrue(runCatching{db.materialLinks().save("one","file:///secret"){true}}.isFailure)
+            assertTrue(runCatching{db.materialLinks().save("one",""){false}}.isFailure)
+            db.materialLinks().save("one",""){true}
+            assertNull(db.materialLinks().find("one"))
+            val missing=LibraryQuery(organizationIssue=OrganizationIssue.INCOMPLETE)
+            assertEquals(0,db.mediaDao().libraryCount(missing.build(true)))
+            db.mediaDao().insert(MediaEntity("blank","PDF","blank.bin"," ","blank.pdf","application/pdf",3,1))
+            assertEquals(listOf("blank"),db.mediaDao().libraryRows(missing.build()).map{it.id})
+        }finally{db.close()}
+    }
+
+    @Test fun migrationPreservesExistingMediaAndBatch()=runBlocking<Unit>{
+        val context=ApplicationProvider.getApplicationContext<Context>()
+        val name="material-links-migration.db"
+        context.deleteDatabase(name)
+        try{
+            val row=MediaEntity("old","PDF","old.bin","Old","old.pdf","application/pdf",10,1)
+            val batch=ImportBatchEntity("oldbatch","COPY",1)
+            val old=Room.databaseBuilder(context,CatalogDatabase::class.java,name).build()
+            try{
+                old.mediaDao().insert(row);old.importDao().insertBatch(batch)
+                old.openHelper.writableDatabase.execSQL("DROP TABLE material_source_links")
+                old.openHelper.writableDatabase.execSQL("DROP TABLE import_batch_links")
+                old.openHelper.writableDatabase.version=14
+            }finally{old.close()}
+            val upgraded=Room.databaseBuilder(context,CatalogDatabase::class.java,name).addMigrations(MIGRATION_14_15).build()
+            try{
+                assertEquals(row,upgraded.mediaDao().find("old"))
+                assertEquals(batch,upgraded.importDao().batch("oldbatch"))
+                assertNull(upgraded.materialLinks().find("old"))
+                upgraded.materialLinks().save("old","https://example.org"){true}
+                assertEquals("https://example.org",upgraded.materialLinks().find("old"))
+            }finally{upgraded.close()}
+        }finally{context.deleteDatabase(name)}
+    }
+}

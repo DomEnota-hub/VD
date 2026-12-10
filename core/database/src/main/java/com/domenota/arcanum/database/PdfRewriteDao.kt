@@ -78,6 +78,8 @@ abstract class PdfRewriteDao {
         newSha:String,newSize:Long,newCount:Int,cover:String?):Int
 
     @Insert protected abstract suspend fun insertCopy(row:MediaEntity)
+    @Query("INSERT INTO material_source_links(mediaId,url) SELECT :target,url FROM material_source_links WHERE mediaId=:source")
+    protected abstract suspend fun copySourceLink(source:String,target:String)
     @Query("INSERT INTO media_tags(mediaId,tagId) SELECT :target,tagId FROM media_tags WHERE mediaId=:source")
     protected abstract suspend fun copyTags(source:String,target:String)
     @Query("INSERT INTO media_people(mediaId,personId) SELECT :target,personId FROM media_people WHERE mediaId=:source")
@@ -122,7 +124,7 @@ abstract class PdfRewriteDao {
             addedAt=now,createdAt=now,positionMs=0,coverRevision=0,pdfCoverSpec=cover,continueHidden=false)
         requireCatalogAccess(authorized);install();requireCatalogAccess(authorized)
         insertCopy(row)
-        copyTags(source.id,id);copyPeople(source.id,id);copyCollections(source.id,id)
+        copyTags(source.id,id);copyPeople(source.id,id);copyCollections(source.id,id);copySourceLink(source.id,id)
         for(mark in oldMarks){
             requireCatalogAccess(authorized)
             val next=map[mark.page]
