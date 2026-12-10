@@ -1,0 +1,100 @@
+name: Recover private APK from CI 304
+on:
+  push:
+    branches: ["arcanum/ui-v4"]
+    paths: [".github/workflows/recover-private-apk-304.yml"]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: recover-private-apk-304
+  cancel-in-progress: false
+jobs:
+  recover:
+    if: contains(github.event.head_commit.message, '[recover apk 304]')
+    name: Recover exact CI304 APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE_RUN_ID: "48529395403"
+      SOURCE_SHA: "6640b5c8fd85690c0b96d649a59472ececc65ccf"
+      SOURCE_TIER: "source-links-ui"
+    steps:
+      - name: Validate private repository and source run
+        run: |
+          set -euo pipefail
+          test "$GH_REPO" = "DomEnota-hub/VD"
+          test "$(gh api "repos/$GH_REPO" --jq .private)" = true
+          gh api "repos/$GH_REPO/actions/runs/$SOURCE_RUN_ID" > source-run.json
+          jq -e --arg sha "$SOURCE_SHA" '.head_sha == $sha and .head_branch == "arcanum/ui-v4" and .status == "completed"' source-run.json
+          gh api "repos/$GH_REPO/actions/runs/$SOURCE_RUN_ID/jobs?filter=latest&per_page=100" > source-jobs.json
+          jq -r '.jobs[] | [.name,.conclusion] | @tsv' source-jobs.json
+          jq -e 'any(.jobs[]; .name == "Build" and .conclusion == "success") and any(.jobs[]; .name == "App" and .conclusion == "success")' source-jobs.json
+          echo "Source run and exact commit verified."
+      - name: Restore original CI304 cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: .ci-delivery
+          key: arcanum-unsigned-48529395403-6640b5c8fd85690c0b96d649a59472ececc65ccf
+          fail-on-cache-miss: true
+      - name: Verify original archive and unsigned APK
+        run: |
+          set -euo pipefail
+          ls -lh .ci-delivery
+          test -s .ci-delivery/arcanum-unsigned.zip
+          test -s .ci-delivery/archive.sha256
+          (cd .ci-delivery && sha256sum -c archive.sha256)
+          mkdir -p verified
+          unzip -q .ci-delivery/arcanum-unsigned.zip -d verified
+          cat verified/docs/qa/ci/scope.txt
+          grep -Fx "SHA=$SOURCE_SHA" verified/docs/qa/ci/scope.txt
+          grep -Fx "TIER=$SOURCE_TIER" verified/docs/qa/ci/scope.txt
+          grep -Fx "STAGE=Build" verified/docs/qa/ci/scope.txt
+          grep -Fx "STATUS_BEFORE_UPLOAD=success" verified/docs/qa/ci/scope.txt
+          (cd verified && sha256sum -c docs/qa/ci/apk.sha256)
+          sha256sum .ci-delivery/arcanum-unsigned.zip verified/app/build/outputs/apk/release/app-release-unsigned.apk
+      - name: Create or recover private draft
+        run: |
+          set -euo pipefail
+          tag="ci-private-$SOURCE_RUN_ID-$SOURCE_SHA"
+          test "$(gh api "repos/$GH_REPO" --jq .private)" = true
+          find_draft() {
+            gh api --paginate "repos/$GH_REPO/releases?per_page=100" | jq -s --arg tag "$tag" '[.[][] | select(.tag_name == $tag)]'
+          }
+          find_draft > drafts.json
+          if test "$(jq length drafts.json)" = 0; then
+            echo "Creating unpublished draft for original source commit."
+            gh api --method POST "repos/$GH_REPO/releases" -f tag_name="$tag" -f target_commitish="$SOURCE_SHA" -f name="Private unsigned CI 304" -F draft=true -F prerelease=false -f body="Recovered original unsigned CI304 APK. Build and App passed. Exact source SHA $SOURCE_SHA. Not published. Sign locally only after verification." > created.json
+            jq -e --arg sha "$SOURCE_SHA" '.draft == true and .target_commitish == $sha' created.json
+          fi
+          find_draft > drafts.json
+          jq -e --arg sha "$SOURCE_SHA" 'length == 1 and .[0].draft == true and .[0].target_commitish == $sha' drafts.json
+          release_id=$(jq -r '.[0].id' drafts.json)
+          for asset in arcanum-unsigned.zip archive.sha256; do
+            gh api "repos/$GH_REPO/releases/$release_id/assets?per_page=100" > assets.json
+            expected="sha256:$(sha256sum ".ci-delivery/$asset" | cut -d' ' -f1)"
+            size=$(stat -c %s ".ci-delivery/$asset")
+            count=$(jq --arg name "$asset" '[.[] | select(.name == $name)] | length' assets.json)
+            if test "$count" = 0; then
+              echo "Uploading $asset ($size bytes)."
+              gh api --method POST -H "Content-Type: application/octet-stream" --input ".ci-delivery/$asset" "https://uploads.github.com/repos/$GH_REPO/releases/$release_id/assets?name=$asset" > uploaded.json
+              jq -e --arg name "$asset" --arg digest "$expected" --argjson size "$size" '.name == $name and .size == $size and .state == "uploaded" and .digest == $digest' uploaded.json
+            else
+              echo "Existing asset: verify without overwriting."
+              jq -e --arg name "$asset" --arg digest "$expected" --argjson size "$size" '[.[] | select(.name == $name)] | length == 1 and .[0].size == $size and .[0].digest == $digest and .[0].state == "uploaded"' assets.json
+            fi
+          done
+          gh api "repos/$GH_REPO/releases/$release_id" > verified-release.json
+          jq -e --arg sha "$SOURCE_SHA" '.draft == true and .target_commitish == $sha and ([.assets[].name] | sort) == ["arcanum-unsigned.zip","archive.sha256"]' verified-release.json
+          jq -r '.html_url, (.assets[] | [.name,.size,.digest,.browser_download_url] | @tsv)' verified-release.json
+          {
+            echo "### Recovered original CI304 APK"
+            echo "Source SHA: $SOURCE_SHA"
+            jq -r '.html_url' verified-release.json
+            sha256sum .ci-delivery/arcanum-unsigned.zip
+          } >> "$GITHUB_STEP_SUMMARY"
