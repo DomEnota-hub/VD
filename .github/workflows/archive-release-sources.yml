@@ -1,0 +1,57 @@
+name: Archive release sources
+on:
+  push:
+    branches: ["arcanum/ui-v4"]
+    paths: [".github/workflows/archive-release-sources.yml"]
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Exact tested source commit (40 hexadecimal characters)
+        required: true
+      version:
+        description: App version
+        required: true
+permissions:
+  contents: read
+jobs:
+  archive:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[archive sources 1.1.8]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      SOURCE_SHA: ${{ github.event_name == 'workflow_dispatch' && inputs.source_sha || '6640b5c8fd85690c0b96d649a59472ececc65ccf' }}
+      APP_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || '1.1.8' }}
+    steps:
+      - name: Validate archive parameters
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$APP_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9]+)*$ ]]
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Archive exact source tree
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          if git ls-tree -r --name-only HEAD | grep -Ei '(^|/)(\.env|arcanum-signing-private[^/]*|[^/]*\.(jks|keystore|p12|pfx|pem|key))$'; then
+            echo "Unexpected key material path in source tree; refusing archive."
+            exit 1
+          fi
+          mkdir -p delivery
+          name="Arcanum-$APP_VERSION-sources.zip"
+          git archive --format=zip --prefix="Arcanum-$APP_VERSION/" -o "delivery/$name" "$SOURCE_SHA"
+          unzip -tq "delivery/$name"
+          (cd delivery && sha256sum "$name" > sources.sha256)
+          printf '%s\n' "$SOURCE_SHA" > delivery/source-commit.txt
+          cat delivery/source-commit.txt delivery/sources.sha256
+      - name: Upload source snapshot
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: arcanum-sources-${{ env.APP_VERSION }}-${{ env.SOURCE_SHA }}
+          path: delivery/
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0
