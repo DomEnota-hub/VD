@@ -33,7 +33,9 @@ class MaterialLinksTest{
             db.materialLinks().save("one","https://example.org/new"){true}
             assertEquals("https://example.org/new",db.materialLinks().find("one"))
             assertEquals(url,db.materialLinks().find("two"))
-            assertTrue(runCatching{db.materialLinks().save("one","file:///secret"){true}}.isFailure)
+            db.materialLinks().save("one","file:///secret"){true}
+            assertEquals("file:///secret",db.materialLinks().find("one"))
+            assertNull(materialSourceOpenUrl("file:///secret"))
             assertTrue(runCatching{db.materialLinks().save("one",""){false}}.isFailure)
             db.materialLinks().save("one",""){true}
             assertNull(db.materialLinks().find("one"))

@@ -36,7 +36,9 @@ class BulkLinkControlsTest{
         var address by mutableStateOf("site.ru/video/")
         var separator by mutableStateOf("/")
         compose.setContent{MaterialTheme{LinkAddressEditor(address,separator,true,{address=it},{separator=it},"49824")}}
-        compose.onNodeWithTag("link_rendered").assertTextEquals("site.ru/video/49824")
+        compose.onNodeWithTag("link_rendered").assertTextEquals("www.site.ru/video/49824")
+        compose.onNodeWithTag("link_address").performTextReplacement("lalala.boom/shutka")
+        compose.onNodeWithTag("link_rendered").assertTextEquals("www.lalala.boom/shutka/49824")
         compose.onNodeWithTag("link_address").performTextReplacement("хрен")
         compose.onNodeWithTag("link_rendered").assertTextEquals("хрен/49824")
         compose.onNodeWithTag("link_separator_none").performClick()
@@ -54,6 +56,29 @@ class BulkLinkControlsTest{
             store.clear()
             assertNull(BulkLinkDraftStore(context).load())
         }finally{store.clear()}
+    }
+    @Test fun unfinishedRuleRestoresAfterAuthorizedScreenIsRemoved(){
+        val context=compose.activity.applicationContext
+        val store=BulkLinkDraftStore(context)
+        store.clear()
+        val db=androidx.room.Room.inMemoryDatabaseBuilder(context,com.domenota.arcanum.database.CatalogDatabase::class.java).build()
+        var authorized by mutableStateOf(true)
+        val rule=com.domenota.arcanum.database.newMaterialLinkRule("restore").copy(name="Черновик",template="lalala.boom/shutka",minDigits=4,maxDigits=5)
+        store.save(BulkLinkDraftSession(rule))
+        try{
+            compose.setContent{MaterialTheme{if(authorized)OrganizationHub(db,{authorized})}}
+            compose.onNodeWithTag("link_rule_name").assertExists().performTextReplacement("Мой черновик")
+            compose.onNodeWithTag("link_address").performTextReplacement("хрен с пробелами")
+            compose.runOnIdle{authorized=false}
+            compose.onNodeWithTag("link_address").assertDoesNotExist()
+            compose.runOnIdle{authorized=true}
+            compose.onNodeWithTag("link_address").assertTextContains("хрен с пробелами")
+            compose.onNodeWithTag("link_rule_name").assertTextContains("Мой черновик")
+            compose.runOnIdle{
+                val restored=requireNotNull(store.load()).rule
+                assertEquals(4,restored.minDigits);assertEquals(5,restored.maxDigits)
+            }
+        }finally{store.clear();db.close()}
     }
     @Test fun completeMatchListSupportsExclusionBeyondFirstSix(){
         val db=androidx.room.Room.inMemoryDatabaseBuilder(compose.activity,com.domenota.arcanum.database.CatalogDatabase::class.java).build()
