@@ -52,7 +52,7 @@ internal fun BulkMaterialLinksScreen(catalog:CatalogDatabase,authorized:()->Bool
     val photos=remember(catalog){PrivatePhotos(context,authorized)}
     DisposableEffect(photos){onDispose{photos.clearMemory()}}
     var kind by remember{mutableStateOf(restored?.kind ?: "VIDEO")}
-    var collection by remember{mutableStateOf(restored?.collectionId?.let{DirectoryRow(it,restored.collectionName,0)})}
+    var collection by remember{mutableStateOf(restored?.let{session->session.collectionId?.let{DirectoryRow(it,session.collectionName,0)}})}
     var original by remember{mutableStateOf(restored?.original ?: true)}
     var revision by remember{mutableIntStateOf(0)}
     var tab by remember{mutableIntStateOf(0)}

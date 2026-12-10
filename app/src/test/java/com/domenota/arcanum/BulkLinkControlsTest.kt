@@ -55,6 +55,26 @@ class BulkLinkControlsTest{
             assertNull(BulkLinkDraftStore(context).load())
         }finally{store.clear()}
     }
+    @Test fun completeMatchListSupportsExclusionBeyondFirstSix(){
+        val db=androidx.room.Room.inMemoryDatabaseBuilder(compose.activity,com.domenota.arcanum.database.CatalogDatabase::class.java).build()
+        val photos=PrivatePhotos(compose.activity){true}
+        val rule=com.domenota.arcanum.database.MaterialLinkRuleEntity("rule","Site","site.ru/video")
+        val results=List(16){index->
+            val id=(10000+index).toString()
+            val candidate=com.domenota.arcanum.database.MaterialLinkCandidate(id,id,id+".mp4","VIDEO",null)
+            com.domenota.arcanum.database.evaluateMaterialLink(candidate,listOf(rule),true)
+        }
+        var excluded by mutableStateOf(emptySet<String>())
+        try{
+            compose.setContent{MaterialTheme{RuleMatchList(results,excluded,rule,db,photos,{true},true,true,false,
+                onExcluded={excluded=it},onOpen={},onClose={})}}
+            compose.onNodeWithTag("link_matches_list").performScrollToIndex(14)
+            compose.onNodeWithTag("link_match_10014").assertIsOn().performClick()
+            compose.runOnIdle{assertEquals(setOf("10014"),excluded)}
+            compose.onNodeWithTag("link_match_10014").assertIsOff().performClick()
+            compose.runOnIdle{assertTrue(excluded.isEmpty())}
+        }finally{photos.clearMemory();db.close()}
+    }
     @Test fun transferStatusesRemainSeparateAndManualCountIsConditional(){
         var summary by mutableStateOf(MovePreflight(9,2,1,3))
         compose.setContent{MaterialTheme{MovePreflightSummary(summary)}}

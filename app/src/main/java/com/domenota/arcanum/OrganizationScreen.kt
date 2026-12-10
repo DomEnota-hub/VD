@@ -156,7 +156,7 @@ internal fun MetadataEditor(item: MediaEntity, catalog: CatalogDatabase, authori
                     OutlinedTextField(title,{title=it.take(250);dirty=true},label={Text("Название")},
                         enabled=editEnabled,singleLine=true,modifier=Modifier.fillMaxWidth())
                     OutlinedTextField(sourceLink,{sourceLink=it.take(2048);dirty=true},label={Text("Ссылка")},
-                        placeholder={Text("https://…")},leadingIcon={Icon(Icons.Outlined.Link,null)},
+                        placeholder={Text("Адрес сайта")},leadingIcon={Icon(Icons.Outlined.Link,null)},
                         trailingIcon={SearchClear(sourceLink){sourceLink="";dirty=true}},
                         enabled=editEnabled,singleLine=true,modifier=Modifier.fillMaxWidth(),
                         isError=sourceLink.isNotBlank() && validMaterialSourceUrl(sourceLink)==null)

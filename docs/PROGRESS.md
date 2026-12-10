@@ -1,3 +1,8 @@
+## 10.12.2026 — targeted 1.1.8 verification
+Added regression fixtures for simple literal addresses, separator preview, persistent incomplete draft, lazy complete match-list selection beyond the first six items, persisted rule exclusions and stale-preview rejection, and additive Room 15→16 migration from old rule rows. Source-links Build/Core/App dispatched on this candidate; no full suite, emulator or signature until results are confirmed. Device restoration and actual thumbnail performance remain manual acceptance items.
+
+---
+
 # 10.12.2026 — Arcanum 1.1.8 device-feedback correction
 Simple source address prefix: literal base, no required token or protocol; auto slash once by default, optional none/underscore/hyphen. Retain old template behavior, normalize ordinary HTTP(S) only on explicit external opening; invalid/unresolvable text can be stored, other URI schemes are never dispatched. Additive migration 15→16 adds per-rule separator and excluded IDs; old rules, links and material bytes retained. Editor drafts (all values, exclusions and scope) persist in private preferences on each accepted edit, are restored on organization entry after lock/process recreation, and are separate from active rules; confirmed save/discard clears draft. Full lazy match list with original/current names, generated links, real private cached thumbnails, search, select/deselect and persistent per-rule exclusion; already-linked rows not modified. Tap photo/video thumbnail opens protected existing viewer; no position-save callback in wizard. Global result list also uses real thumbnails. Version 1.1.8/code31. Exact UI/device acceptance still required. Targeted source-links CI uses existing test classes; no full/emulator or signing at this stage.
 

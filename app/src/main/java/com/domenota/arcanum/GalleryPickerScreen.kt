@@ -535,10 +535,10 @@ internal fun ImportConfirmationDialog(summary: SourceSummary, busy: Boolean,
                 if(assignmentEnabled) {
                     val raw=assignments.sourceLink.orEmpty()
                     OutlinedTextField(raw,{assignments=assignments.copy(sourceLink=it.take(2048).takeIf{v->v.isNotEmpty()})},
-                        label={Text("Ссылка")},placeholder={Text("https://…")},singleLine=true,
+                        label={Text("Ссылка")},placeholder={Text("Адрес сайта")},singleLine=true,
                         leadingIcon={Icon(Icons.Outlined.Link,null)},trailingIcon={SearchClear(raw){assignments=assignments.copy(sourceLink=null)}},
                         enabled=!busy && authorized(),isError=raw.isNotBlank() && validMaterialSourceUrl(raw)==null,modifier=Modifier.fillMaxWidth().testTag("import_source_link"))
-                    if(raw.isNotBlank() && validMaterialSourceUrl(raw)==null)Text("Укажите ссылку HTTP или HTTPS",color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
+                    if(raw.isNotBlank() && validMaterialSourceUrl(raw)==null)Text("Некорректный адрес",color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
                 }
                 if(assignmentEnabled && finalTags.size>100)ErrorNotice("Вместе с автотегами выбрано больше 100 тегов. Уменьшите количество.")
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
