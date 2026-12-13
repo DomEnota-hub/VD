@@ -72,8 +72,13 @@ class MlViewerRouteTest(unittest.TestCase):
         self.assertIn("if(LocalViewerInActivity.current)content() else ProtectedFullscreenWindow", viewer)
         window = (SRC / "ProtectedFullscreenWindow.kt").read_text(encoding="utf-8")
         self.assertIn("securePolicy = SecureFlagPolicy.Inherit", window)
-        self.assertIn("usePlatformDefaultWidth = true", window)
-        self.assertIn("WindowManager.LayoutParams.MATCH_PARENT", window)
+        # Full-width Compose measurement replaces the competing imperative
+        # window layout. Guard the new owner, full viewport, and inherited security.
+        self.assertIn("usePlatformDefaultWidth = false", window)
+        self.assertIn("Box(Modifier.fillMaxSize()", window)
+        self.assertNotIn(".setLayout(", window)
+        self.assertNotIn("WindowManager.LayoutParams.MATCH_PARENT", window)
+        self.assertIn("decorFitsSystemWindows = !immersive", window)
         activity = (SRC / "MainActivity.kt").read_text(encoding="utf-8")
         self.assertIn("window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)", activity)
         self.assertNotIn("clearFlags(", viewer)
