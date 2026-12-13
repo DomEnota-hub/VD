@@ -15,12 +15,12 @@ permissions:
   contents: read
 jobs:
   archive:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[archive sources 1.1.9]')
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[archive sources 1.1.10]')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
-      SOURCE_SHA: ${{ github.event_name == 'workflow_dispatch' && inputs.source_sha || '25f3015df9c64cd95ca569ed0eed67f5a81354ff' }}
-      APP_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || '1.1.9' }}
+      SOURCE_SHA: ${{ github.event_name == 'workflow_dispatch' && inputs.source_sha || 'c786324234858ecf8bc91e81148144d75239fcbc' }}
+      APP_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || '1.1.10' }}
     steps:
       - name: Validate archive parameters
         run: |
