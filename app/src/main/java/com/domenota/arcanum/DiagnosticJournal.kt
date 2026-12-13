@@ -116,6 +116,7 @@ internal class DiagnosticDisk(private val directory: File, private val maxBytes:
     fun crashDetails(): String? = File(directory, "crash-detail.txt").takeIf { it.isFile && it.length() <= 65536 }?.readText(Charsets.UTF_8)
 
     // Persist only build identity, independently of event rotation and manual clear.
+    @Synchronized fun hasHistory():Boolean=listOf(current,previous,crash).any{it.isFile && it.length()>0L}
     @Synchronized fun noteVersion(version:DiagnosticVersion):DiagnosticVersion? {
         check(directory.isDirectory || directory.mkdirs())
         val marker=File(directory,"last-build.tsv")
@@ -165,9 +166,10 @@ internal class DiagnosticJournal(private val disk: DiagnosticDisk,private val ve
         runCatching{writer.execute{
             synchronized(writeLock){
                 if(epoch.get()==generation)runCatching{
+                    val hadHistory=disk.hasHistory()
                     val previous=disk.noteVersion(version)
-                    if(previous!=null && previous!=version)disk.append(DiagnosticEntry(System.currentTimeMillis(),DiagnosticArea.APP,
-                        DiagnosticEvent.APP_VERSION_CHANGED,value=previous.code.toLong(),total=version.code.toLong(),version=version))
+                    if((previous!=null && previous!=version) || (previous==null && hadHistory))disk.append(DiagnosticEntry(System.currentTimeMillis(),DiagnosticArea.APP,
+                        DiagnosticEvent.APP_VERSION_CHANGED,value=previous?.code?.toLong(),total=version.code.toLong(),version=version))
                 }.onFailure{dropped.incrementAndGet()}
             }
         }}.onFailure{dropped.incrementAndGet()}

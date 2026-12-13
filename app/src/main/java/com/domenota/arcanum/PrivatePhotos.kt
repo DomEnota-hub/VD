@@ -456,8 +456,8 @@ internal fun automaticThumbnailTimes(durationMs:Long?,seed:Int=0):List<Long> {
 /** Full-resolution fallback is forbidden for large or unknown dimensions. */
 internal enum class VideoFrameMethod(val code:Long){SCALED(1),SCALED_SYNC(2),FULL(3),FULL_SYNC(4)}
 internal fun videoFrameAttempts(sdk:Int,width:Int,height:Int,syncOnly:Boolean):List<VideoFrameMethod> = buildList{
-    if(sdk>=27){if(!syncOnly)add(VideoFrameMethod.SCALED);add(VideoFrameMethod.SCALED_SYNC)}
-    if(width>0 && height>0 && width.toLong()*height<=2_500_000L){
-        if(!syncOnly)add(VideoFrameMethod.FULL);add(VideoFrameMethod.FULL_SYNC)
-    }
+    val full=width>0 && height>0 && width.toLong()*height<=2_500_000L
+    if(!syncOnly){if(sdk>=27)add(VideoFrameMethod.SCALED);if(full)add(VideoFrameMethod.FULL)}
+    if(sdk>=27)add(VideoFrameMethod.SCALED_SYNC)
+    if(full)add(VideoFrameMethod.FULL_SYNC)
 }

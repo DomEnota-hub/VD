@@ -86,7 +86,7 @@ internal class SecurityViewModel internal constructor(
     // permits resume; a second user-leave hint is an ordinary departure.
     @MainThread fun suspendForImportDialog(userLeave:Boolean):Boolean{
         val request=importDialog ?: return false
-        if(request.returned || (userLeave && request.suspended) || !access.value.unlocked)return false
+        if((userLeave && (request.suspended || request.returned)) || !access.value.unlocked)return false
         val now=elapsedNow()
         if(now<request.started || now-request.started>=300_000L){invalidateSession();return false}
         request.suspended=true
@@ -98,7 +98,7 @@ internal class SecurityViewModel internal constructor(
         val now=elapsedNow()
         val accepted=request.returned && now>=request.started && now-request.started<300_000L
         clearImportDialog()
-        if(!accepted && request.suspended)invalidateSession()
+        if(!accepted)invalidateSession()
     }
 
     var busy by mutableStateOf(false)

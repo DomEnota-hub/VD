@@ -53,11 +53,14 @@ internal fun randomCoverPosition(duration:Long,current:Long,random:Random=Random
     var coverMenu by remember(item.id){mutableStateOf(false)}
     var retry by remember(item.id){mutableIntStateOf(0)}
     var firstLoadFinished by remember(item.id){mutableStateOf(false)}
+    var samplesFinished by remember(item.id){mutableStateOf(false)}
     val samples=remember(item.id,duration){if(duration>0)List(6){last/5*it+(last%5*it)/5}.distinct() else emptyList()}
     val sampleImages=remember(item.id){mutableStateMapOf<Long,Bitmap>()}
     LaunchedEffect(item.id,samples,firstLoadFinished,retry){
         if(!firstLoadFinished)return@LaunchedEffect
+        samplesFinished=false
         for(t in samples){if(t !in sampleImages)try{requireCatalogAccess(authorized);sampleImages[t]=photos.frame(item,t,160)}catch(c:CancellationException){throw c}catch(_:Exception){};yield()}
+        samplesFinished=true
     }
     LaunchedEffect(position,automatic,retry){
         readyAt=null;error=false;delay(150)
@@ -96,6 +99,7 @@ internal fun randomCoverPosition(duration:Long,current:Long,random:Random=Random
                         sampleImages[t]?.let{Image(it.asImageBitmap(),null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)}
                     }}
                 }
+                if(samplesFinished && sampleImages.size<samples.size && !error)TextButton(onClick={retry++},enabled=!busy){Text("Повторить загрузку кадров")}
                 if(duration>0)AppSlider(position.toFloat(),{choose(it.toLong())},Modifier.fillMaxWidth(),enabled=!busy,valueRange=0f..last.coerceAtLeast(1).toFloat())
                 Row(verticalAlignment=Alignment.CenterVertically){
                     Text(galleryVideoClock(position));Spacer(Modifier.weight(1f))

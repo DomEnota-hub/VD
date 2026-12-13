@@ -29,7 +29,7 @@ internal fun importIssue(state:String,code:String?):Pair<String,String> = when(c
 }
 
 @Composable
-internal fun ImportResultCounts(saved:Int,skipped:Int,failed:Int,retained:Int=0,waiting:Int=0){
+internal fun ImportResultCounts(saved:Int,skipped:Int,failed:Int,retained:Int=0,waiting:Int=0,pendingRemoval:Int=0){
     val green=Color(0xFF519D72);val gold=Color(0xFFC89A42);val red=MaterialTheme.colorScheme.error
     val values=listOf(Triple(saved,"Сохранено",green),Triple(skipped,"Пропущено",gold),Triple(failed,"Ошибки",red))
     Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)){
@@ -42,6 +42,7 @@ internal fun ImportResultCounts(saved:Int,skipped:Int,failed:Int,retained:Int=0,
                 Text(label,Modifier.fillMaxWidth(),style=MaterialTheme.typography.bodySmall,textAlign=TextAlign.Center)
             }}
         }
+        if(pendingRemoval>0)Text("Ожидают удаления: $pendingRemoval",style=MaterialTheme.typography.bodySmall)
         if(retained>0)Text("Исходники сохранены: $retained",style=MaterialTheme.typography.bodySmall)
         if(waiting>0)Text("Ожидают решения: $waiting",style=MaterialTheme.typography.bodySmall)
     }

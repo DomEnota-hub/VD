@@ -74,6 +74,7 @@ internal fun DiagnosticScreen(journal: DiagnosticJournal, authorized: () -> Bool
             area=DiagnosticArea.entries.firstOrNull{it.name==value};limit=100
         }
         val versions=remember(rows){rows.mapNotNull{it.version}.distinct().sortedByDescending{it.code}}
+        LaunchedEffect(versions){if(selectedVersion !in setOf("ALL","UNKNOWN") && versions.none{it.key()==selectedVersion})selectedVersion="ALL"}
         SettingsChoiceRow("Версия",selectedVersion,listOf("ALL" to "Все","UNKNOWN" to "Неизвестна")+
             versions.map{it.key() to "${it.name} (${it.code}) · ${it.commit.take(7)}"},authorized()){selectedVersion=it;limit=100}
         if(operation!=null)TextButton(onClick={operation=null;limit=100}) {Text("Сбросить фильтр операции")}

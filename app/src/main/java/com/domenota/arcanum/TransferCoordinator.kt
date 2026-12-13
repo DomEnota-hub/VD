@@ -66,6 +66,7 @@ internal class TransferCoordinator(
     private val mutableProgress = MutableStateFlow<ImportProgress?>(null)
     val progress = mutableProgress.asStateFlow()
     var onItemFailure:((String,Long)->Unit)?=null
+    private fun recordItemFailure(batch:String,reason:String){runCatching{onItemFailure?.invoke(batch,importDiagnosticReason(reason))}}
 
     private suspend fun requireAccess() {
         currentCoroutineContext().ensureActive()
@@ -197,7 +198,7 @@ internal class TransferCoordinator(
                 // Commit may already have succeeded. Do not rewind or remove anything.
                 if (dao.flagCommittedError(row.id, reason) != 1) throw failure
             }
-            onItemFailure?.invoke(row.batchId,importDiagnosticReason(reason))
+            recordItemFailure(row.batchId,reason)
         } finally {
             mutableProgress.value = null
         }
@@ -248,7 +249,7 @@ internal class TransferCoordinator(
             requireReady(row)
             if (!validFile) {
                 check(dao.flagCommittedError(row.id, "PRIVATE_FILE_UNVERIFIED") == 1)
-                onItemFailure?.invoke(row.batchId,importDiagnosticReason("PRIVATE_FILE_UNVERIFIED"))
+                recordItemFailure(row.batchId,"PRIVATE_FILE_UNVERIFIED")
                 return
             }
             finishCommitted(row)
@@ -259,7 +260,7 @@ internal class TransferCoordinator(
         } catch (_: Exception) {
             requireAccess()
             check(dao.flagCommittedError(row.id, "COMMITTED_CHECK_FAILED") == 1)
-            onItemFailure?.invoke(row.batchId,importDiagnosticReason("COMMITTED_CHECK_FAILED"))
+            recordItemFailure(row.batchId,"COMMITTED_CHECK_FAILED")
         }
     }
 

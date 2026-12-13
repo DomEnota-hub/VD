@@ -302,8 +302,9 @@ internal fun ImportQueueScreen(
                         },"$handled из ${value.totalCount} файлов")
                     }
                 }
+                val pendingRemoval=(value.moveWaitingCount-value.duplicateCount).coerceIn(0,value.retainedCount)
                 ImportResultCounts(value.completedCount+value.retainedCount,value.skippedCount,value.failedCount,
-                    retained=value.retainedCount,waiting=value.duplicateCount)
+                    retained=value.retainedCount-pendingRemoval,waiting=value.duplicateCount,pendingRemoval=pendingRemoval)
                 active?.progress?.let { progress ->
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {

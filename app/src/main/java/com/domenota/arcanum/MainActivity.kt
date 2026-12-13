@@ -245,7 +245,7 @@ class MainActivity : FragmentActivity() {
                         importNotice = null
                     }
                 }
-                SideEffect { applyPrivacy(options, foreground, foreground && route == EntryScreen.CATALOG && security.changeStage == ChangeStage.CLOSED) }
+                SideEffect { applyPrivacy(options, foreground, (!security.hasImportDialog || foreground) && route == EntryScreen.CATALOG && security.changeStage == ChangeStage.CLOSED) }
                 val catalogAvailable=canUseImportUi()
                 LaunchedEffect(catalogAvailable) {
                     arcanum.diagnostics.record(DiagnosticArea.SECURITY,
@@ -347,7 +347,7 @@ class MainActivity : FragmentActivity() {
                                 moveOwner.prepared = null; moveOwner.preparedBatch = emptyList()
                                 moveOwner.resultCode = null; moveOwner.target = null
                                 moveOwner.messageBatch=prepared.item.batchId
-                                moveOwner.message = "Перемещено за этот запрос: $removed · В очереди переноса: ${remaining?.moveWaitingCount ?: 0}"
+                                moveOwner.message = if(removed==entries.size && remaining?.moveWaitingCount==0)null else "Перемещено за этот запрос: $removed · В очереди переноса: ${remaining?.moveWaitingCount ?: 0}"
                             } catch (cancelled: CancellationException) { throw cancelled }
                             catch (_: Exception) {
                                 // The OS result is already consumed; unknown attempts must not replay.
@@ -386,7 +386,7 @@ class MainActivity : FragmentActivity() {
                     // transiently mount a drawer/catalog between PIN and pending import.
                     // Keep the provider outside this wait so its saved navigation survives
                     // ordinary busy operations; active reauthorization owns its dialog.
-                    if (!foreground || (security.busy && security.changeStage == ChangeStage.CLOSED)) {
+                    if ((!foreground && security.hasImportDialog) || (security.busy && security.changeStage == ChangeStage.CLOSED)) {
                         Box(Modifier.fillMaxSize().safeDrawingPadding().testTag("catalog_waiting"),
                             contentAlignment = Alignment.Center) {
                             Text(stringResource(R.string.loading))
@@ -624,7 +624,7 @@ class MainActivity : FragmentActivity() {
                         moveOwner.target=null
                         arcanum.diagnostics.record(DiagnosticArea.MOVE,DiagnosticEvent.MOVE_RESULT,row.batchId,removed.toLong(),total.toLong())
                         moveOwner.messageBatch=row.batchId
-                        moveOwner.message=if(removed==total)"Перемещено: $removed из $total" else "Перемещено: $removed из $total. При неподтверждённом результате проверьте исходник в провайдере. Копии в Аркануме сохранены."
+                        moveOwner.message=if(removed==total)null else "Перемещено: $removed из $total. При неподтверждённом результате проверьте исходник в провайдере. Копии в Аркануме сохранены."
                     }
                     else -> {
                         arcanum.diagnostics.record(DiagnosticArea.MOVE,DiagnosticEvent.MOVE_ROUTE_UNSUPPORTED,row.batchId)
@@ -662,7 +662,7 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun canUseImportUi(): Boolean =
-        ::security.isInitialized && security.foreground && !security.busy &&
+        ::security.isInitialized && security.foreground && !security.hasImportDialog && !security.busy &&
             security.changeStage == ChangeStage.CLOSED &&
             entryScreen(security.access.value, security.setup.value) == EntryScreen.CATALOG
 
@@ -1029,6 +1029,14 @@ class MainActivity : FragmentActivity() {
         expectedPermissionDeparture = false
         security.finishImportDialogResume()
         refreshForeground()
+    }
+
+    override fun onPause(){
+        if(security.suspendForImportDialog(userLeave=false)){
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            departingForBackground=true
+        }
+        super.onPause()
     }
 
     override fun onPostResume() {
