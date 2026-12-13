@@ -48,7 +48,7 @@ class AssignmentDialogLayoutTest {
     @Test fun importFooterReceivesTouchAboveNavigationPortrait() = assertImportFooterTouch()
 
     @Test
-    @Config(qualifiers="ru-land-w731dp-h411dp")
+    @Config(qualifiers="ru-w731dp-h411dp-land")
     fun importFooterReceivesTouchAboveNavigationLandscape() = assertImportFooterTouch()
 
     private fun assertImportFooterTouch() {
