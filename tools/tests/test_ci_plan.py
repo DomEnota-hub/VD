@@ -38,6 +38,8 @@ class CiPlanTest(unittest.TestCase):
         self.assertEqual(("source-links", "all", ["Build", "Core", "App"]), ci_plan.select("workflow_dispatch", requested_tier="source-links"))
         self.assertEqual(("source-links-ui", "all", ["Build", "App"]), ci_plan.select("push", "[ci source-links-ui]"))
         self.assertEqual(("source-links-ui", "all", ["Build", "App"]), ci_plan.select("workflow_dispatch", requested_tier="source-links-ui"))
+        self.assertEqual(("maintenance-110", "all", ["Build", "Core", "App"]), ci_plan.select("push", "[ci maintenance-110]"))
+        self.assertEqual(("maintenance-110", "all", ["Build", "Core", "App"]), ci_plan.select("workflow_dispatch", requested_tier="maintenance-110"))
         for stage in ("Build", "Lint", "Core", "App", "UI"):
             self.assertEqual([stage], ci_plan.select("push", "[ci " + stage.lower() + "]")[2])
         self.assertEqual(("ui", "import-ui", ["UI"]), ci_plan.select("push", "[ci ui-import]"))

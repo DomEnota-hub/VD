@@ -17,8 +17,8 @@ android {
         applicationId = "com.domenota.arcanum"
         minSdk = 26
         targetSdk = 35
-        versionCode = 32
-        versionName = "1.1.9"
+        versionCode = 33
+        versionName = "1.1.10"
         // Owner-approved capability for Arcanum private builds; independent of version metadata.
         buildConfigField("boolean", "CONFIRMED_FILE_OPERATIONS_ENABLED", "true")
         val sourceCommit = providers.environmentVariable("GITHUB_SHA").orNull
@@ -114,6 +114,9 @@ tasks.register("verifyRobolectricSdk") {
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     // Preserve isolation of native/legacy SQLite and Compose harnesses.
     forkEvery = 1
+    // Native Compose rendering needs headroom; one isolated JVM at a time.
+    maxHeapSize = "3g"
+    maxParallelForks = 1
     inputs.property("arcanumTestSuite", arcanumTestSuite)
     filter {
         fun qualified(name: String) = "com.domenota.arcanum.$name"
