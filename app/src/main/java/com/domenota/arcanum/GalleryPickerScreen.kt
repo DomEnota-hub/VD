@@ -497,10 +497,10 @@ internal fun ImportConfirmationDialog(summary: SourceSummary, busy: Boolean,
         })
         return
     }
-    ArcanumAlertDialog(onDismissRequest = { if (!busy) onDismiss() },
+    AssignmentDialog(onDismissRequest = { if (!busy) onDismiss() }, expanded=true,
         title = { Text(stringResource(R.string.import_confirmation)) },
         text = {
-            Column(Modifier.heightIn(max=480.dp).verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(pluralStringResource(R.plurals.material_count, summary.count, summary.count))
                 Text(importSizeText(summary))
                 ImportMode.entries.forEach { option ->
