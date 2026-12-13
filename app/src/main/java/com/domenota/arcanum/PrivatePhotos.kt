@@ -79,12 +79,23 @@ internal class PrivatePhotos(context: Context, private val isAuthorized: () -> B
         else -> throw IllegalArgumentException("Unsupported thumbnail kind")
     }
 
+    private fun <T> withVideoRetriever(file:File,action:(MediaMetadataRetriever)->T):T {
+        val retriever=MediaMetadataRetriever()
+        try {
+            return java.io.FileInputStream(file).use{input->
+                retriever.setDataSource(input.fd)
+                action(retriever)
+            }
+        }finally{retriever.release()}
+    }
+
     private suspend fun automaticVideoThumbnail(file:File,durationMs:Long?,maxSide:Int,seed:Int):Bitmap {
         requireAccess()
         var candidate:Bitmap?=null
         val retriever=MediaMetadataRetriever()
+        val input=try{java.io.FileInputStream(file)}catch(e:Exception){retriever.release();throw e}
         try {
-            java.io.FileInputStream(file).use{retriever.setDataSource(it.fd)}
+            retriever.setDataSource(input.fd)
             val duration=durationMs?.takeIf{it>1L} ?: retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
             // Stable pseudo-random interior frames, bounded to three attempts.
             for(time in automaticThumbnailTimes(duration,seed)) {
@@ -98,7 +109,7 @@ internal class PrivatePhotos(context: Context, private val isAuthorized: () -> B
                 if(candidate?.let{!almostBlack(it)}==true)break
             }
             return requireNotNull(candidate){"VIDEO_THUMBNAIL_UNAVAILABLE"}.also{candidate=null}
-        }finally{candidate?.recycle();retriever.release()}
+        }finally{candidate?.recycle();try{retriever.release()}finally{input.close()}}
     }
     private fun almostBlack(bitmap:Bitmap):Boolean {
         if(bitmap.config==Bitmap.Config.HARDWARE)return false
@@ -110,26 +121,36 @@ internal class PrivatePhotos(context: Context, private val isAuthorized: () -> B
         return dark>=60
     }
 
-    private fun videoThumbnail(file: File,timeMs: Long=0,maxSide: Int=320): Bitmap {
-        val retriever = MediaMetadataRetriever()
-        try {
-            java.io.FileInputStream(file).use { input -> retriever.setDataSource(input.fd) }
-            return retrieverFrame(retriever,timeMs,maxSide,MediaMetadataRetriever.OPTION_CLOSEST)
-        } finally { retriever.release() }
-    }
+    private fun videoThumbnail(file: File,timeMs: Long=0,maxSide: Int=320): Bitmap =
+        withVideoRetriever(file){retrieverFrame(it,timeMs,maxSide,MediaMetadataRetriever.OPTION_CLOSEST)}
+
     private fun retrieverFrame(retriever:MediaMetadataRetriever,timeMs:Long,maxSide:Int,option:Int):Bitmap {
-            val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
-            val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
-            val (w, h) = viewerRenderSize(width, height, maxSide)
-            val timeUs=Math.multiplyExact(timeMs,1000L)
-            val frame = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                retriever.getScaledFrameAtTime(timeUs, option, w, h)
-            } else {
-                // Older API has no bounded decode. Do not allocate an unbounded full frame.
-                require(width.toLong() * height <= 2_500_000L) { "VIDEO_THUMBNAIL_TOO_LARGE" }
-                retriever.getFrameAtTime(timeUs, option)
-            }
-            return requireNotNull(frame) { "VIDEO_THUMBNAIL_UNAVAILABLE" }
+        val width=retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+        val height=retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+        val (w,h)=viewerRenderSize(width,height,maxSide)
+        val timeUs=Math.multiplyExact(timeMs,1000L)
+        val started=android.os.SystemClock.elapsedRealtime()
+        for(method in videoFrameAttempts(Build.VERSION.SDK_INT,width,height,option==MediaMetadataRetriever.OPTION_CLOSEST_SYNC)){
+            val sync=method==VideoFrameMethod.SCALED_SYNC || method==VideoFrameMethod.FULL_SYNC
+            val seek=if(sync)MediaMetadataRetriever.OPTION_CLOSEST_SYNC else option
+            val raw=try{
+                when(method){
+                    VideoFrameMethod.SCALED,VideoFrameMethod.SCALED_SYNC->retriever.getScaledFrameAtTime(timeUs,seek,w,h)
+                    VideoFrameMethod.FULL,VideoFrameMethod.FULL_SYNC->retriever.getFrameAtTime(timeUs,seek)
+                }
+            }catch(c:kotlinx.coroutines.CancellationException){throw c}catch(_:Exception){null}
+            if(raw==null)continue
+            val longest=max(raw.width,raw.height)
+            val result=if(longest>maxSide){
+                try{Bitmap.createScaledBitmap(raw,(raw.width.toDouble()*maxSide/longest).roundToInt().coerceAtLeast(1),
+                    (raw.height.toDouble()*maxSide/longest).roundToInt().coerceAtLeast(1),true)}
+                finally{raw.recycle()}
+            }else raw
+            diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIDEO_FRAME_READY,value=method.code,total=maxSide.toLong(),
+                durationMs=android.os.SystemClock.elapsedRealtime()-started,verbose=true)
+            return result
+        }
+        throw IllegalStateException("VIDEO_THUMBNAIL_UNAVAILABLE")
     }
     private fun key(media: MediaEntity, maxSide: Int = 0) = MessageDigest.getInstance("SHA-256")
          .digest("media-thumbnail-${if(media.kind=="VIDEO")if(media.coverTimeMs==null)"v6" else "v5" else "v4"}|$maxSide|${media.kind}|${media.id}|${media.storageName}|${media.sha256}|${media.sizeBytes}${if(media.kind=="VIDEO")"|${media.coverRevision}|${media.coverTimeMs}" else if(media.kind=="PDF")"|${media.coverRevision}|${media.pdfCoverSpec}" else ""}".toByteArray())
@@ -341,8 +362,17 @@ internal class PrivatePhotos(context: Context, private val isAuthorized: () -> B
     suspend fun frame(media: MediaEntity,timeMs: Long,maxSide: Int=320): Bitmap=withContext(Dispatchers.IO) {
         requireAccess();require(media.kind=="VIDEO" && timeMs>=0 && maxSide in 64..1024)
         decoding.withPermit {
-            val result=videoThumbnail(source(media),timeMs,maxSide)
-            try {requireAccess();result} catch(error: Throwable) {result.recycle();throw error}
+            val started=android.os.SystemClock.elapsedRealtime()
+            try{
+                val result=videoThumbnail(source(media),timeMs,maxSide)
+                try {requireAccess();result} catch(error: Throwable) {result.recycle();throw error}
+            }catch(c:kotlinx.coroutines.CancellationException){throw c}
+            catch(e:Exception){
+                diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIDEO_FRAME_FAILED,
+                    value=when(e){is SecurityException->1L;is java.io.FileNotFoundException->2L;is IllegalArgumentException->3L;is IllegalStateException->4L;else->5L},
+                    total=maxSide.toLong(),durationMs=android.os.SystemClock.elapsedRealtime()-started)
+                throw e
+            }
         }
     }
     /** Only generated cache entries; no traversal of unknown files or links. */
@@ -421,4 +451,13 @@ internal fun automaticThumbnailTimes(durationMs:Long?,seed:Int=0):List<Long> {
         val fraction=1500+(offset+i*2167)%6501
         ((end/10000)*fraction+(end%10000)*fraction/10000).coerceIn(0L,end-1)
     }.distinct()
+}
+
+/** Full-resolution fallback is forbidden for large or unknown dimensions. */
+internal enum class VideoFrameMethod(val code:Long){SCALED(1),SCALED_SYNC(2),FULL(3),FULL_SYNC(4)}
+internal fun videoFrameAttempts(sdk:Int,width:Int,height:Int,syncOnly:Boolean):List<VideoFrameMethod> = buildList{
+    if(sdk>=27){if(!syncOnly)add(VideoFrameMethod.SCALED);add(VideoFrameMethod.SCALED_SYNC)}
+    if(width>0 && height>0 && width.toLong()*height<=2_500_000L){
+        if(!syncOnly)add(VideoFrameMethod.FULL);add(VideoFrameMethod.FULL_SYNC)
+    }
 }

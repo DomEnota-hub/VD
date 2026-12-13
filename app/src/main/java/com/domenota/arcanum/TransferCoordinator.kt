@@ -65,6 +65,7 @@ internal class TransferCoordinator(
 ) {
     private val mutableProgress = MutableStateFlow<ImportProgress?>(null)
     val progress = mutableProgress.asStateFlow()
+    var onItemFailure:((String,Long)->Unit)?=null
 
     private suspend fun requireAccess() {
         currentCoroutineContext().ensureActive()
@@ -196,6 +197,7 @@ internal class TransferCoordinator(
                 // Commit may already have succeeded. Do not rewind or remove anything.
                 if (dao.flagCommittedError(row.id, reason) != 1) throw failure
             }
+            onItemFailure?.invoke(row.batchId,importDiagnosticReason(reason))
         } finally {
             mutableProgress.value = null
         }
@@ -246,6 +248,7 @@ internal class TransferCoordinator(
             requireReady(row)
             if (!validFile) {
                 check(dao.flagCommittedError(row.id, "PRIVATE_FILE_UNVERIFIED") == 1)
+                onItemFailure?.invoke(row.batchId,importDiagnosticReason("PRIVATE_FILE_UNVERIFIED"))
                 return
             }
             finishCommitted(row)
@@ -256,6 +259,7 @@ internal class TransferCoordinator(
         } catch (_: Exception) {
             requireAccess()
             check(dao.flagCommittedError(row.id, "COMMITTED_CHECK_FAILED") == 1)
+            onItemFailure?.invoke(row.batchId,importDiagnosticReason("COMMITTED_CHECK_FAILED"))
         }
     }
 
@@ -280,3 +284,10 @@ internal class TransferCoordinator(
 /** Measured byte delta only; do not count a resumed prefix as freshly copied. */
 internal fun transferRate(bytes:Long,millis:Long):Long? =
     if(bytes<0 || millis<250L)null else (bytes.toDouble()*1000.0/millis).coerceAtMost(Long.MAX_VALUE.toDouble()).toLong()
+
+/** Stable codes only, never raw exception/provider strings. */
+internal fun importDiagnosticReason(reason:String):Long=when(reason){
+    "LOW_SPACE"->1L;"STAGING_SOURCE_CONFLICT"->2L;"SOURCE_PERMISSION"->3L;"SOURCE_UNAVAILABLE"->4L
+    "COPY_OR_VERIFY_FAILED"->5L;"IMPORT_STATE_ERROR"->6L;"PRIVATE_FILE_UNVERIFIED"->7L;"COMMITTED_CHECK_FAILED"->8L
+    else->0L
+}

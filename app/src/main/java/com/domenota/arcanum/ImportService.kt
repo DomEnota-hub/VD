@@ -112,7 +112,9 @@ class ImportService : Service() {
         val coordinator = TransferCoordinator(app.catalog.importDao(), PrivateImportFiles(PrivateFileStore(app)) { row ->
                 originalImportUri(app,row.sourceUri)
             },
-            { app.importRuntime.isActive(command.runId) })
+            { app.importRuntime.isActive(command.runId) }).apply{
+                onItemFailure={batch,reason->app.diagnostics.record(DiagnosticArea.IMPORT,DiagnosticEvent.IMPORT_ITEM_FAILED,batch,value=reason)}
+            }
         val observer = launch { coordinator.progress.collect { app.importRuntime.progress(command.runId, it) } }
         try {
             val policy=ImportPolicyStore(app).read(command.batchId)

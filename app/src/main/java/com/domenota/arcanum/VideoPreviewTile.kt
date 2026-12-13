@@ -80,11 +80,11 @@ internal fun Modifier.videoPreviewGesture(enabled:Boolean,onSwipe:()->Unit):Modi
         }catch(c:TimeoutCancellationException){if(authorized())notices?.show("Подготовка видеопревью заняла слишком много времени",true);finish()}catch(c:CancellationException){throw c}catch(e:VideoPreviewPreparationFailure){
             val message=when(e.stage){
                 VideoPreviewStage.TRANSFER->"Видеопревью недоступно во время переноса файлов"
-                VideoPreviewStage.POWER->"Для подготовки видеопревью отключите энергосбережение"
+                VideoPreviewStage.POWER->"Создание видеопревью приостановлено энергосбережением. Готовые превью доступны."
                 VideoPreviewStage.SPACE->"Недостаточно места для видеопревью"
                 else->"Не удалось подготовить видеопревью"
             }
-            if(authorized())notices?.show(message,true);finish()
+            if(authorized())notices?.show(message,e.stage!=VideoPreviewStage.POWER);finish()
         }catch(_:Exception){if(authorized())notices?.show("Не удалось подготовить видеопревью",true);finish()}
     }
     val file=ready

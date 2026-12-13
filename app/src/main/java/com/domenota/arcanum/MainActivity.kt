@@ -477,7 +477,7 @@ class MainActivity : FragmentActivity() {
                                 onCatalogPermissions = ::requestCatalogPermissions,
                                 onDiagnosticExport = { format ->
                                     if(canUseImportUi()) {
-                                        val name="Arcanum-diagnostics."+format.extension
+                                        val name=diagnosticFileName(format,BuildConfig.VERSION_NAME)
                                         try {
                                             when(format) {
                                                 DiagnosticFormat.MARKDOWN -> diagnosticMarkdown.launch(name)

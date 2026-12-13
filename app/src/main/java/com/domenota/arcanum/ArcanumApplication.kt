@@ -14,7 +14,7 @@ class ArcanumApplication : Application() {
     internal val importRuntime = ImportRuntime(DiagnosticArea.IMPORT) { diagnostics }
     override fun onCreate() {
         super.onCreate()
-        diagnostics.record(DiagnosticArea.APP, DiagnosticEvent.PROCESS_STARTED)
+        diagnostics.startProcess()
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         if (previous != null) Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             diagnostics.markCrash(error, thread == android.os.Looper.getMainLooper().thread)

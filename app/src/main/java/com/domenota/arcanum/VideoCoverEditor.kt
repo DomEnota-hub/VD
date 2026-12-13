@@ -51,18 +51,23 @@ internal fun randomCoverPosition(duration:Long,current:Long,random:Random=Random
     var discard by remember{mutableStateOf(false)}
     var closing by remember{mutableStateOf(false)}
     var coverMenu by remember(item.id){mutableStateOf(false)}
+    var retry by remember(item.id){mutableIntStateOf(0)}
+    var firstLoadFinished by remember(item.id){mutableStateOf(false)}
     val samples=remember(item.id,duration){if(duration>0)List(6){last/5*it+(last%5*it)/5}.distinct() else emptyList()}
     val sampleImages=remember(item.id){mutableStateMapOf<Long,Bitmap>()}
-    LaunchedEffect(item.id,samples){
-        for(t in samples){try{requireCatalogAccess(authorized);sampleImages[t]=photos.frame(item,t,160)}catch(c:CancellationException){throw c}catch(_:Exception){};yield()}
+    LaunchedEffect(item.id,samples,firstLoadFinished,retry){
+        if(!firstLoadFinished)return@LaunchedEffect
+        for(t in samples){if(t !in sampleImages)try{requireCatalogAccess(authorized);sampleImages[t]=photos.frame(item,t,160)}catch(c:CancellationException){throw c}catch(_:Exception){};yield()}
     }
-    LaunchedEffect(position,automatic){
+    LaunchedEffect(position,automatic,retry){
         readyAt=null;error=false;delay(150)
         try{
             requireCatalogAccess(authorized)
-            val decoded=if(automatic)photos.thumbnail(item.copy(coverTimeMs=null,coverRevision=0L),1024) else photos.frame(item,position,1024)
+            val decoded=if(!dirty && item.coverTimeMs!=null)photos.thumbnail(item,1024)
+                else if(automatic)photos.thumbnail(item.copy(coverTimeMs=null,coverRevision=0L),1024) else photos.frame(item,position,1024)
             requireCatalogAccess(authorized);frame=decoded;readyAt=position to automatic
         }catch(c:CancellationException){throw c}catch(_:Exception){error=true}
+        finally{firstLoadFinished=true}
     }
     fun choose(t:Long){position=t.coerceIn(0,last);automatic=false;dirty=true}
     fun close(){if(!busy && !closing){if(dirty)discard=true else{closing=true;onClose()}}}
@@ -83,7 +88,8 @@ internal fun randomCoverPosition(duration:Long,current:Long,random:Random=Random
                     frame?.let{Image(it.asImageBitmap(),null,Modifier.fillMaxSize(),contentScale=ContentScale.Fit)}
                     if(readyAt==null && !error)CircularProgressIndicator()
                 }
-                if(error)ErrorNotice("Не удалось подготовить кадр. Прежняя миниатюра сохранена.")
+                if(error){ErrorNotice("Не удалось подготовить кадр. Прежняя миниатюра сохранена.")
+                    TextButton(onClick={retry++},enabled=!busy){Text("Повторить")}}
                 Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
                     samples.forEach{t->Surface(Modifier.weight(1f).aspectRatio(1.3f).clickable(enabled=!busy){choose(t)},shape=RoundedCornerShape(6.dp),
                         border=if(!automatic && kotlin.math.abs(position-t)<=duration/12)androidx.compose.foundation.BorderStroke(2.dp,MaterialTheme.colorScheme.primary)else null){

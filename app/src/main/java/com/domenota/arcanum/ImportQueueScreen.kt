@@ -232,7 +232,7 @@ internal fun ImportQueueScreen(
         }
         val id = selected
         if(moveNotice!=null && moveNoticeBatch!=null && (id==null || id==moveNoticeBatch) &&
-            !(id==moveNoticeBatch && summaryEpoch===queryEpoch && execution.idle(id) && !moveBusy &&
+            !(id==moveNoticeBatch && summaryEpoch===queryEpoch && execution.idle(moveNoticeBatch) && !moveBusy &&
                 summary?.let{it.totalCount>0 && it.completedCount==it.totalCount}==true))Card(Modifier.fillMaxWidth()) {
             Row(Modifier.padding(10.dp),verticalAlignment=Alignment.CenterVertically) {
                 Text(moveNotice,modifier=Modifier.weight(1f),style=MaterialTheme.typography.bodySmall)

@@ -11,7 +11,8 @@ import java.util.concurrent.atomic.AtomicLong
 internal enum class DiagnosticArea { APP, IMPORT, EXPORT, MOVE, PERMISSION, VIEWER, SECURITY, STORAGE, UI }
 internal enum class DiagnosticLevel { INFO, WARNING, ERROR }
 internal enum class DiagnosticEvent(val level: DiagnosticLevel = DiagnosticLevel.INFO) {
-    PROCESS_STARTED, PROCESS_CRASH(DiagnosticLevel.ERROR),
+    PROCESS_STARTED, APP_VERSION_CHANGED, PROCESS_CRASH(DiagnosticLevel.ERROR),
+    IMPORT_ITEM_FAILED(DiagnosticLevel.WARNING), VIDEO_FRAME_READY, VIDEO_FRAME_FAILED(DiagnosticLevel.WARNING), VIDEO_PREVIEW_DEFERRED(DiagnosticLevel.WARNING),
     PURGE_STARTED, PURGE_FINISHED, PURGE_FAILED(DiagnosticLevel.ERROR), MOVE_ROUTE_UNSUPPORTED(DiagnosticLevel.WARNING), VIEWER_MOUNT, VIEWER_UNMOUNT, PLAYER_ATTACH, PLAYER_RELEASE, UI_ACTION_FAILED(DiagnosticLevel.ERROR),
     RUN_STARTED, RUN_FINISHED, STOP_REQUESTED, RUN_FAILED(DiagnosticLevel.ERROR),
     COPY_PROGRESS, COPY_VERIFYING, COPY_VERIFIED, POLICY_SKIP, POLICY_KEEP_BOTH, POLICY_ASK,
@@ -33,22 +34,35 @@ internal enum class DiagnosticEvent(val level: DiagnosticLevel = DiagnosticLevel
 /** Fixed event vocabulary, opaque generated UUIDs and numbers only.
  * Never accept a raw exception, URI, media name, source path or user-entered text.
  */
+internal data class DiagnosticVersion(val name:String,val code:Int,val commit:String) {
+    init {
+        require(name.matches(Regex("[A-Za-z0-9._-]{1,64}")) && code>0)
+        require(commit.matches(Regex("[A-Za-z0-9._-]{1,64}")))
+    }
+    fun key()="$name:$code:$commit"
+    companion object {
+        fun current()=DiagnosticVersion(BuildConfig.VERSION_NAME,BuildConfig.VERSION_CODE,
+            BuildConfig.SOURCE_COMMIT.takeIf{it.matches(Regex("[A-Za-z0-9._-]{1,64}"))} ?: "unknown")
+    }
+}
+
 internal data class DiagnosticEntry(
     val time: Long, val area: DiagnosticArea, val event: DiagnosticEvent,
     val operation: UUID? = null, val value: Long? = null, val total: Long? = null,
-    val durationMs: Long? = null
+    val durationMs: Long? = null, val version:DiagnosticVersion?=null
 ) {
     fun encode(): String = listOf(time, area.name, event.name, operation ?: "-",
-        value ?: "-", total ?: "-", durationMs ?: "-").joinToString("\t")
+        value ?: "-", total ?: "-", durationMs ?: "-", version?.name ?: "-", version?.code ?: "-", version?.commit ?: "-").joinToString("\t")
     companion object {
         fun decode(line: String): DiagnosticEntry? = runCatching {
             val p = line.split('\t')
-            require(p.size == 7)
+            require(p.size == 7 || p.size == 10)
+            val version=if(p.size==10 && p[7]!="-")DiagnosticVersion(p[7],p[8].toInt(),p[9]) else null
             DiagnosticEntry(p[0].toLong(), DiagnosticArea.valueOf(p[1]), DiagnosticEvent.valueOf(p[2]),
                 p[3].takeUnless { it == "-" }?.let(UUID::fromString),
                 p[4].takeUnless { it == "-" }?.toLong(),
                 p[5].takeUnless { it == "-" }?.toLong(),
-                p[6].takeUnless { it == "-" }?.toLong())
+                p[6].takeUnless { it == "-" }?.toLong(),version)
         }.getOrNull()
     }
 }
@@ -72,9 +86,9 @@ internal class DiagnosticDisk(private val directory: File, private val maxBytes:
     }
 
     /** Tiny independent record; never wait for the background log queue on a crash. */
-    fun markCrash(now: Long) {
+    fun markCrash(now: Long,version:DiagnosticVersion?=null) {
         if (!directory.isDirectory && !directory.mkdirs()) return
-        val payload = (DiagnosticEntry(now, DiagnosticArea.APP, DiagnosticEvent.PROCESS_CRASH).encode() + "\n")
+        val payload = (DiagnosticEntry(now, DiagnosticArea.APP, DiagnosticEvent.PROCESS_CRASH,version=version).encode() + "\n")
             .toByteArray(Charsets.UTF_8)
         FileOutputStream(crash, false).use { it.write(payload); it.fd.sync() }
     }
@@ -101,6 +115,25 @@ internal class DiagnosticDisk(private val directory: File, private val maxBytes:
 
     fun crashDetails(): String? = File(directory, "crash-detail.txt").takeIf { it.isFile && it.length() <= 65536 }?.readText(Charsets.UTF_8)
 
+    // Persist only build identity, independently of event rotation and manual clear.
+    @Synchronized fun noteVersion(version:DiagnosticVersion):DiagnosticVersion? {
+        check(directory.isDirectory || directory.mkdirs())
+        val marker=File(directory,"last-build.tsv")
+        val previous=runCatching{
+            if(!marker.isFile || marker.length()>256L)null else marker.readText().trim().split('\t').let{
+                require(it.size==3);DiagnosticVersion(it[0],it[1].toInt(),it[2])
+            }
+        }.getOrNull()
+        if(previous!=version){
+            val temp=File(directory,"last-build.tmp")
+            try{
+                FileOutputStream(temp,false).use{it.write(listOf(version.name,version.code,version.commit).joinToString("\t").toByteArray(Charsets.UTF_8));it.fd.sync()}
+                java.nio.file.Files.move(temp.toPath(),marker.toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            }finally{temp.delete()}
+        }
+        return previous
+    }
+
     fun readExtended(): Boolean = File(directory, "extended").isFile
     fun writeExtended(value: Boolean) {
         val marker = File(directory, "extended")
@@ -114,7 +147,7 @@ internal class DiagnosticDisk(private val directory: File, private val maxBytes:
 /** Bounded asynchronous recording. Dropped events are counted; logging failure never
  * changes authorization, transfer outcomes or the ability to keep an original.
  */
-internal class DiagnosticJournal(private val disk: DiagnosticDisk) {
+internal class DiagnosticJournal(private val disk: DiagnosticDisk,private val version:DiagnosticVersion=DiagnosticVersion.current()) {
     private val sessionId = UUID.randomUUID()
     private val breadcrumbs = java.util.concurrent.atomic.AtomicReference<List<DiagnosticEntry>>(emptyList())
     private val dropped = AtomicLong(0)
@@ -126,11 +159,26 @@ internal class DiagnosticJournal(private val disk: DiagnosticDisk) {
     @Volatile var extended: Boolean = runCatching { disk.readExtended() }.getOrDefault(false)
         private set
 
+    fun startProcess(){
+        // Queue on the same writer so the transition precedes PROCESS_STARTED.
+        val generation=epoch.get()
+        runCatching{writer.execute{
+            synchronized(writeLock){
+                if(epoch.get()==generation)runCatching{
+                    val previous=disk.noteVersion(version)
+                    if(previous!=null && previous!=version)disk.append(DiagnosticEntry(System.currentTimeMillis(),DiagnosticArea.APP,
+                        DiagnosticEvent.APP_VERSION_CHANGED,value=previous.code.toLong(),total=version.code.toLong(),version=version))
+                }.onFailure{dropped.incrementAndGet()}
+            }
+        }}.onFailure{dropped.incrementAndGet()}
+        record(DiagnosticArea.APP,DiagnosticEvent.PROCESS_STARTED)
+    }
+
     fun record(area: DiagnosticArea, event: DiagnosticEvent, batch: String? = null,
         value: Long? = null, total: Long? = null, durationMs: Long? = null, verbose: Boolean = false) {
         if (verbose && !extended) return
         val operation = batch?.let { runCatching { UUID.fromString(it) }.getOrNull() }
-        val entry = DiagnosticEntry(System.currentTimeMillis(), area, event, operation, value, total, durationMs)
+        val entry = DiagnosticEntry(System.currentTimeMillis(), area, event, operation, value, total, durationMs,version)
         breadcrumbs.updateAndGet { (it + entry).takeLast(48) }
         val generation = epoch.get()
         runCatching { writer.execute {
@@ -147,7 +195,7 @@ internal class DiagnosticJournal(private val disk: DiagnosticDisk) {
     fun clear() = synchronized(writeLock) { epoch.incrementAndGet(); disk.clear(); breadcrumbs.set(emptyList()); dropped.set(0); Unit }
     fun crashDetails(): String? = runCatching { disk.crashDetails() }.getOrNull()
     fun markCrash(error: Throwable? = null, mainThread: Boolean = false) {
-        runCatching { disk.markCrash(System.currentTimeMillis()) }
+        runCatching { disk.markCrash(System.currentTimeMillis(),version) }
         if(error == null)return
         runCatching {
             val safe = Regex("[A-Za-z0-9_.$<>-]{1,240}")

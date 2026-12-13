@@ -25,6 +25,7 @@ internal fun DiagnosticScreen(journal: DiagnosticJournal, authorized: () -> Bool
     var extended by remember(journal) { mutableStateOf(journal.extended) }
     var errors by remember { mutableStateOf(false) }
     var area by remember {mutableStateOf<DiagnosticArea?>(null)}
+    var selectedVersion by remember {mutableStateOf("ALL")}
     var operation by remember {mutableStateOf<java.util.UUID?>(null)}
     var limit by remember {mutableIntStateOf(100)}
     var clear by remember { mutableStateOf(false) }
@@ -72,8 +73,12 @@ internal fun DiagnosticScreen(journal: DiagnosticJournal, authorized: () -> Bool
         SettingsChoiceRow("Подсистема",area?.name ?: "ALL",listOf("ALL" to "Все")+DiagnosticArea.entries.map{it.name to diagnosticAreaLabel(it)},authorized()) { value ->
             area=DiagnosticArea.entries.firstOrNull{it.name==value};limit=100
         }
+        val versions=remember(rows){rows.mapNotNull{it.version}.distinct().sortedByDescending{it.code}}
+        SettingsChoiceRow("Версия",selectedVersion,listOf("ALL" to "Все","UNKNOWN" to "Неизвестна")+
+            versions.map{it.key() to "${it.name} (${it.code}) · ${it.commit.take(7)}"},authorized()){selectedVersion=it;limit=100}
         if(operation!=null)TextButton(onClick={operation=null;limit=100}) {Text("Сбросить фильтр операции")}
-        val filtered=rows.filter {(!errors || it.event.level!=DiagnosticLevel.INFO) && (area==null || it.area==area) && (operation==null || it.operation==operation)}
+        val filtered=rows.filter {(!errors || it.event.level!=DiagnosticLevel.INFO) && (area==null || it.area==area) && (operation==null || it.operation==operation) &&
+            (selectedVersion=="ALL" || (selectedVersion=="UNKNOWN" && it.version==null) || it.version?.key()==selectedVersion)}
         if (dropped > 0) ErrorNotice("Пропущено записей: $dropped")
         if (failed) ErrorNotice("Журнал недоступен")
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -83,6 +88,7 @@ internal fun DiagnosticScreen(journal: DiagnosticJournal, authorized: () -> Bool
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(row.area.name + " · " + SimpleDateFormat("HH:mm:ss.SSS", Locale.ROOT).format(Date(row.time)),
                             style = MaterialTheme.typography.labelSmall)
+                        Text(row.version?.let{"${it.name} (${it.code})"} ?: "Версия неизвестна",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(row.event.name, color = when (row.event.level) {
                             DiagnosticLevel.ERROR -> MaterialTheme.colorScheme.error
                             DiagnosticLevel.WARNING -> MaterialTheme.colorScheme.primary
@@ -101,7 +107,7 @@ internal fun DiagnosticScreen(journal: DiagnosticJournal, authorized: () -> Bool
     }
     if(export && onExport!=null)ArcanumAlertDialog(onDismissRequest={export=false},title={Text("Экспорт диагностики")},
         text={Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
-            Text("Отчёт содержит диагностические события, версию и модель устройства. Выберите место сохранения.")
+            Text("Отчёт содержит все сохранённые события с их версиями и модель устройства. Фильтры экрана не ограничивают экспорт.")
             OutlinedButton(onClick={export=false;if(authorized())onExport(DiagnosticFormat.MARKDOWN)},
                 modifier=Modifier.fillMaxWidth()){Text("Markdown (.md)")}
             OutlinedButton(onClick={export=false;if(authorized())onExport(DiagnosticFormat.JSON)},

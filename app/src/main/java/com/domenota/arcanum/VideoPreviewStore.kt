@@ -195,7 +195,8 @@ internal object VideoPreviewStore {
         }catch(e:CancellationException){
             journal?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIDEO_PREVIEW_CANCELLED,value=stage.code);throw e
         }catch(e:Exception){
-            journal?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIDEO_PREVIEW_FAILED,value=stage.code,total=(e as? ExportException)?.errorCode?.toLong(),durationMs=android.os.SystemClock.elapsedRealtime()-started);throw VideoPreviewPreparationFailure(stage,e)
+            journal?.record(DiagnosticArea.VIEWER,if(stage==VideoPreviewStage.POWER)DiagnosticEvent.VIDEO_PREVIEW_DEFERRED else DiagnosticEvent.VIDEO_PREVIEW_FAILED,
+                value=stage.code,total=(e as? ExportException)?.errorCode?.toLong(),durationMs=android.os.SystemClock.elapsedRealtime()-started);throw VideoPreviewPreparationFailure(stage,e)
         }finally{if(transferLocked)TransferCoordinator.consumer.unlock()}
     }
 }
