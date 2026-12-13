@@ -54,6 +54,53 @@ internal class SecurityViewModel internal constructor(
     private var pending: Pending? = null
     private var autoAttemptToken: Long? = null
     private var permissionInFlight = false
+    // Process-local, single-use handoff for a specific app-initiated Android result.
+    private data class ImportDialog(val kind: String,val started: Long,var suspended:Boolean=false,var returned:Boolean=false)
+    private var importDialog:ImportDialog?=null
+    private var importDialogTimeout:Job?=null
+    val hasImportDialog:Boolean get()=importDialog!=null
+    @MainThread fun beginImportDialog(kind:String):Boolean {
+        if(importDialog!=null || !foreground || busy || changeStage!=ChangeStage.CLOSED || route()!=EntryScreen.CATALOG)return false
+        val request=ImportDialog(kind,elapsedNow())
+        importDialog=request
+        importDialogTimeout=viewModelScope.launch {
+            delay(300_000L)
+            if(importDialog===request)invalidateSession()
+        }
+        return true
+    }
+    private fun clearImportDialog(){
+        importDialog=null;importDialogTimeout?.cancel();importDialogTimeout=null
+    }
+    @MainThread fun importDialogResult(kind:String){
+        val request=importDialog ?: return
+        if(request.kind!=kind)return
+        if(!request.suspended)clearImportDialog() else request.returned=true
+    }
+    @MainThread fun cancelImportDialog(kind:String){
+        if(importDialog?.kind==kind){
+            if(importDialog?.suspended==true)invalidateSession() else clearImportDialog()
+        }
+    }
+    // A user-leave hint may be followed by onStop. Only the matching result
+    // permits resume; a second user-leave hint is an ordinary departure.
+    @MainThread fun suspendForImportDialog(userLeave:Boolean):Boolean{
+        val request=importDialog ?: return false
+        if(request.returned || (userLeave && request.suspended) || !access.value.unlocked)return false
+        val now=elapsedNow()
+        if(now<request.started || now-request.started>=300_000L){invalidateSession();return false}
+        request.suspended=true
+        foreground=false
+        return true
+    }
+    @MainThread fun finishImportDialogResume(){
+        val request=importDialog ?: return
+        val now=elapsedNow()
+        val accepted=request.returned && now>=request.started && now-request.started<300_000L
+        clearImportDialog()
+        if(!accepted && request.suspended)invalidateSession()
+    }
+
     var busy by mutableStateOf(false)
         private set
     var error by mutableStateOf<String?>(null)
@@ -110,6 +157,7 @@ internal class SecurityViewModel internal constructor(
 
     /** Ordinary backgrounding: revoke transient authentication immediately, then apply timer. */
     @MainThread fun leaveForeground(): Boolean {
+        clearImportDialog()
         foreground = false
         if (stoppedAt != null) return promptCancelling
         val now = elapsedNow()
@@ -137,6 +185,7 @@ internal class SecurityViewModel internal constructor(
 
     /** Invalidate kernel challenges before requesting cancellation of the system prompt. */
     @MainThread fun invalidateSession(): Boolean {
+        clearImportDialog()
         timeoutJob?.cancel()
         timeoutJob = null
         operationGeneration++

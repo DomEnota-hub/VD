@@ -110,12 +110,14 @@ class MainActivity : FragmentActivity() {
         security.permissionsEnded()
     }
     private val galleryPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        security.importDialogResult("gallery_permission")
         expectedPermissionDeparture = false
         galleryPermissionRevision++
         arcanum.diagnostics.record(DiagnosticArea.PERMISSION,DiagnosticEvent.PERMISSION_GRANTED,value=result.values.count{it}.toLong(),total=result.size.toLong())
         if(result.values.any{!it})arcanum.diagnostics.record(DiagnosticArea.PERMISSION,DiagnosticEvent.PERMISSION_DENIED,value=result.values.count{!it}.toLong(),total=result.size.toLong())
     }
     private val catalogPermissionLauncher=registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){result->
+        security.importDialogResult("catalog_permission")
         expectedPermissionDeparture=false
         galleryPermissionRevision++
         arcanum.diagnostics.record(DiagnosticArea.PERMISSION,DiagnosticEvent.PERMISSION_GRANTED,
@@ -132,18 +134,22 @@ class MainActivity : FragmentActivity() {
         if(catalogPermissionStep in 4..5)catalogPermissionStep++
     }
     private val regrantLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        security.importDialogResult("regrant")
         regrantInbox.receive(if (result.resultCode == Activity.RESULT_OK) result.data else null)
     }
     private val moveSystemLauncher = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        security.importDialogResult("move_system")
         moveOwner.deliver(result.resultCode) // Opaque until PIN/foreground reauthorization.
     }
     private val moveWriteLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        security.importDialogResult("move_write")
         if (result.resultCode == Activity.RESULT_OK) moveOwner.writeResult = result.data
     }
     private val exportFolderLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) exportInbox.receive(result.data)
     }
     private val documentLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        security.importDialogResult("documents")
         // Only store an opaque result; no source query, file read or enqueue before unlock.
         if (result.resultCode == Activity.RESULT_OK) {
             val payload = result.data
@@ -154,6 +160,7 @@ class MainActivity : FragmentActivity() {
     }
 
     private val additionalDocumentLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        security.importDialogResult("additional_documents")
         importInbox.finishAdditionalDocuments(if (result.resultCode == Activity.RESULT_OK) result.data else null)
     }
 
@@ -238,7 +245,7 @@ class MainActivity : FragmentActivity() {
                         importNotice = null
                     }
                 }
-                SideEffect { applyPrivacy(options, foreground, route == EntryScreen.CATALOG && security.changeStage == ChangeStage.CLOSED) }
+                SideEffect { applyPrivacy(options, foreground, foreground && route == EntryScreen.CATALOG && security.changeStage == ChangeStage.CLOSED) }
                 val catalogAvailable=canUseImportUi()
                 LaunchedEffect(catalogAvailable) {
                     arcanum.diagnostics.record(DiagnosticArea.SECURITY,
@@ -308,7 +315,7 @@ class MainActivity : FragmentActivity() {
                     }
                 }
                 LaunchedEffect(route, foreground, security.busy, security.changeStage, moveOwner.resultCode) {
-                    if (!canUseImportUi()) {moveOwner.autoBatch=null;moveOwner.job?.cancel()}
+                    if (!canUseImportUi() && !security.hasImportDialog) {moveOwner.autoBatch=null;moveOwner.job?.cancel()}
                     if (canUseImportUi()) {
                         if (!moveOwner.reconciled && !moveOwner.busy && moveOwner.prepared == null) {
                             TransferCoordinator.consumer.withLock {
@@ -379,7 +386,7 @@ class MainActivity : FragmentActivity() {
                     // transiently mount a drawer/catalog between PIN and pending import.
                     // Keep the provider outside this wait so its saved navigation survives
                     // ordinary busy operations; active reauthorization owns its dialog.
-                    if (security.busy && security.changeStage == ChangeStage.CLOSED) {
+                    if (!foreground || (security.busy && security.changeStage == ChangeStage.CLOSED)) {
                         Box(Modifier.fillMaxSize().safeDrawingPadding().testTag("catalog_waiting"),
                             contentAlignment = Alignment.Center) {
                             Text(stringResource(R.string.loading))
@@ -554,12 +561,12 @@ class MainActivity : FragmentActivity() {
             moveOwner.message = "Этот источник не предоставляет поддерживаемый точный доступ для переноса. Оригинал сохранён."
             return
         }
-        moveWriteLauncher.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+        try {launchImportDialog("move_write"){moveWriteLauncher.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE); type = row.mimeType
             putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
                 Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
-        })
+        })}}catch(_:Exception){moveOwner.message="Не удалось открыть выбор исходника. Оригинал сохранён."}
     }
 
     private fun confirmMove() {
@@ -589,7 +596,7 @@ class MainActivity : FragmentActivity() {
                         moveOwner.preparedBatch = pending.prepared
                         moveOwner.prepared = pending.prepared.first()
                         moveOwner.progress=MoveProgress(row.batchId,"Ожидание разрешения Android",0,0)
-                        moveSystemLauncher.launch(IntentSenderRequest.Builder(pending.request.intentSender).build())
+                        launchImportDialog("move_system"){moveSystemLauncher.launch(IntentSenderRequest.Builder(pending.request.intentSender).build())}
                         requestHandedOff=true
                     }
                     supportedMoveDocument(this@MainActivity,uri) -> {
@@ -649,6 +656,11 @@ class MainActivity : FragmentActivity() {
         moveOwner.autoBatch=null
     }
 
+    private fun launchImportDialog(kind:String,launch:()->Unit){
+        check(canUseImportUi() && security.beginImportDialog(kind)){"IMPORT_DIALOG_UNAVAILABLE"}
+        try {launch()}catch(error:Exception){security.cancelImportDialog(kind);throw error}
+    }
+
     private fun canUseImportUi(): Boolean =
         ::security.isInitialized && security.foreground && !security.busy &&
             security.changeStage == ChangeStage.CLOSED &&
@@ -656,6 +668,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if(security.hasImportDialog)security.invalidateSession()
         receiveShare(intent)
     }
 
@@ -675,7 +688,7 @@ class MainActivity : FragmentActivity() {
     private fun requestOriginalMedia() {
         if(!canUseImportUi() || Build.VERSION.SDK_INT<29)return
         expectedPermissionDeparture=true
-        try {galleryPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_MEDIA_LOCATION))}
+        try {launchImportDialog("gallery_permission"){galleryPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_MEDIA_LOCATION))}}
         catch(_: Exception){expectedPermissionDeparture=false;importNotice=R.string.import_picker_failed}
     }
 
@@ -693,7 +706,7 @@ class MainActivity : FragmentActivity() {
         fun request(permissions:List<String>) {
             if(permissions.isEmpty()){catalogPermissionStep++;return}
             catalogPermissionInFlight=true;expectedPermissionDeparture=true
-            catalogPermissionLauncher.launch(permissions.toTypedArray())
+            launchImportDialog("catalog_permission"){catalogPermissionLauncher.launch(permissions.toTypedArray())}
         }
         fun settings(intent:Intent) {
             catalogPermissionInFlight=true;expectedPermissionDeparture=true
@@ -734,7 +747,7 @@ class MainActivity : FragmentActivity() {
             if (Build.VERSION.SDK_INT >= 34) add(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
         } else listOf(Manifest.permission.READ_EXTERNAL_STORAGE)
         expectedPermissionDeparture = true
-        try { galleryPermissionLauncher.launch(permissions.toTypedArray()) }
+        try { launchImportDialog("gallery_permission"){galleryPermissionLauncher.launch(permissions.toTypedArray())} }
         catch (_: Exception) {
             expectedPermissionDeparture = false
             importNotice = R.string.import_picker_failed
@@ -760,16 +773,15 @@ class MainActivity : FragmentActivity() {
     private fun openDocuments() {
         if (!canUseImportUi() || importInbox.hasPending) return
         importNotice = null
-        // SAF is an external Activity: the ordinary background/lock policy stays intact.
-        // On return the opaque result is shown only after a fresh authorized foreground.
-        try { documentLauncher.launch(documentPickerIntent(allowMoveWrite=TransferAcceptance.EXTERNAL_SOURCE_REMOVAL)) }
+        // Only this matching system result can resume the existing foreground session.
+        try { launchImportDialog("documents"){documentLauncher.launch(documentPickerIntent(allowMoveWrite=TransferAcceptance.EXTERNAL_SOURCE_REMOVAL))} }
         catch (_: Exception) { importNotice = R.string.import_picker_failed }
     }
 
     private fun openAdditionalDocuments(requestId: String): Boolean {
         if (!importInbox.beginAdditionalDocuments(requestId, ::canUseImportUi)) return false
         return try {
-            additionalDocumentLauncher.launch(documentPickerIntent(allowMoveWrite=TransferAcceptance.EXTERNAL_SOURCE_REMOVAL))
+            launchImportDialog("additional_documents"){additionalDocumentLauncher.launch(documentPickerIntent(allowMoveWrite=TransferAcceptance.EXTERNAL_SOURCE_REMOVAL))}
             true
         } catch (_: Exception) {
             importInbox.finishAdditionalDocuments(null)
@@ -886,10 +898,10 @@ class MainActivity : FragmentActivity() {
         queueBatch = item.batchId
         queueOpen = true
         try {
-            regrantLauncher.launch(documentPickerIntent().apply {
+            launchImportDialog("regrant"){regrantLauncher.launch(documentPickerIntent().apply {
                 type = item.mimeType
                 putExtra(Intent.EXTRA_ALLOW_MULTIPLE, false)
-            })
+            })}
         } catch (_: Exception) {
             regrantInbox.clear()
             importNotice = R.string.import_picker_failed
@@ -1008,13 +1020,14 @@ class MainActivity : FragmentActivity() {
 
     override fun onStart() {
         super.onStart()
-        refreshForeground()
+        if(!security.hasImportDialog)refreshForeground()
     }
 
     override fun onResume() {
         super.onResume()
         departingForBackground = false
         expectedPermissionDeparture = false
+        security.finishImportDialogResume()
         refreshForeground()
     }
 
@@ -1026,6 +1039,12 @@ class MainActivity : FragmentActivity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
+        if(security.suspendForImportDialog(userLeave=true)){
+            expectedPermissionDeparture=false
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            departingForBackground=true
+            return
+        }
         // Android also sets userLeaving for our own permission Activity.
         // Consume only its expected launch; a later HOME still follows the gate.
         if (expectedPermissionDeparture) {
@@ -1055,7 +1074,8 @@ class MainActivity : FragmentActivity() {
         expectedPermissionDeparture = false
         // Rotation retains the VM. A prior user-leave hint keeps the original
         // deadline: leaveForeground is idempotent until the next resume.
-        if (!isChangingConfigurations) leaveForeground()
+        if (!isChangingConfigurations && !security.suspendForImportDialog(userLeave=false)) leaveForeground()
+        else if(security.hasImportDialog)window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         super.onStop()
     }
 

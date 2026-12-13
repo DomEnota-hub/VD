@@ -17,6 +17,7 @@ import com.domenota.arcanum.database.*
 
 private fun OrganizationIssue.label()=when(this){
     OrganizationIssue.WITHOUT_TAGS->"Без тегов"
+    OrganizationIssue.WITHOUT_PEOPLE->"Без актёров"
     OrganizationIssue.WITHOUT_CATEGORY->"Без категории"
     OrganizationIssue.DUPLICATES->"Возможные дубликаты"
     OrganizationIssue.INCOMPLETE->"Без названия"
@@ -68,6 +69,7 @@ internal fun OrganizationHub(catalog:CatalogDatabase,authorized:()->Boolean,modi
                         Box(Modifier.size(40.dp),contentAlignment=Alignment.Center){
                             Icon(when(entry){
                                 OrganizationIssue.WITHOUT_TAGS->ArcanumTagIcon
+                                OrganizationIssue.WITHOUT_PEOPLE->Icons.Outlined.People
                                 OrganizationIssue.WITHOUT_CATEGORY->Icons.Outlined.Folder
                                 OrganizationIssue.DUPLICATES->Icons.Outlined.ContentCopy
                                 OrganizationIssue.INCOMPLETE->Icons.Outlined.Description

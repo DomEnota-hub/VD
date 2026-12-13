@@ -231,7 +231,9 @@ internal fun ImportQueueScreen(
             CatalogAction(Icons.Outlined.Refresh,stringResource(R.string.import_retry)){error=false;revision++}
         }
         val id = selected
-        if(moveNotice!=null && moveNoticeBatch!=null && (id==null || id==moveNoticeBatch))Card(Modifier.fillMaxWidth()) {
+        if(moveNotice!=null && moveNoticeBatch!=null && (id==null || id==moveNoticeBatch) &&
+            !(id==moveNoticeBatch && summaryEpoch===queryEpoch && execution.idle(id) && !moveBusy &&
+                summary?.let{it.totalCount>0 && it.completedCount==it.totalCount}==true))Card(Modifier.fillMaxWidth()) {
             Row(Modifier.padding(10.dp),verticalAlignment=Alignment.CenterVertically) {
                 Text(moveNotice,modifier=Modifier.weight(1f),style=MaterialTheme.typography.bodySmall)
                 CatalogAction(Icons.Outlined.Close,"Закрыть итог",onClick=onDismissMoveNotice)
@@ -300,17 +302,8 @@ internal fun ImportQueueScreen(
                         },"$handled из ${value.totalCount} файлов")
                     }
                 }
-                val statuses=buildList {
-                    if(value.mode=="MOVE")add("Перемещено: ${value.completedCount}")
-                    else add("Сохранено: ${value.completedCount}")
-                    if(value.retainedCount>0)add("Исходники сохранены: ${value.retainedCount}")
-                    if(value.failedCount>0)add("Ошибки: ${value.failedCount}")
-                    if(value.duplicateCount>0)add("Ожидают решения: ${value.duplicateCount}")
-                }
-                if(settled && handled==value.totalCount && value.totalCount>0){
-                    ImportResultCounts(value.completedCount+value.retainedCount,value.skippedCount,value.failedCount)
-                    if(value.retainedCount>0)Text("Исходники сохранены: ${value.retainedCount}",style=MaterialTheme.typography.bodySmall)
-                }else Text(statuses.joinToString(" · "),style=MaterialTheme.typography.bodySmall)
+                ImportResultCounts(value.completedCount+value.retainedCount,value.skippedCount,value.failedCount,
+                    retained=value.retainedCount,waiting=value.duplicateCount)
                 active?.progress?.let { progress ->
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
@@ -326,7 +319,6 @@ internal fun ImportQueueScreen(
                         }
                     }
                 }
-                if(value.skippedCount>0 && !(settled && handled==value.totalCount))Text("Пропущено: ${value.skippedCount}",style=MaterialTheme.typography.bodySmall)
                 if (value.unknownSizeCount > 0) Text(stringResource(R.string.import_unknown_count, value.unknownSizeCount))
                 if (value.runState == "PAUSED") Text(stringResource(R.string.import_paused))
                 val work = value.queuedCount + value.copyingCount + value.verifiedCount + value.committedCount

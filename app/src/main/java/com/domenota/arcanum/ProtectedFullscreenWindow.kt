@@ -2,9 +2,7 @@ package com.domenota.arcanum
 
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
-import android.view.WindowManager
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,7 +25,7 @@ internal fun ProtectedFullscreenWindow(
     content: @Composable () -> Unit
 ) {
     Dialog(onDismissRequest = onDismissRequest, properties = DialogProperties(
-        usePlatformDefaultWidth = true,
+        usePlatformDefaultWidth = false,
         decorFitsSystemWindows = !immersive,
         securePolicy = SecureFlagPolicy.Inherit
     )) {
@@ -37,13 +35,8 @@ internal fun ProtectedFullscreenWindow(
             if(immersive) window?.setBackgroundDrawable(ColorDrawable(Color.BLACK))
             onDispose { }
         }
-        SideEffect {
-            if (window != null) {
-                if (window.attributes.width != WindowManager.LayoutParams.MATCH_PARENT ||
-                    window.attributes.height != WindowManager.LayoutParams.MATCH_PARENT)
-                    window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
-            }
-        }
+        // Compose is the sole owner of window measurement. Do not call setLayout
+        // from recomposition: the IME and the dialog previously fought over height.
         Box(Modifier.fillMaxSize().onSizeChanged { size ->
             diagnostics?.record(DiagnosticArea.UI,DiagnosticEvent.WINDOW_BOUNDS,value=size.width.toLong(),total=size.height.toLong(),verbose=true)
         }) { content() }
