@@ -44,6 +44,55 @@ class AssignmentDialogLayoutTest {
         } finally { db.close() }
     }
 
+
+    @Test fun importFooterReceivesTouchAboveNavigationPortrait() = assertImportFooterTouch()
+
+    @Test
+    @Config(qualifiers="ru-land-w731dp-h411dp")
+    fun importFooterReceivesTouchAboveNavigationLandscape() = assertImportFooterTouch()
+
+    private fun assertImportFooterTouch() {
+        var confirmed = false
+        var dismissed = false
+        lateinit var dialogView: android.view.View
+        compose.setContent {
+            AssignmentDialog(onDismissRequest={dismissed=true}, expanded=true,
+                title={
+                    val view=androidx.compose.ui.platform.LocalView.current
+                    SideEffect { dialogView=view }
+                    Text("Добавление материалов")
+                },
+                text={
+                    androidx.compose.foundation.layout.Column(
+                        androidx.compose.ui.Modifier
+                    ) { Text("Люди"); Text("Теги"); Text("Коллекция") }
+                },
+                confirmButton={PrimaryAction(onClick={confirmed=true}){Text("Готово")}},
+                dismissButton={SecondaryAction(onClick={dismissed=true}){Text("Отмена")}})
+        }
+        compose.waitForIdle()
+        // Explicit nonzero system-bar insets, including a landscape side bar.
+        val inset=androidx.core.graphics.Insets.of(0, 24, 36, 64)
+        val type=androidx.core.view.WindowInsetsCompat.Type.systemBars()
+        compose.runOnIdle {
+            val value=androidx.core.view.WindowInsetsCompat.Builder()
+                .setInsets(type,inset).setInsetsIgnoringVisibility(type,inset)
+                .setVisible(type,true).build()
+            androidx.core.view.ViewCompat.dispatchApplyWindowInsets(dialogView,value)
+        }
+        compose.waitForIdle()
+        val footer=compose.onNodeWithTag("assignment_footer").assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        compose.runOnIdle {
+            assertTrue("Footer must be above the bottom system bar",footer.bottom<=dialogView.height-inset.bottom+1f)
+            assertTrue("Footer must not overlap side navigation",footer.right<=dialogView.width-inset.right+1f)
+        }
+        compose.onNodeWithText("Готово").assertIsDisplayed().performTouchInput { click(center) }
+        compose.runOnIdle { assertTrue(confirmed); assertFalse(dismissed) }
+        compose.onNodeWithText("Отмена").assertIsDisplayed().performTouchInput { click(center) }
+        compose.runOnIdle { assertTrue(dismissed) }
+    }
+
     private fun assertStableResults(compact:Boolean) {
         var term by mutableStateOf("")
         var matches by mutableStateOf(emptyList<DirectoryRow>())

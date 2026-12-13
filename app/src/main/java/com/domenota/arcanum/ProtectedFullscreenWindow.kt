@@ -6,6 +6,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -26,7 +28,9 @@ internal fun ProtectedFullscreenWindow(
 ) {
     Dialog(onDismissRequest = onDismissRequest, properties = DialogProperties(
         usePlatformDefaultWidth = false,
-        decorFitsSystemWindows = !immersive,
+        // Always use the same edge-to-edge coordinate space. Android must not
+        // fit the dialog decor while Compose separately lays out its safe area.
+        decorFitsSystemWindows = false,
         securePolicy = SecureFlagPolicy.Inherit
     )) {
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
@@ -39,6 +43,12 @@ internal fun ProtectedFullscreenWindow(
         // from recomposition: the IME and the dialog previously fought over height.
         Box(Modifier.fillMaxSize().onSizeChanged { size ->
             diagnostics?.record(DiagnosticArea.UI,DiagnosticEvent.WINDOW_BOUNDS,value=size.width.toLong(),total=size.height.toLong(),verbose=true)
-        }) { content() }
+        }) {
+            // Non-immersive dialogs consume the real window insets once here.
+            // Existing child inset modifiers see the consumed insets; immersive
+            // viewers retain control over their own overlays and system bars.
+            Box(Modifier.fillMaxSize().then(if (immersive) Modifier else
+                Modifier.safeDrawingPadding().imePadding())) { content() }
+        }
     }
 }
