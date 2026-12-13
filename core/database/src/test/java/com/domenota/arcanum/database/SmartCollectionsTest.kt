@@ -69,7 +69,7 @@ class SmartCollectionsTest {
         try{
             val m=db.mediaDao();val r=db.relationsDao()
             for(id in listOf("direct","inherited","marker","missing","deleted","pdf")){
-                val kind=if(id=="pdf")"PDF" else if(id=="marker")"VIDEO" else "IMAGE"
+                val kind=if(id=="pdf")"PDF" else if(id in setOf("marker","inherited"))"VIDEO" else "IMAGE"
                 m.insert(MediaEntity(id,kind,"$id.bin",id,id,when(kind){"PDF"->"application/pdf";"VIDEO"->"video/mp4";else->"image/jpeg"},10,1,
                     durationMs=if(kind=="VIDEO")10000L else null,trashedAt=if(id=="deleted")9L else null))
             }
@@ -78,7 +78,7 @@ class SmartCollectionsTest {
             assertEquals(setOf("direct","inherited","marker","missing"),ids())
             r.savePerson(PersonEntity("p","Person","person"),emptyList(),emptyList()){true}
             r.addPerson(MediaPersonEntity("direct","p"))
-            r.saveCollection(CollectionEntity("c","Collection")){true}
+            r.saveCollection(CollectionEntity("c","Collection",kind="SERIES")){true}
             r.addCollection(MediaCollectionEntity("inherited","c"))
             r.changeCollectionPeople("c",setOf("p"),emptySet()){true}
             db.annotationDao().saveMarker(VideoMarkerEntity("mark","marker","Mark",0)){true}

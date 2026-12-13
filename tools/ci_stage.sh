@@ -32,7 +32,7 @@ case "$stage" in
       # Private device iterations: only the installable release variant.
       # Do not change global lint configuration or explicit full acceptance.
       "${gradle[@]}" :app:assembleRelease -x :app:lintVitalRelease
-    elif [[ "$tier" == resume || "$tier" == import-preview || "$tier" == documents-preview || "$tier" == people-preview || "$tier" == people-ui-retry || "$tier" == playback-import || "$tier" == pdf-edit-preview || "$tier" == device-fixes || "$tier" == pdf-catalog || "$tier" == pdf-handles || "$tier" == catalog-controls || "$tier" == library-ui-fixes || "$tier" == source-links || "$tier" == source-links-ui || "$tier" == maintenance-110 ]]; then
+    elif [[ "$tier" == resume || "$tier" == import-preview || "$tier" == documents-preview || "$tier" == people-preview || "$tier" == people-ui-retry || "$tier" == playback-import || "$tier" == pdf-edit-preview || "$tier" == device-fixes || "$tier" == pdf-catalog || "$tier" == pdf-handles || "$tier" == catalog-controls || "$tier" == library-ui-fixes || "$tier" == source-links || "$tier" == source-links-ui || "$tier" == maintenance-110 || "$tier" == maintenance-110-retry ]]; then
       "${gradle[@]}" :app:assembleRelease
     else
       "${gradle[@]}" :app:assembleDebug :app:assembleRelease
@@ -44,6 +44,10 @@ case "$stage" in
   Core)
     if [[ "$scope" != model ]]; then prepare_robolectric_sdk; fi
     local_sdk=(-ParcanumLocalRobolectric=true -ParcanumPreparedRobolectric=true)
+    if [[ "$tier" == maintenance-110-retry ]]; then
+      "${gradle[@]}" "${local_sdk[@]}" :core:database:testDebugUnitTest --tests com.domenota.arcanum.database.SmartCollectionsTest
+      exit 0
+    fi
     if [[ "$tier" == maintenance-110 ]]; then
       "${gradle[@]}" "${local_sdk[@]}" :core:database:testDebugUnitTest --tests com.domenota.arcanum.database.SmartCollectionsTest --tests com.domenota.arcanum.database.LibraryQueryTest --tests com.domenota.arcanum.database.ImportDaoTest --tests com.domenota.arcanum.database.ImportProgressTest :core:security:testDebugUnitTest --tests com.domenota.arcanum.security.AccessManagerTest
       exit 0
