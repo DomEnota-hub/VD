@@ -1,0 +1,3 @@
+
+# CI308 recovery
+Build and Core passed at 456b40685fa4bd5000eb1a7d535d204518bf2d2a. Shared SDK verification failed with upstream Maven HTTP 429; App reported 55/59 passing and four OutOfMemoryError failures in BulkLinkControlsTest. The targeted retry checks out the original SHA, validates cached SDK archives before resolving dependencies, and runs only four failed methods in separate JVMs with 3 GiB heap. No release assembly or Core rerun. CI308's original Build artifact is no longer listed; if unavailable at release time, a separate build-only recovery is required. A passing retry is not equivalent to device acceptance.

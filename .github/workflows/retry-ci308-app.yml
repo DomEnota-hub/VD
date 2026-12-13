@@ -1,0 +1,79 @@
+name: Retry CI308 App failures
+on:
+  push:
+    branches: ["arcanum/ui-v4"]
+    paths: [".github/workflows/retry-ci308-app.yml"]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  retry:
+    if: contains(github.event.head_commit.message, '[retry ci308 app]')
+    name: Isolated failed App tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 456b40685fa4bd5000eb1a7d535d204518bf2d2a
+          persist-credentials: false
+      - name: Confirm original tested source
+        run: test "$(git rev-parse HEAD)" = "456b40685fa4bd5000eb1a7d535d204518bf2d2a"
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          cmdline-tools-version: "12266719"
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - name: Install pinned Android SDK
+        run: |
+          if [ ! -f "$ANDROID_HOME/platforms/android-35/android.jar" ] || [ ! -x "$ANDROID_HOME/build-tools/35.0.0/aapt" ]; then
+            sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          fi
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: app/build/robolectric-sdk
+          key: robolectric-sdk-4.14.1-api26-api35-i7-v1
+      - name: Validate cached Robolectric jars without resolving Gradle dependencies
+        run: |
+          set -euo pipefail
+          verify() {
+            for version in 8.0.0_r4-robolectric-r1-i7 15-robolectric-12650502-i7; do
+              unzip -tq "app/build/robolectric-sdk/android-all-instrumented-$version.jar" || return 1
+            done
+          }
+          if verify; then exit 0; fi
+          for attempt in 1 2 3; do
+            if ./gradlew --no-daemon --build-cache :app:prepareRobolectricSdk && verify; then exit 0; fi
+            if [ "$attempt" != 3 ]; then sleep "$((attempt * 30))"; fi
+          done
+          exit 1
+      - name: Retry only four failed methods in separate JVMs
+        run: |
+          set -euo pipefail
+          free -h
+          cat > "$RUNNER_TEMP/ci308-test-memory.gradle" <<'GRADLE'
+          gradle.beforeProject { p ->
+              p.tasks.withType(org.gradle.api.tasks.testing.Test).configureEach {
+                  maxHeapSize = "3g"
+                  maxParallelForks = 1
+                  forkEvery = 1
+              }
+          }
+          GRADLE
+          failed=0
+          for method in importSourceAppearsBeforeAssignmentsAndCyclesLiveUnderCollection transferStatusesRemainSeparateAndManualCountIsConditional plainAddressAndSeparatorPreview conditionsAndBoundsCanBeEditedAndCleared; do
+            echo "::group::${method}"
+            if ./gradlew --no-daemon --build-cache --max-workers=2 -I "$RUNNER_TEMP/ci308-test-memory.gradle" -ParcanumLocalRobolectric=true -ParcanumPreparedRobolectric=true :app:testDebugUnitTest --tests "com.domenota.arcanum.BulkLinkControlsTest.$method"; then
+              echo "PASS: $method" | tee -a "$GITHUB_STEP_SUMMARY"
+            else
+              echo "FAIL: $method" | tee -a "$GITHUB_STEP_SUMMARY"
+              failed=1
+            fi
+            echo "::endgroup::"
+          done
+          exit "$failed"
