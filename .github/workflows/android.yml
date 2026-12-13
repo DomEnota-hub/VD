@@ -9,7 +9,7 @@ on:
       tier:
         description: Verification level (visual is manual only)
         type: choice
-        options: [fast, preview, import-preview, documents-preview, people-preview, people-ui-retry, playback-import, pdf-edit-preview, device-fixes, pdf-catalog, pdf-handles, catalog-controls, library-ui-fixes, source-links, source-links-ui, maintenance-110, maintenance-110-retry, ui, integration, full, build, lint, core, app, visual]
+        options: [fast, preview, import-preview, documents-preview, people-preview, people-ui-retry, playback-import, pdf-edit-preview, device-fixes, pdf-catalog, pdf-handles, catalog-controls, library-ui-fixes, source-links, source-links-ui, maintenance-110, maintenance-110-retry, integrity-preview, ui, integration, full, build, lint, core, app, visual]
         default: build
         required: true
       scope:
@@ -49,6 +49,7 @@ jobs:
         contains(github.event.head_commit.message, '[ci source-links-ui]') ||
          contains(github.event.head_commit.message, '[ci maintenance-110]') ||
         contains(github.event.head_commit.message, '[ci maintenance-110-retry]') ||
+         contains(github.event.head_commit.message, '[ci integrity-preview]') ||
         contains(github.event.head_commit.message, '[ci build]') ||
         contains(github.event.head_commit.message, '[ci lint]') ||
         contains(github.event.head_commit.message, '[ci core]') ||
@@ -219,8 +220,8 @@ jobs:
           cat docs/qa/ci/scope.txt >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         id: result-artifact
-        if: always() && (matrix.stage == 'Build' || (env.CI_TIER != 'playback-import' && env.CI_TIER != 'pdf-edit-preview' && env.CI_TIER != 'device-fixes' && env.CI_TIER != 'pdf-catalog' && env.CI_TIER != 'pdf-handles' && env.CI_TIER != 'catalog-controls' && env.CI_TIER != 'library-ui-fixes' && env.CI_TIER != 'source-links' && env.CI_TIER != 'source-links-ui' && env.CI_TIER != 'maintenance-110' && env.CI_TIER != 'maintenance-110-retry'))
-        continue-on-error: ${{ matrix.stage == 'Build' && (env.CI_TIER == 'pdf-edit-preview' || env.CI_TIER == 'device-fixes' || env.CI_TIER == 'pdf-catalog' || env.CI_TIER == 'pdf-handles' || env.CI_TIER == 'catalog-controls' || env.CI_TIER == 'library-ui-fixes' || env.CI_TIER == 'source-links' || env.CI_TIER == 'source-links-ui' || env.CI_TIER == 'maintenance-110' || env.CI_TIER == 'maintenance-110-retry') }}
+        if: always() && (matrix.stage == 'Build' || (env.CI_TIER != 'playback-import' && env.CI_TIER != 'pdf-edit-preview' && env.CI_TIER != 'device-fixes' && env.CI_TIER != 'pdf-catalog' && env.CI_TIER != 'pdf-handles' && env.CI_TIER != 'catalog-controls' && env.CI_TIER != 'library-ui-fixes' && env.CI_TIER != 'source-links' && env.CI_TIER != 'source-links-ui' && env.CI_TIER != 'maintenance-110' && env.CI_TIER != 'maintenance-110-retry' && env.CI_TIER != 'integrity-preview'))
+        continue-on-error: ${{ matrix.stage == 'Build' && (env.CI_TIER == 'pdf-edit-preview' || env.CI_TIER == 'device-fixes' || env.CI_TIER == 'pdf-catalog' || env.CI_TIER == 'pdf-handles' || env.CI_TIER == 'catalog-controls' || env.CI_TIER == 'library-ui-fixes' || env.CI_TIER == 'source-links' || env.CI_TIER == 'source-links-ui' || env.CI_TIER == 'maintenance-110' || env.CI_TIER == 'maintenance-110-retry' || env.CI_TIER == 'integrity-preview') }}
         with:
           name: arcanum-${{ env.CI_TIER }}-${{ matrix.stage }}-${{ github.sha }}
           retention-days: 1
@@ -235,7 +236,7 @@ jobs:
             docs/qa/foundation/
             docs/qa/visual/
       - name: Package exact-SHA APK for private fallback
-        if: ${{ success() && matrix.stage == 'Build' && (env.CI_TIER == 'pdf-edit-preview' || env.CI_TIER == 'device-fixes' || env.CI_TIER == 'pdf-catalog' || env.CI_TIER == 'pdf-handles' || env.CI_TIER == 'catalog-controls' || env.CI_TIER == 'library-ui-fixes' || env.CI_TIER == 'source-links' || env.CI_TIER == 'source-links-ui' || env.CI_TIER == 'maintenance-110' || env.CI_TIER == 'maintenance-110-retry') && steps.result-artifact.outcome == 'failure' }}
+        if: ${{ success() && matrix.stage == 'Build' && (env.CI_TIER == 'pdf-edit-preview' || env.CI_TIER == 'device-fixes' || env.CI_TIER == 'pdf-catalog' || env.CI_TIER == 'pdf-handles' || env.CI_TIER == 'catalog-controls' || env.CI_TIER == 'library-ui-fixes' || env.CI_TIER == 'source-links' || env.CI_TIER == 'source-links-ui' || env.CI_TIER == 'maintenance-110' || env.CI_TIER == 'maintenance-110-retry' || env.CI_TIER == 'integrity-preview') && steps.result-artifact.outcome == 'failure' }}
         run: |
           set -euo pipefail
           test -s app/build/outputs/apk/release/app-release-unsigned.apk
@@ -246,7 +247,7 @@ jobs:
           zip -q .ci-delivery/arcanum-unsigned.zip app/build/outputs/apk/release/app-release-unsigned.apk docs/qa/ci/scope.txt docs/qa/ci/apk.sha256
           (cd .ci-delivery && sha256sum arcanum-unsigned.zip > archive.sha256)
       - name: Cache private fallback bundle
-        if: ${{ success() && matrix.stage == 'Build' && (env.CI_TIER == 'pdf-edit-preview' || env.CI_TIER == 'device-fixes' || env.CI_TIER == 'pdf-catalog' || env.CI_TIER == 'pdf-handles' || env.CI_TIER == 'catalog-controls' || env.CI_TIER == 'library-ui-fixes' || env.CI_TIER == 'source-links' || env.CI_TIER == 'source-links-ui' || env.CI_TIER == 'maintenance-110' || env.CI_TIER == 'maintenance-110-retry') && steps.result-artifact.outcome == 'failure' }}
+        if: ${{ success() && matrix.stage == 'Build' && (env.CI_TIER == 'pdf-edit-preview' || env.CI_TIER == 'device-fixes' || env.CI_TIER == 'pdf-catalog' || env.CI_TIER == 'pdf-handles' || env.CI_TIER == 'catalog-controls' || env.CI_TIER == 'library-ui-fixes' || env.CI_TIER == 'source-links' || env.CI_TIER == 'source-links-ui' || env.CI_TIER == 'maintenance-110' || env.CI_TIER == 'maintenance-110-retry' || env.CI_TIER == 'integrity-preview') && steps.result-artifact.outcome == 'failure' }}
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .ci-delivery
@@ -254,7 +255,7 @@ jobs:
   private-delivery:
     name: Private APK delivery
     needs: [plan, checks]
-    if: ${{ !cancelled() && (needs.plan.outputs.tier == 'pdf-edit-preview' || needs.plan.outputs.tier == 'device-fixes' || needs.plan.outputs.tier == 'pdf-catalog' || needs.plan.outputs.tier == 'pdf-handles' || needs.plan.outputs.tier == 'catalog-controls' || needs.plan.outputs.tier == 'library-ui-fixes' || needs.plan.outputs.tier == 'source-links' || needs.plan.outputs.tier == 'source-links-ui' || needs.plan.outputs.tier == 'maintenance-110' || needs.plan.outputs.tier == 'maintenance-110-retry') && needs.checks.result == 'success' }}
+    if: ${{ !cancelled() && (needs.plan.outputs.tier == 'pdf-edit-preview' || needs.plan.outputs.tier == 'device-fixes' || needs.plan.outputs.tier == 'pdf-catalog' || needs.plan.outputs.tier == 'pdf-handles' || needs.plan.outputs.tier == 'catalog-controls' || needs.plan.outputs.tier == 'library-ui-fixes' || needs.plan.outputs.tier == 'source-links' || needs.plan.outputs.tier == 'source-links-ui' || needs.plan.outputs.tier == 'maintenance-110' || needs.plan.outputs.tier == 'maintenance-110-retry' || needs.plan.outputs.tier == 'integrity-preview') && needs.checks.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

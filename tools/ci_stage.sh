@@ -32,7 +32,7 @@ case "$stage" in
       # Private device iterations: only the installable release variant.
       # Do not change global lint configuration or explicit full acceptance.
       "${gradle[@]}" :app:assembleRelease -x :app:lintVitalRelease
-    elif [[ "$tier" == resume || "$tier" == import-preview || "$tier" == documents-preview || "$tier" == people-preview || "$tier" == people-ui-retry || "$tier" == playback-import || "$tier" == pdf-edit-preview || "$tier" == device-fixes || "$tier" == pdf-catalog || "$tier" == pdf-handles || "$tier" == catalog-controls || "$tier" == library-ui-fixes || "$tier" == source-links || "$tier" == source-links-ui || "$tier" == maintenance-110 || "$tier" == maintenance-110-retry ]]; then
+    elif [[ "$tier" == resume || "$tier" == import-preview || "$tier" == documents-preview || "$tier" == people-preview || "$tier" == people-ui-retry || "$tier" == playback-import || "$tier" == pdf-edit-preview || "$tier" == device-fixes || "$tier" == pdf-catalog || "$tier" == pdf-handles || "$tier" == catalog-controls || "$tier" == library-ui-fixes || "$tier" == source-links || "$tier" == source-links-ui || "$tier" == maintenance-110 || "$tier" == maintenance-110-retry || "$tier" == integrity-preview ]]; then
       "${gradle[@]}" :app:assembleRelease
     else
       "${gradle[@]}" :app:assembleDebug :app:assembleRelease
@@ -83,7 +83,9 @@ case "$stage" in
     ;;
   App)
     prepare_robolectric_sdk
-    if [[ "$tier" == maintenance-110 ]]; then
+    if [[ "$tier" == integrity-preview ]]; then
+      "${gradle[@]}" -ParcanumLocalRobolectric=true -ParcanumPreparedRobolectric=true :app:testDebugUnitTest --tests com.domenota.arcanum.VideoIntegrityTest --tests com.domenota.arcanum.AssignmentDialogLayoutTest --tests com.domenota.arcanum.ImportServiceTest
+    elif [[ "$tier" == maintenance-110 ]]; then
       "${gradle[@]}" -ParcanumLocalRobolectric=true -ParcanumPreparedRobolectric=true :app:testDebugUnitTest \
         --tests com.domenota.arcanum.SecurityViewModelTest \
         --tests com.domenota.arcanum.SecurityPolicyTest \

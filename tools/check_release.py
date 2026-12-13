@@ -27,6 +27,12 @@ assert export_service, "internal export service missing"
 assert re.search(r"android:exported.*=\(type 0x12\)0x0", export_service)
 assert re.search(r"android:stopWithTask.*=\(type 0x12\)0x0", export_service)
 assert re.search(r"android:foregroundServiceType.*=\(type 0x11\)0x1\b", export_service)
+integrity_service = next((block for block in re.split(r"(?m)^\s+E: (?:service|activity|provider|receiver)\b", result)
+                          if '"com.domenota.arcanum.IntegrityService"' in block), "")
+assert integrity_service, "internal integrity service missing"
+assert re.search(r"android:exported.*=\(type 0x12\)0x0", integrity_service)
+assert re.search(r"android:stopWithTask.*=\(type 0x12\)0x0", integrity_service)
+assert re.search(r"android:foregroundServiceType.*=\(type 0x11\)0x1\b", integrity_service)
 for permission in ("FOREGROUND_SERVICE", "FOREGROUND_SERVICE_DATA_SYNC", "WAKE_LOCK"):
     assert 'android.permission.' + permission + '"' in result, "missing import service permission: " + permission
 # Notices must be physically present in the shipped APK, not only in source.

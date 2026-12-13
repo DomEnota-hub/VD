@@ -18,6 +18,14 @@ interface MediaDao {
         AND (:after IS NULL OR id>:after) AND NOT EXISTS(SELECT 1 FROM private_removals r WHERE r.mediaId=media.id AND r.state='PENDING')
         ORDER BY id LIMIT :limit""")
     suspend fun previewCandidates(after:String?=null,limit:Int=100):List<MediaEntity>
+    // Read-only diagnosis, including legacy videos without a recorded hash.
+    @Query("""SELECT * FROM media WHERE kind='VIDEO' AND trashedAt IS NULL
+        AND NOT EXISTS(SELECT 1 FROM private_removals r WHERE r.mediaId=media.id AND r.state='PENDING')
+        ORDER BY id""")
+    suspend fun integrityCandidates():List<MediaEntity>
+    @Query("""SELECT * FROM media WHERE id=:id AND kind='VIDEO' AND trashedAt IS NULL
+        AND NOT EXISTS(SELECT 1 FROM private_removals r WHERE r.mediaId=media.id AND r.state='PENDING')""")
+    suspend fun integrityCandidate(id:String):MediaEntity?
     @Query("SELECT COUNT(*) FROM media WHERE trashedAt IS NULL") suspend fun activeCount(): Int
     @Query("SELECT COUNT(*) FROM media WHERE trashedAt IS NULL") fun observeActiveCount(): Flow<Int>
 

@@ -76,6 +76,9 @@ internal fun ArcanumMediaViewer(
     val ids = queue.map { it.id }
     val pager = rememberPagerState(initialPage = ids.indexOf(item.id).coerceAtLeast(0), pageCount = { queue.size })
     val prefetchContext=LocalContext.current
+    LaunchedEffect(item.id){if(item.kind=="VIDEO" && authorized())
+        (prefetchContext.applicationContext as? ArcanumApplication)?.integrityRuntime?.pause("Пауза: просмотр видео")
+    }
     val openStarted=remember(item.id){android.os.SystemClock.elapsedRealtime()}
     LaunchedEffect(item.id,ids) {
         if(item.kind=="IMAGE" && photoPrefs(prefetchContext).getBoolean("prefetch",true)) {

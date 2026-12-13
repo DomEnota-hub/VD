@@ -29,7 +29,12 @@ internal fun OrganizationHub(catalog:CatalogDatabase,authorized:()->Boolean,modi
     var selected by remember{mutableStateOf<OrganizationIssue?>(null)}
     val context=LocalContext.current
     var linksOpen by rememberNavigationState("source-links-open"){BulkLinkDraftStore(context).hasDraft()}
-    HideRootChrome(selected!=null || linksOpen)
+    var integrityOpen by remember { mutableStateOf(false) }
+    HideRootChrome(selected!=null || linksOpen || integrityOpen)
+    if(integrityOpen){
+        VideoIntegrityScreen(catalog,authorized,modifier,onClose={integrityOpen=false})
+        return
+    }
     if(linksOpen){
         BulkMaterialLinksScreen(catalog,authorized,modifier,onClose={linksOpen=false})
         return
@@ -45,6 +50,20 @@ internal fun OrganizationHub(catalog:CatalogDatabase,authorized:()->Boolean,modi
             onExport=onExport,onShare=onShare,onExportSelection=onExportSelection,
             fixedContextId="organization:"+issue.name,fixedIssue=issue)}
     }else LazyColumn(modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)){
+        item(key="video_integrity"){
+            Card(onClick={if(authorized())integrityOpen=true}){
+                Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=10.dp),
+                    horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically){
+                    Surface(shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.primaryContainer){
+                        Box(Modifier.size(40.dp),contentAlignment=Alignment.Center){
+                            Icon(Icons.Outlined.VerifiedUser,null,tint=MaterialTheme.colorScheme.onPrimaryContainer)
+                        }
+                    }
+                    Text("Целостность видео",Modifier.weight(1f),style=MaterialTheme.typography.bodyLarge)
+                    Icon(Icons.Outlined.ChevronRight,null,tint=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.size(20.dp))
+                }
+            }
+        }
         item(key="bulk_source_links"){
             val missing by remember(catalog){catalog.materialLinks().observeMissingCount()}.collectAsState(null)
             Card(onClick={if(authorized())linksOpen=true}){

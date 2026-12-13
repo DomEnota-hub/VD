@@ -31,5 +31,6 @@ class ArcanumApplication : Application() {
         ImportRunPermits({ com.domenota.arcanum.security.entryScreen(accessManager.state.value, setupStore.step.value) ==
             com.domenota.arcanum.security.EntryScreen.CATALOG })
     }
+    internal val integrityRuntime = IntegrityRuntime()
     val catalog: CatalogDatabase by lazy { CatalogDatabase.open(this) }
 }
