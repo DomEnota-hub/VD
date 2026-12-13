@@ -210,4 +210,14 @@ class PrivatePhotosTest {
         assertTrue(runCatching { photoSampleSize(1,1,0) }.isFailure)
         assertTrue(runCatching { photoSampleSize(Int.MAX_VALUE,1,1) }.isFailure)
     }
+    @Test fun videoFrameFallbackPrioritizesExactAndNeverAllocatesUnboundedFullFrame(){
+        assertEquals(listOf(VideoFrameMethod.SCALED,VideoFrameMethod.FULL,VideoFrameMethod.SCALED_SYNC,VideoFrameMethod.FULL_SYNC),
+            videoFrameAttempts(36,1920,1080,false))
+        assertEquals(listOf(VideoFrameMethod.SCALED,VideoFrameMethod.SCALED_SYNC),videoFrameAttempts(36,3840,2160,false))
+        assertEquals(listOf(VideoFrameMethod.SCALED_SYNC),videoFrameAttempts(36,3840,2160,true))
+        assertEquals(listOf(VideoFrameMethod.FULL,VideoFrameMethod.FULL_SYNC),videoFrameAttempts(26,1280,720,false))
+        assertTrue(videoFrameAttempts(26,3840,2160,false).isEmpty())
+        assertTrue(videoFrameAttempts(26,0,0,false).isEmpty())
+    }
+
 }

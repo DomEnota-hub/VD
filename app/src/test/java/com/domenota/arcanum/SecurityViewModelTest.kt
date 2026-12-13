@@ -212,4 +212,85 @@ class SecurityViewModelTest {
             assertEquals(ChangeStage.CLOSED, vm.changeStage)
         } finally { vm.invalidateSession(); Dispatchers.resetMain() }
     }
+    @Test fun matchingImportDialogReturnResumesExistingSessionButNeverAuthorizesWhileAway()=runTest{
+        val (manager,setup)=configured(ProtectionMode.PIN)
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val vm=SecurityViewModel(app,manager,setup,SecurityOptionsStore(app)){now}
+        try{
+            vm.enterForeground(true)
+            assertTrue(vm.beginImportDialog("documents"))
+            assertFalse(vm.beginImportDialog("other"))
+            assertTrue(vm.suspendForImportDialog(true))
+            assertTrue(vm.suspendForImportDialog(false))
+            assertFalse(vm.foreground)
+            assertTrue(manager.state.value.unlocked)
+            vm.importDialogResult("documents")
+            vm.finishImportDialogResume()
+            vm.enterForeground(true)
+            assertTrue(vm.foreground && manager.state.value.unlocked)
+            assertFalse(vm.hasImportDialog)
+            vm.leaveForeground()
+            assertFalse(manager.state.value.unlocked)
+        }finally{vm.invalidateSession();Dispatchers.resetMain()}
+    }
+
+    @Test fun unmatchedResultAndOrdinaryReturnCannotReuseImportException()=runTest{
+        val (manager,setup)=configured(ProtectionMode.PIN)
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val vm=SecurityViewModel(app,manager,setup,SecurityOptionsStore(app)){now}
+        try{
+            vm.enterForeground(true)
+            assertTrue(vm.beginImportDialog("documents"))
+            assertTrue(vm.suspendForImportDialog(true))
+            vm.importDialogResult("move_system")
+            vm.finishImportDialogResume()
+            vm.enterForeground(true)
+            assertFalse(manager.state.value.unlocked)
+            assertFalse(vm.beginImportDialog("documents"))
+            vm.importDialogResult("documents")
+            assertFalse(manager.state.value.unlocked)
+        }finally{vm.invalidateSession();Dispatchers.resetMain()}
+    }
+
+    @Test fun screenOffAndExpiredImportRequestNeverRestoreUnlockedSession()=runTest{
+        val (manager,setup)=configured(ProtectionMode.PIN)
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val vm=SecurityViewModel(app,manager,setup,SecurityOptionsStore(app)){now}
+        try{
+            vm.enterForeground(true)
+            assertTrue(vm.beginImportDialog("documents"))
+            assertTrue(vm.suspendForImportDialog(false))
+            vm.screenOff()
+            vm.importDialogResult("documents")
+            vm.finishImportDialogResume()
+            vm.enterForeground(true)
+            assertFalse(manager.state.value.unlocked)
+            assertTrue(manager.unlockWithPin("2468"))
+            assertTrue(vm.beginImportDialog("documents"))
+            assertTrue(vm.suspendForImportDialog(false))
+            now+=300_000L
+            vm.importDialogResult("documents")
+            vm.finishImportDialogResume()
+            vm.enterForeground(true)
+            assertFalse(manager.state.value.unlocked)
+        }finally{vm.invalidateSession();Dispatchers.resetMain()}
+    }
+
+    @Test fun secondUserDepartureRevokesPendingImportException()=runTest{
+        val (manager,setup)=configured(ProtectionMode.PIN)
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val vm=SecurityViewModel(app,manager,setup,SecurityOptionsStore(app)){now}
+        try{
+            vm.enterForeground(true)
+            assertTrue(vm.beginImportDialog("documents"))
+            assertTrue(vm.suspendForImportDialog(true))
+            assertFalse(vm.suspendForImportDialog(true))
+            vm.leaveForeground()
+            vm.importDialogResult("documents")
+            vm.finishImportDialogResume()
+            vm.enterForeground(true)
+            assertFalse(manager.state.value.unlocked)
+        }finally{vm.invalidateSession();Dispatchers.resetMain()}
+    }
+
 }

@@ -39,4 +39,38 @@ class DiagnosticJournalTest {
         disk.writeExtended(false)
         assertFalse(DiagnosticDisk(dir).readExtended())
     }
+    @Test fun mixedVersionsAndLegacyRowsRemainDistinct(){
+        val disk=DiagnosticDisk(folder.newFolder())
+        val old=DiagnosticVersion("1.1.10",33,"a".repeat(40))
+        val next=DiagnosticVersion("1.1.11",34,"b".repeat(40))
+        assertNull(disk.noteVersion(old))
+        assertEquals(old,disk.noteVersion(old))
+        assertEquals(old,disk.noteVersion(next))
+        val legacy=DiagnosticEntry.decode("123\tIMPORT\tCOPY_VERIFIED\t-\t1\t1\t10")!!
+        assertNull(legacy.version)
+        disk.append(legacy)
+        disk.append(legacy.copy(time=124,version=old))
+        disk.append(legacy.copy(time=125,version=next))
+        disk.markCrash(126,next)
+        assertEquals(listOf(null,old,next,next),disk.snapshot().map{it.version})
+        assertEquals(next,disk.noteVersion(next))
+        assertNull(DiagnosticEntry.decode("123\tIMPORT\tCOPY_VERIFIED\t-\t1\t1\t10\tfile:///private\t33\ta"))
+    }
+
+    @Test fun journalStampsEventsAndRecordsBuildTransition(){
+        val disk=DiagnosticDisk(folder.newFolder())
+        val old=DiagnosticVersion("1.1.10",33,"a".repeat(40))
+        val next=DiagnosticVersion("1.1.11",34,"b".repeat(40))
+        disk.noteVersion(old)
+        val journal=DiagnosticJournal(disk,next)
+        journal.startProcess()
+        journal.record(DiagnosticArea.IMPORT,DiagnosticEvent.COPY_VERIFIED,value=123)
+        val deadline=System.nanoTime()+5_000_000_000L
+        while(disk.snapshot().none{it.event==DiagnosticEvent.COPY_VERIFIED} && System.nanoTime()<deadline)Thread.sleep(10)
+        val rows=disk.snapshot()
+        assertTrue(rows.any{it.event==DiagnosticEvent.APP_VERSION_CHANGED && it.value==33L && it.total==34L})
+        assertTrue(rows.any{it.event==DiagnosticEvent.COPY_VERIFIED})
+        assertTrue(rows.all{it.version==next})
+    }
+
 }

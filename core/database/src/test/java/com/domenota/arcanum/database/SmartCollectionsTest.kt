@@ -64,4 +64,32 @@ class SmartCollectionsTest {
             }finally{upgraded.close()}
         }finally{context.deleteDatabase(name)}
     }
+    @Test fun withoutPeopleTracksDirectMarkerAndCollectionLinksButExcludesPdfAndTrash()=runBlocking<Unit>{
+        val db=Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(),CatalogDatabase::class.java).build()
+        try{
+            val m=db.mediaDao();val r=db.relationsDao()
+            for(id in listOf("direct","inherited","marker","missing","deleted","pdf")){
+                val kind=if(id=="pdf")"PDF" else if(id=="marker")"VIDEO" else "IMAGE"
+                m.insert(MediaEntity(id,kind,"$id.bin",id,id,when(kind){"PDF"->"application/pdf";"VIDEO"->"video/mp4";else->"image/jpeg"},10,1,
+                    durationMs=if(kind=="VIDEO")10000L else null,trashedAt=if(id=="deleted")9L else null))
+            }
+            val q=LibraryQuery(organizationIssue=OrganizationIssue.WITHOUT_PEOPLE)
+            suspend fun ids()=m.libraryRows(q.build()).map{it.id}.toSet()
+            assertEquals(setOf("direct","inherited","marker","missing"),ids())
+            r.savePerson(PersonEntity("p","Person","person"),emptyList(),emptyList()){true}
+            r.addPerson(MediaPersonEntity("direct","p"))
+            r.saveCollection(CollectionEntity("c","Collection")){true}
+            r.addCollection(MediaCollectionEntity("inherited","c"))
+            r.changeCollectionPeople("c",setOf("p"),emptySet()){true}
+            db.annotationDao().saveMarker(VideoMarkerEntity("mark","marker","Mark",0)){true}
+            db.annotationDao().addMarkerPerson(MarkerPersonEntity("mark","p"))
+            assertEquals(setOf("missing"),ids())
+            assertEquals(1,m.observeLibraryCount(q.build(true)).first())
+            r.addPerson(MediaPersonEntity("missing","p"))
+            assertTrue(ids().isEmpty())
+            r.removePersonLink("missing","p")
+            assertEquals(setOf("missing"),ids())
+        }finally{db.close()}
+    }
+
 }

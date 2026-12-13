@@ -393,4 +393,14 @@ class TransferCoordinatorTest {
         assertEquals("QUEUED", dao.item("i0")!!.state)
         assertEquals(0, copies)
     }
+    @Test fun failedCopyEmitsOnlyStableReasonAndNeverPublishesMedia()=runBlocking<Unit>{
+        enqueue()
+        duringCopy={throw SecurityException("synthetic private source name")}
+        val events=mutableListOf<Pair<String,Long>>()
+        coordinator().apply{onItemFailure={batch,reason->events.add(batch to reason)}}.drain("b")
+        assertEquals(listOf("b" to 3L),events)
+        assertEquals("FAILED",dao.item("i0")!!.state)
+        assertNull(db.mediaDao().find("i0"))
+    }
+
 }
