@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.testTag
 import com.domenota.arcanum.database.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
@@ -110,7 +111,7 @@ internal fun LibraryFiltersSheet(catalog: CatalogDatabase,current: LibraryQuery,
                         categoryId=fixedCategory,collectionId=fixedCollection,personId=fixedPerson,tagId=fixedTag,ascending=current.ascending,personLinks=current.personLinks,withoutCategory=fixedWithoutCategory,visualOnly=current.visualOnly,seasonNumber=current.seasonNumber,smartRule=current.smartRule,organizationIssue=current.organizationIssue)
                     after="";before="";minSize="";maxSize="";minDuration="";maxDuration=""
                 })
-                PrimaryAction(enabled=error==null && count!=null,onClick={if(authorized())onApply(parsed())},modifier=Modifier.weight(1f)) {Text("Показать (${count ?: "…"})")}
+                PrimaryAction(enabled=error==null && count!=null,onClick={if(authorized())onApply(parsed())},modifier=Modifier.weight(1f).testTag("library_filters_apply")) {Text("Показать (${count ?: "…"})")}
             }
         }
         }

@@ -93,6 +93,48 @@ class AssignmentDialogLayoutTest {
         compose.runOnIdle { assertTrue(dismissed) }
     }
 
+
+    @Test fun missingInsetsStillReserveNavigationSpace() {
+        val zero=androidx.core.graphics.Insets.NONE
+        val portrait=resolveProtectedDialogInsets(zero,zero,48,false)
+        assertEquals(48,portrait.bottom)
+        val landscape=resolveProtectedDialogInsets(zero,zero,48,true)
+        assertEquals(48,landscape.bottom)
+        assertEquals(48,landscape.left)
+        assertEquals(48,landscape.right)
+        val keyboard=androidx.core.graphics.Insets.of(0,24,0,320)
+        assertEquals(320,resolveProtectedDialogInsets(keyboard,zero,48,false).bottom)
+    }
+
+    @Test fun realFilterApplyButtonAboveNavigationPortrait()=assertFilterApply()
+    @Test
+    @Config(qualifiers="ru-w731dp-h411dp-land")
+    fun realFilterApplyButtonAboveNavigationLandscape()=assertFilterApply()
+
+    private fun assertFilterApply(){
+        val db=Room.inMemoryDatabaseBuilder(compose.activity,CatalogDatabase::class.java).build()
+        var applied=false
+        try{
+            compose.setContent {
+                LibraryFiltersSheet(db,com.domenota.arcanum.database.LibraryQuery(),{true},
+                    null,null,null,null,onClose={},onApply={applied=true})
+            }
+            compose.waitUntil(10_000){
+                compose.onAllNodes(hasTestTag("library_filters_apply") and isEnabled())
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+            val viewport=compose.onNodeWithTag("protected_window_viewport",useUnmergedTree=true)
+                .fetchSemanticsNode().boundsInRoot
+            val button=compose.onNodeWithTag("library_filters_apply").assertIsDisplayed()
+            val bounds=button.fetchSemanticsNode().boundsInRoot
+            val density=compose.activity.resources.displayMetrics.density
+            assertTrue("Real filter footer must reserve at least a gesture navigation bar",
+                bounds.bottom<=viewport.bottom-24*density+1f)
+            button.performTouchInput{click(center)}
+            compose.runOnIdle{assertTrue(applied)}
+        }finally{db.close()}
+    }
+
     private fun assertStableResults(compact:Boolean) {
         var term by mutableStateOf("")
         var matches by mutableStateOf(emptyList<DirectoryRow>())
