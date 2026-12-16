@@ -149,6 +149,29 @@ class AssignmentDialogLayoutTest {
         }finally{db.close()}
     }
 
+    @Test fun fullscreenPdfEditorShellUsesSafeViewportWithoutOuterMargin() {
+        compose.setContent {
+            AssignmentDialog({},title={Text("Редактор PDF")},text={Text("Страница")},
+                confirmButton={TextButton(onClick={}){Text("Сохранить")}},expanded=true,fullEditor=true)
+        }
+        val safe=compose.onNodeWithTag("protected_window_safe_content",useUnmergedTree=true)
+            .fetchSemanticsNode().boundsInRoot
+        val surface=compose.onNodeWithTag("assignment_dialog",useUnmergedTree=true)
+            .fetchSemanticsNode().boundsInRoot
+        assertEquals(safe,surface)
+    }
+
+    @Test fun materialSourceCopyPreservesAddressAndRequiresAuthorization(){
+        val context=compose.activity
+        val clipboard=context.getSystemService(android.content.ClipboardManager::class.java)
+        val address="https://example.org/a?x=1&y=2"
+        assertTrue(copyMaterialSourceToClipboard(context,address){true})
+        assertEquals(address,clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+        assertTrue(clipboard.primaryClipDescription?.extras?.getBoolean("android.content.extra.IS_SENSITIVE")==true)
+        assertFalse(copyMaterialSourceToClipboard(context,"https://example.org/other"){false})
+        assertEquals(address,clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+    }
+
     private fun assertStableResults(compact:Boolean) {
         var term by mutableStateOf("")
         var matches by mutableStateOf(emptyList<DirectoryRow>())

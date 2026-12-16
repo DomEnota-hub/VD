@@ -9,6 +9,9 @@ import android.view.WindowManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
@@ -56,7 +59,7 @@ private fun stableInsets(value:WindowInsetsCompat?,types:Int):Insets =
     value?.getInsetsIgnoringVisibility(types) ?: Insets.NONE
 
 @Composable
-private fun protectedDialogSafeModifier(owner:View):Modifier {
+private fun protectedDialogSafeModifier(owner:View,fullEditor:Boolean):Modifier {
     val dialog=LocalView.current
     val density=LocalDensity.current
     val direction=LocalLayoutDirection.current
@@ -84,7 +87,15 @@ private fun protectedDialogSafeModifier(owner:View):Modifier {
     }
     val minimum=with(density){ProtectedDialogNavigationFloor.roundToPx()}
     val clearance=with(density){ProtectedDialogNavigationGap.roundToPx()}
-    val bounds=resolveProtectedDialogInsets(reported,navigation,minimum,clearance,
+    // A nested fullscreen editor must not inherit the previous viewer's
+    // top obstruction. Only the editor's status bar/cutout and physical
+    // window metrics determine its top edge; keep the conservative navigation
+    // reserve below and to the sides.
+    val editorTopTypes=WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.displayCutout()
+    val editorTop=maxOf(raw(WindowInsets.statusBars).top,raw(WindowInsets.displayCutout).top,
+        stableInsets(local,editorTopTypes).top,stableInsets(metrics,editorTopTypes).top)
+    val editorReported=if(fullEditor)Insets.of(reported.left,editorTop,reported.right,reported.bottom) else reported
+    val bounds=resolveProtectedDialogInsets(editorReported,navigation,minimum,clearance,
         config.orientation==Configuration.ORIENTATION_LANDSCAPE,raw(ime).bottom)
     // Ordinary physical padding deliberately does not consult the inherited
     // consumed-insets modifier local. Consume only after reserving the space.
@@ -102,6 +113,7 @@ private fun protectedDialogSafeModifier(owner:View):Modifier {
 internal fun ProtectedFullscreenWindow(
     onDismissRequest: () -> Unit,
     immersive: Boolean = false,
+    fullEditor: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val owner=LocalView.current
@@ -112,15 +124,17 @@ internal fun ProtectedFullscreenWindow(
     )) {
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
         val diagnostics=(LocalContext.current.applicationContext as? ArcanumApplication)?.diagnostics
-        DisposableEffect(window,immersive) {
+        val editorBackground=MaterialTheme.colorScheme.background
+        DisposableEffect(window,immersive,fullEditor,editorBackground) {
             if(immersive) window?.setBackgroundDrawable(ColorDrawable(Color.BLACK))
+            else if(fullEditor) window?.setBackgroundDrawable(ColorDrawable(editorBackground.toArgb()))
             onDispose { }
         }
-        Box(Modifier.fillMaxSize().testTag("protected_window_viewport").onSizeChanged { size ->
+        Box(Modifier.fillMaxSize().then(if(fullEditor && !immersive)Modifier.background(editorBackground) else Modifier).testTag("protected_window_viewport").onSizeChanged { size ->
             diagnostics?.record(DiagnosticArea.UI,DiagnosticEvent.WINDOW_BOUNDS,value=size.width.toLong(),total=size.height.toLong(),verbose=true)
         }) {
-            val safeModifier=if (immersive) Modifier else protectedDialogSafeModifier(owner)
-            Box(Modifier.fillMaxSize().then(safeModifier)) { content() }
+            val safeModifier=if (immersive) Modifier else protectedDialogSafeModifier(owner,fullEditor)
+            Box(Modifier.fillMaxSize().then(safeModifier).testTag("protected_window_safe_content")) { content() }
         }
     }
 }

@@ -37,15 +37,16 @@ import com.domenota.arcanum.database.DirectoryRow
 @Composable
 internal fun AssignmentDialog(onDismissRequest:()->Unit,title:@Composable ()->Unit,
     text:@Composable ()->Unit,confirmButton:@Composable ()->Unit,
-    dismissButton:(@Composable ()->Unit)?=null, compact:Boolean=false,expanded:Boolean=false) {
-    ProtectedFullscreenWindow(onDismissRequest=onDismissRequest) {
-        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(12.dp),
+    dismissButton:(@Composable ()->Unit)?=null, compact:Boolean=false,expanded:Boolean=false,fullEditor:Boolean=false) {
+    ProtectedFullscreenWindow(onDismissRequest=onDismissRequest,fullEditor=fullEditor) {
+        BoxWithConstraints(Modifier.fillMaxSize().then(if(fullEditor)Modifier else Modifier.padding(12.dp)),
             contentAlignment=Alignment.Center) {
-            Surface(modifier=Modifier.width(minOf(maxWidth,if(expanded)600.dp else 420.dp)).then(
-                if(expanded)Modifier.height(maxHeight)
+            Surface(modifier=Modifier.width(if(fullEditor)maxWidth else minOf(maxWidth,if(expanded)600.dp else 420.dp)).then(
+                if(expanded || fullEditor)Modifier.height(maxHeight)
                 else if(compact) Modifier.heightIn(max=minOf(maxHeight,560.dp)) else Modifier.height(minOf(maxHeight,560.dp)))
-                .testTag("assignment_dialog"),shape=RoundedCornerShape(20.dp),
-                color=MaterialTheme.colorScheme.surface,border=androidx.compose.foundation.BorderStroke(1.dp,MaterialTheme.colorScheme.outlineVariant)) {
+                .testTag("assignment_dialog"),shape=RoundedCornerShape(if(fullEditor)0.dp else 20.dp),
+                color=if(fullEditor)MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.surface,
+                border=if(fullEditor)null else androidx.compose.foundation.BorderStroke(1.dp,MaterialTheme.colorScheme.outlineVariant)) {
                 Column((if(compact && !expanded) Modifier.fillMaxWidth() else Modifier.fillMaxSize()).padding(horizontal=if(expanded)12.dp else 20.dp,vertical=if(expanded)8.dp else 12.dp),
                     verticalArrangement=Arrangement.spacedBy(8.dp)) {
                     Box(Modifier.fillMaxWidth().testTag("assignment_title")) {

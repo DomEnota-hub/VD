@@ -74,9 +74,9 @@ internal fun randomCoverPosition(duration:Long,current:Long,random:Random=Random
     }
     fun choose(t:Long){position=t.coerceIn(0,last);automatic=false;dirty=true}
     fun close(){if(!busy && !closing){if(dirty)discard=true else{closing=true;onClose()}}}
-    if(!closing && !discard)ProtectedFullscreenWindow(onDismissRequest=::close){
+    if(!closing && !discard)ProtectedFullscreenWindow(onDismissRequest=::close,fullEditor=true){
         Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background){
-            Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+            Column(Modifier.fillMaxSize().padding(horizontal=12.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
                 Row(verticalAlignment=Alignment.CenterVertically){
                     IconButton(onClick=::close,enabled=!busy){Icon(Icons.Outlined.ArrowBack,"Назад")}
                     Text("Миниатюра видео",style=MaterialTheme.typography.titleLarge,modifier=Modifier.weight(1f))

@@ -70,7 +70,7 @@ internal fun PdfDocumentEditor(pdf:NativePdfSession,count:Int,initialPage:Int,ro
         }
     }
     val setArea:(PdfCrop)->Unit={next->target?.let{applyArea(it,next)}}
-    if(pick==null && !discard)AssignmentDialog(onDismissRequest=::close,expanded=true,
+    if(pick==null && !discard)AssignmentDialog(onDismissRequest=::close,expanded=true,fullEditor=true,
         title={Row(verticalAlignment=Alignment.CenterVertically){Text("Редактор PDF",Modifier.weight(1f));if(dirty)Text("Изменено",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.primary)}},
         text={
             Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(4.dp)){

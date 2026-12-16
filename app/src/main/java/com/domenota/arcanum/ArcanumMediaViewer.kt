@@ -309,6 +309,7 @@ internal fun MlCatalogInfo(item: MediaEntity,catalog: CatalogDatabase,authorized
     var actual by remember(item.id){mutableStateOf<MediaEntity?>(null)}
     var link by remember(item.id){mutableStateOf<String?>(null)}
     var linkError by remember(item.id){mutableStateOf(false)}
+    var copyError by remember(item.id){mutableStateOf(false)}
     LaunchedEffect(item.id) {
         try {
             requireCatalogAccess(authorized)
@@ -369,24 +370,32 @@ internal fun MlCatalogInfo(item: MediaEntity,catalog: CatalogDatabase,authorized
                         }
                     }
                     link?.takeIf{it.isNotBlank()}?.let{url->
-                        Surface(shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surfaceVariant,
-                            onClick={
-                                if(authorized())try{
-                                    val address=requireNotNull(materialSourceOpenUrl(url))
-                                    context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,Uri.parse(address)).addCategory(android.content.Intent.CATEGORY_BROWSABLE))
-                                }catch(_:Exception){linkError=true}
-                            },enabled=authorized()){
-                            Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically,
-                                horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                        Surface(shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surfaceVariant){
+                            Row(Modifier.fillMaxWidth().padding(start=12.dp,end=4.dp,top=8.dp,bottom=8.dp),
+                                verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
                                 Icon(Icons.Rounded.Link,null,tint=MaterialTheme.colorScheme.onSurfaceVariant)
                                 Column(Modifier.weight(1f)){
                                     Text("Ссылка",style=MaterialTheme.typography.labelMedium)
                                     Text(url,style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.primary)
                                 }
-                                Icon(Icons.Rounded.OpenInNew,"Открыть ссылку",tint=MaterialTheme.colorScheme.primary)
+                                IconButton(enabled=authorized(),onClick={
+                                    if(authorized()){
+                                        copyError=!copyMaterialSourceToClipboard(context,url,authorized)
+                                        if(!copyError && Build.VERSION.SDK_INT<33)
+                                            android.widget.Toast.makeText(context,"Ссылка скопирована",android.widget.Toast.LENGTH_SHORT).show()
+                                    }
+                                }){Icon(Icons.Rounded.ContentCopy,"Копировать ссылку",tint=MaterialTheme.colorScheme.primary)}
+                                IconButton(enabled=authorized(),onClick={
+                                    if(authorized())try{
+                                        val address=requireNotNull(materialSourceOpenUrl(url))
+                                        context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,Uri.parse(address)).addCategory(android.content.Intent.CATEGORY_BROWSABLE))
+                                        linkError=false
+                                    }catch(_:Exception){linkError=true}
+                                }){Icon(Icons.Rounded.OpenInNew,"Открыть ссылку",tint=MaterialTheme.colorScheme.primary)}
                             }
                         }
                         if(linkError)ErrorNotice("Не удалось открыть ссылку")
+                        if(copyError)ErrorNotice("Не удалось скопировать ссылку")
                     }
                     if(relations==null && !error)CircularProgressIndicator()
                     if(error)ErrorNotice("Не удалось загрузить сведения")
@@ -394,6 +403,21 @@ internal fun MlCatalogInfo(item: MediaEntity,catalog: CatalogDatabase,authorized
             }
         }
     }
+}
+
+/** Explicit user action only; do not expose private source addresses in clipboard previews. */
+internal fun copyMaterialSourceToClipboard(context:android.content.Context,url:String,authorized:()->Boolean):Boolean {
+    if(!authorized() || materialSourceOpenUrl(url)==null)return false
+    return try{
+        val clip=android.content.ClipData.newPlainText("Ссылка",url)
+        clip.description.extras=android.os.PersistableBundle().apply{
+            putBoolean("android.content.extra.IS_SENSITIVE",true)
+        }
+        if(!authorized())return false
+        val clipboard=context.getSystemService(android.content.ClipboardManager::class.java) ?: return false
+        clipboard.setPrimaryClip(clip)
+        true
+    }catch(_:Exception){false}
 }
 
 @Composable

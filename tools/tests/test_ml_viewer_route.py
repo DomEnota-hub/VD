@@ -80,7 +80,7 @@ class MlViewerRouteTest(unittest.TestCase):
         self.assertNotIn("WindowManager.LayoutParams.MATCH_PARENT", window)
         self.assertIn("decorFitsSystemWindows = false", window)
         self.assertIn("if (immersive) Modifier else", window)
-        self.assertIn("protectedDialogSafeModifier(owner)", window)
+        self.assertIn("protectedDialogSafeModifier(owner,fullEditor)", window)
         self.assertIn("Modifier.absolutePadding(", window)
         self.assertIn(".consumeWindowInsets(WindowInsets(", window)
         activity = (SRC / "MainActivity.kt").read_text(encoding="utf-8")
