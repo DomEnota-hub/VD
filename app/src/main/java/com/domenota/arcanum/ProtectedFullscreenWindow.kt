@@ -29,16 +29,26 @@ import androidx.core.view.WindowInsetsCompat
 private fun mergeInsets(a:Insets,b:Insets):Insets=Insets.of(
     maxOf(a.left,b.left),maxOf(a.top,b.top),maxOf(a.right,b.right),maxOf(a.bottom,b.bottom))
 
-/** Reserve physical navigation space even when an OEM dialog reports no insets
- * or reports them as already consumed by its parent composition. */
+// Conservative floor independent of the reported gesture/three-button mode.
+// The visible dialog must end before the system touch region, not at its edge.
+internal val ProtectedDialogNavigationFloor=64.dp
+internal val ProtectedDialogNavigationGap=12.dp
+
+/** Reserve the larger of the reported navigation touch region and our floor,
+ * plus a separate visual/touch clearance. IME is a separate obstruction: do
+ * not stack the navigation reserve on top of a full keyboard inset. */
 internal fun resolveProtectedDialogInsets(reported:Insets,navigation:Insets,
-    minimum:Int,landscape:Boolean):Insets {
-    val unknownSide=landscape && navigation.left==0 && navigation.right==0 && navigation.bottom==0
+    minimum:Int,clearance:Int,landscape:Boolean,imeBottom:Int=0):Insets {
+    val unknownSide=landscape && navigation.left==0 && navigation.right==0
+    fun side(reportedSide:Int,navSide:Int):Int =
+        if(unknownSide || navSide>0)
+            maxOf(reportedSide,navSide,minimum)+clearance
+        else reportedSide
     return Insets.of(
-        maxOf(reported.left,if(unknownSide || navigation.left>0)minimum else 0),
+        side(reported.left,navigation.left),
         reported.top,
-        maxOf(reported.right,if(unknownSide || navigation.right>0)minimum else 0),
-        maxOf(reported.bottom,minimum))
+        side(reported.right,navigation.right),
+        maxOf(maxOf(reported.bottom,navigation.bottom,minimum)+clearance,imeBottom))
 }
 
 private fun rootInsets(view:View):WindowInsetsCompat?=ViewCompat.getRootWindowInsets(view)
@@ -51,13 +61,15 @@ private fun protectedDialogSafeModifier(owner:View):Modifier {
     val density=LocalDensity.current
     val direction=LocalLayoutDirection.current
     val config=LocalConfiguration.current
-    val resources=LocalContext.current.resources
     val safe=WindowInsets.safeDrawing
     val nav=WindowInsets.navigationBars
+    val touch=WindowInsets.tappableElement
+    val mandatory=WindowInsets.mandatorySystemGestures
     val ime=WindowInsets.ime
     fun raw(insets:WindowInsets)=Insets.of(insets.getLeft(density,direction),insets.getTop(density),
         insets.getRight(density,direction),insets.getBottom(density))
-    val navType=WindowInsetsCompat.Type.navigationBars()
+    val navType=WindowInsetsCompat.Type.navigationBars() or
+        WindowInsetsCompat.Type.tappableElement() or WindowInsetsCompat.Type.mandatorySystemGestures()
     val safeTypes=WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
     val host=rootInsets(owner)
     val local=rootInsets(dialog)
@@ -66,15 +78,14 @@ private fun protectedDialogSafeModifier(owner:View):Modifier {
         val wm=owner.context.getSystemService(WindowManager::class.java)
         wm?.currentWindowMetrics?.windowInsets?.let{WindowInsetsCompat.toWindowInsetsCompat(it)}
     }.getOrNull() else null
-    val navigation=listOf(host,local,metrics).fold(raw(nav)){a,b->mergeInsets(a,stableInsets(b,navType))}
-    val reported=listOf(host,local,metrics).fold(mergeInsets(raw(safe),raw(ime))){a,b->
+    val navigation=listOf(host,local,metrics).fold(mergeInsets(mergeInsets(raw(nav),raw(touch)),raw(mandatory))){a,b->mergeInsets(a,stableInsets(b,navType))}
+    val reported=listOf(host,local,metrics).fold(raw(safe)){a,b->
         mergeInsets(a,stableInsets(b,safeTypes))
     }
-    val modeId=resources.getIdentifier("config_navBarInteractionMode","integer","android")
-    val gesture=modeId!=0 && runCatching{resources.getInteger(modeId)==2}.getOrDefault(false)
-    val minimum=with(density){(if(gesture)24 else 48).dp.roundToPx()}
-    val bounds=resolveProtectedDialogInsets(mergeInsets(reported,navigation),navigation,minimum,
-        config.orientation==Configuration.ORIENTATION_LANDSCAPE)
+    val minimum=with(density){ProtectedDialogNavigationFloor.roundToPx()}
+    val clearance=with(density){ProtectedDialogNavigationGap.roundToPx()}
+    val bounds=resolveProtectedDialogInsets(reported,navigation,minimum,clearance,
+        config.orientation==Configuration.ORIENTATION_LANDSCAPE,raw(ime).bottom)
     // Ordinary physical padding deliberately does not consult the inherited
     // consumed-insets modifier local. Consume only after reserving the space.
     return with(density){

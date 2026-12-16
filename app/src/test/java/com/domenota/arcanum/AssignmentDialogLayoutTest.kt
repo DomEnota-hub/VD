@@ -83,10 +83,16 @@ class AssignmentDialogLayoutTest {
         compose.waitForIdle()
         val footer=compose.onNodeWithTag("assignment_footer").assertIsDisplayed()
             .fetchSemanticsNode().boundsInRoot
-        compose.runOnIdle {
-            assertTrue("Footer must be above the bottom system bar",footer.bottom<=dialogView.height-inset.bottom+1f)
-            assertTrue("Footer must not overlap side navigation",footer.right<=dialogView.width-inset.right+1f)
-        }
+        val viewport=compose.onNodeWithTag("protected_window_viewport",useUnmergedTree=true)
+            .fetchSemanticsNode().boundsInRoot
+        val surface=compose.onNodeWithTag("assignment_dialog",useUnmergedTree=true)
+            .fetchSemanticsNode().boundsInRoot
+        val density=compose.activity.resources.displayMetrics.density
+        val reserve=(64*density).toInt()+(12*density).toInt()
+        assertTrue("Entire dialog must end before the navigation area",
+            surface.bottom<=viewport.bottom-maxOf(reserve,inset.bottom+(12*density).toInt())+2f)
+        assertTrue("Footer must remain inside the dialog",footer.bottom<=surface.bottom+1f)
+        assertTrue("Footer must clear side navigation",footer.right<=viewport.right-inset.right+1f)
         compose.onNodeWithText("Готово").assertIsDisplayed().performTouchInput { click(center) }
         compose.runOnIdle { assertTrue(confirmed); assertFalse(dismissed) }
         compose.onNodeWithText("Отмена").assertIsDisplayed().performTouchInput { click(center) }
@@ -96,14 +102,22 @@ class AssignmentDialogLayoutTest {
 
     @Test fun missingInsetsStillReserveNavigationSpace() {
         val zero=androidx.core.graphics.Insets.NONE
-        val portrait=resolveProtectedDialogInsets(zero,zero,48,false)
-        assertEquals(48,portrait.bottom)
-        val landscape=resolveProtectedDialogInsets(zero,zero,48,true)
-        assertEquals(48,landscape.bottom)
-        assertEquals(48,landscape.left)
-        assertEquals(48,landscape.right)
-        val keyboard=androidx.core.graphics.Insets.of(0,24,0,320)
-        assertEquals(320,resolveProtectedDialogInsets(keyboard,zero,48,false).bottom)
+        val portrait=resolveProtectedDialogInsets(zero,zero,64,12,false)
+        assertEquals(76,portrait.bottom)
+        val landscape=resolveProtectedDialogInsets(zero,zero,64,12,true)
+        assertEquals(76,landscape.bottom)
+        assertEquals(76,landscape.left)
+        assertEquals(76,landscape.right)
+        assertEquals(320,resolveProtectedDialogInsets(zero,zero,64,12,false,320).bottom)
+        val understated=androidx.core.graphics.Insets.of(0,24,0,24)
+        assertEquals(76,resolveProtectedDialogInsets(understated,understated,64,12,false).bottom)
+        val largeNav=androidx.core.graphics.Insets.of(0,24,0,96)
+        assertEquals(108,resolveProtectedDialogInsets(largeNav,largeNav,64,12,false).bottom)
+        val sideNav=androidx.core.graphics.Insets.of(0,0,96,0)
+        val side=resolveProtectedDialogInsets(sideNav,sideNav,64,12,true)
+        assertEquals(108,side.right)
+        assertEquals(0,side.left)
+        assertEquals(76,side.bottom)
     }
 
     @Test fun realFilterApplyButtonAboveNavigationPortrait()=assertFilterApply()
@@ -128,8 +142,8 @@ class AssignmentDialogLayoutTest {
             val button=compose.onNodeWithTag("library_filters_apply").assertIsDisplayed()
             val bounds=button.fetchSemanticsNode().boundsInRoot
             val density=compose.activity.resources.displayMetrics.density
-            assertTrue("Real filter footer must reserve at least a gesture navigation bar",
-                bounds.bottom<=viewport.bottom-24*density+1f)
+            assertTrue("Real filter footer must reserve navigation floor plus clearance",
+                bounds.bottom<=viewport.bottom-76*density+2f)
             button.performTouchInput{click(center)}
             compose.runOnIdle{assertTrue(applied)}
         }finally{db.close()}
