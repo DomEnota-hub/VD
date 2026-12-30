@@ -1,6 +1,5 @@
 package com.domenota.arcanum
 
-import android.content.res.Configuration
 import com.domenota.arcanum.designsystem.AppSlider
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -50,7 +49,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.setProgress
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -85,7 +83,7 @@ internal fun GalleryVideoChrome(
     fullscreen:Boolean=false,
     showSeekTimeline:Boolean=false,
 ) {
-    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val landscape = compactLandscapeViewport()
     var scrubbing by remember { mutableStateOf<Float?>(null) }
     Box(modifier.fillMaxSize()) {
         if (!locked && visible) {

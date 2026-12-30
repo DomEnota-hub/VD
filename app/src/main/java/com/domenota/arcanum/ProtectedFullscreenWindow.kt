@@ -1,20 +1,21 @@
 package com.domenota.arcanum
 
-import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
+import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -59,11 +60,10 @@ private fun stableInsets(value:WindowInsetsCompat?,types:Int):Insets =
     value?.getInsetsIgnoringVisibility(types) ?: Insets.NONE
 
 @Composable
-private fun protectedDialogSafeModifier(owner:View,fullEditor:Boolean):Modifier {
+private fun protectedDialogSafeModifier(hostViewport: HostViewport, owner: View, fullEditor: Boolean): Modifier {
     val dialog=LocalView.current
     val density=LocalDensity.current
     val direction=LocalLayoutDirection.current
-    val config=LocalConfiguration.current
     val safe=WindowInsets.safeDrawing
     val nav=WindowInsets.navigationBars
     val touch=WindowInsets.tappableElement
@@ -74,15 +74,16 @@ private fun protectedDialogSafeModifier(owner:View,fullEditor:Boolean):Modifier 
     val navType=WindowInsetsCompat.Type.navigationBars() or
         WindowInsetsCompat.Type.tappableElement() or WindowInsetsCompat.Type.mandatorySystemGestures()
     val safeTypes=WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
-    val host=rootInsets(owner)
+    val host=rootInsets(hostViewport.root)
+    val parent=rootInsets(owner)
     val local=rootInsets(dialog)
     // Window metrics are independent of Compose's consumed-inset hierarchy.
     val metrics=if(Build.VERSION.SDK_INT>=30)runCatching{
-        val wm=owner.context.getSystemService(WindowManager::class.java)
+        val wm=hostViewport.root.context.getSystemService(WindowManager::class.java)
         wm?.currentWindowMetrics?.windowInsets?.let{WindowInsetsCompat.toWindowInsetsCompat(it)}
     }.getOrNull() else null
-    val navigation=listOf(host,local,metrics).fold(mergeInsets(mergeInsets(raw(nav),raw(touch)),raw(mandatory))){a,b->mergeInsets(a,stableInsets(b,navType))}
-    val reported=listOf(host,local,metrics).fold(raw(safe)){a,b->
+    val navigation=listOf(host,parent,local,metrics).fold(mergeInsets(mergeInsets(raw(nav),raw(touch)),raw(mandatory))){a,b->mergeInsets(a,stableInsets(b,navType))}
+    val reported=listOf(host,parent,local,metrics).fold(raw(safe)){a,b->
         mergeInsets(a,stableInsets(b,safeTypes))
     }
     val minimum=with(density){ProtectedDialogNavigationFloor.roundToPx()}
@@ -96,7 +97,7 @@ private fun protectedDialogSafeModifier(owner:View,fullEditor:Boolean):Modifier 
         stableInsets(local,editorTopTypes).top,stableInsets(metrics,editorTopTypes).top)
     val editorReported=if(fullEditor)Insets.of(reported.left,editorTop,reported.right,reported.bottom) else reported
     val bounds=resolveProtectedDialogInsets(editorReported,navigation,minimum,clearance,
-        config.orientation==Configuration.ORIENTATION_LANDSCAPE,raw(ime).bottom)
+        isWideViewport(hostViewport.size.width, hostViewport.size.height),raw(ime).bottom)
     // Ordinary physical padding deliberately does not consult the inherited
     // consumed-insets modifier local. Consume only after reserving the space.
     return with(density){
@@ -114,15 +115,29 @@ internal fun ProtectedFullscreenWindow(
     onDismissRequest: () -> Unit,
     immersive: Boolean = false,
     fullEditor: Boolean = false,
+    securePolicy: SecureFlagPolicy = SecureFlagPolicy.Inherit,
+    dismissOnClickOutside: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val owner=LocalView.current
+    val hostViewport = currentHostViewport()
     Dialog(onDismissRequest = onDismissRequest, properties = DialogProperties(
-        usePlatformDefaultWidth = false,
+        // Compose 1.7 replaces native measure specs with resource display
+        // dimensions when this flag is false. Keep native measurement and
+        // explicitly make the underlying Window fill its current parent.
+        usePlatformDefaultWidth = true,
         decorFitsSystemWindows = false,
-        securePolicy = SecureFlagPolicy.Inherit
+        securePolicy = securePolicy,
+        dismissOnClickOutside = dismissOnClickOutside,
     )) {
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        SideEffect {
+            window?.let {
+                val fill = WindowManager.LayoutParams.MATCH_PARENT
+                if (it.attributes.gravity != Gravity.CENTER) it.setGravity(Gravity.CENTER)
+                if (it.attributes.width != fill || it.attributes.height != fill) it.setLayout(fill, fill)
+            }
+        }
         val diagnostics=(LocalContext.current.applicationContext as? ArcanumApplication)?.diagnostics
         val editorBackground=MaterialTheme.colorScheme.background
         DisposableEffect(window,immersive,fullEditor,editorBackground) {
@@ -130,11 +145,13 @@ internal fun ProtectedFullscreenWindow(
             else if(fullEditor) window?.setBackgroundDrawable(ColorDrawable(editorBackground.toArgb()))
             onDispose { }
         }
+        CompositionLocalProvider(LocalHostViewport provides hostViewport) {
         Box(Modifier.fillMaxSize().then(if(fullEditor && !immersive)Modifier.background(editorBackground) else Modifier).testTag("protected_window_viewport").onSizeChanged { size ->
             diagnostics?.record(DiagnosticArea.UI,DiagnosticEvent.WINDOW_BOUNDS,value=size.width.toLong(),total=size.height.toLong(),verbose=true)
         }) {
-            val safeModifier=if (immersive) Modifier else protectedDialogSafeModifier(owner,fullEditor)
+            val safeModifier=if (immersive) Modifier else protectedDialogSafeModifier(hostViewport,owner,fullEditor)
             Box(Modifier.fillMaxSize().then(safeModifier).testTag("protected_window_safe_content")) { content() }
+        }
         }
     }
 }

@@ -1,13 +1,11 @@
 package com.domenota.arcanum
 
-import android.content.res.Configuration
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.domenota.arcanum.database.CatalogDatabase
@@ -30,9 +28,9 @@ internal fun GroupAssignmentBody(catalog:CatalogDatabase,kind:String,selected:Se
     selectedProvenance:Map<String,String> = emptyMap(),protectedSelected:Set<String> = emptySet(),
     onChange:(Set<String>)->Unit){
     BoxWithConstraints(Modifier.fillMaxSize()){
-        val orientation=LocalConfiguration.current.orientation
+        val landscape = compactLandscapeViewport()
         // Do not relocate the focused search input on every keyboard resize.
-        val scrollHeader=remember(orientation){orientation==Configuration.ORIENTATION_LANDSCAPE || maxHeight<220.dp}
+        val scrollHeader=remember(landscape) { landscape || maxHeight < 220.dp }
         Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(6.dp)){
             if(!scrollHeader)header?.invoke()
             MaterialLinkChoices(catalog,kind,selected,authorized,enabled,

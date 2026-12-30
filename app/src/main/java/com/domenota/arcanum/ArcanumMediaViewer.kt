@@ -1,10 +1,8 @@
 package com.domenota.arcanum
 
 import android.content.pm.ActivityInfo
-import android.content.res.Configuration
 import android.os.Build
 import android.view.WindowManager
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.animation.core.Animatable
@@ -135,7 +133,7 @@ internal fun ArcanumMediaViewer(
         val activity = remember(context) { context.findMlViewerActivity() }
         val dialogWindow = (view.parent as? DialogWindowProvider)?.window
         val window = dialogWindow ?: activity?.window
-        val isLandscape=LocalConfiguration.current.orientation==Configuration.ORIENTATION_LANDSCAPE
+        val isLandscape = compactLandscapeViewport()
         // Explicit full-window geometry: only the overlays consume insets.
         // Never modify FLAG_SECURE or transfer the viewer to a different Activity.
         DisposableEffect(window,activity) {
@@ -327,8 +325,9 @@ internal fun MlCatalogInfo(item: MediaEntity,catalog: CatalogDatabase,authorized
     if(!authorized())return
     ProtectedFullscreenWindow(onDismissRequest=onClose){
         Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background){
-            val wide=compactLandscapeViewport()
-            Column(Modifier.fillMaxSize().safeDrawingPadding()){
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+            val wide = compactLandscapeViewport() && maxWidth >= 480.dp
+            Column(Modifier.fillMaxSize()){
                 Row(Modifier.fillMaxWidth().padding(horizontal=4.dp),verticalAlignment=Alignment.CenterVertically){
                     IconButton(onClick=onClose){Icon(Icons.AutoMirrored.Rounded.ArrowBack,"Назад")}
                     Text("О файле",Modifier.weight(1f),style=MaterialTheme.typography.titleLarge)
@@ -414,6 +413,7 @@ internal fun MlCatalogInfo(item: MediaEntity,catalog: CatalogDatabase,authorized
                     verticalArrangement=Arrangement.spacedBy(12.dp)){mediaHeader();details()}
             }
         }
+            }
     }
 }
 

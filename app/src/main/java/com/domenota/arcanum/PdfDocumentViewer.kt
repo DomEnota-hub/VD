@@ -226,7 +226,7 @@ internal fun PrivatePdfViewer(item: MediaEntity,authorized: ()->Boolean,onClose:
             if(controls)bars?.show(WindowInsetsCompat.Type.systemBars()) else bars?.hide(WindowInsetsCompat.Type.systemBars())
             onDispose {bars?.show(WindowInsetsCompat.Type.systemBars())}
         }
-        Box(Modifier.fillMaxSize().background(if(night)Color.Black else Color(0xFF303030))) {
+        BoxWithConstraints(Modifier.fillMaxSize().background(if(night)Color.Black else Color(0xFF303030))) {
             val pdf=session
             when {
                 passwordNeeded->Column(Modifier.align(Alignment.Center).padding(20.dp),horizontalAlignment=Alignment.CenterHorizontally) {
@@ -242,7 +242,7 @@ internal fun PrivatePdfViewer(item: MediaEntity,authorized: ()->Boolean,onClose:
                 rewriteRetired->Text("Сохраняем документ…",Modifier.align(Alignment.Center),color=Color.White)
                 pdf==null || pages==0->Text("Открываем PDF…",Modifier.align(Alignment.Center),color=Color.White)
                 else->{
-                    val viewportHeight=with(LocalDensity.current) {LocalConfiguration.current.screenHeightDp.dp.toPx().roundToInt()}
+                    val viewportHeight = constraints.maxHeight
                     val content: @Composable LazyItemScope.(Int)->Unit={index->
                         PdfNativePage(pdf,index,zoom,pan,night,rotation,
                             if(horizontal)Modifier.fillParentMaxSize() else Modifier.fillParentMaxWidth(),

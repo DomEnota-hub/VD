@@ -17,8 +17,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import com.domenota.arcanum.security.ProtectionMode
 
@@ -102,8 +100,7 @@ internal fun SecuritySettingsScreen(
     }
     if (security.changeStage != ChangeStage.CLOSED) {
         val dismiss = { if (security.cancelChange()) cancelPrompt() }
-        Dialog(onDismissRequest = dismiss,
-            properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false, securePolicy = SecureFlagPolicy.SecureOn)) {
+        ProtectedFullscreenWindow(onDismissRequest = dismiss, securePolicy = SecureFlagPolicy.SecureOn, dismissOnClickOutside = false) {
             key(security.changeStage,security.resetToken) {
                 when(security.changeStage) {
                     ChangeStage.VERIFY_CURRENT -> AuthenticationScreen(

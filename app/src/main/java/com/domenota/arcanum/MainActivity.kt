@@ -232,6 +232,7 @@ class MainActivity : FragmentActivity() {
             cancelUnlockPrompt = { if (security.cancelUnlockPrompt()) prompt.cancelAuthentication() }
         )
         setContent {
+            ProvideHostViewport {
             ArcanumTheme {
                 val access by security.access.collectAsState()
                 val setup by security.setup.collectAsState()
@@ -531,6 +532,7 @@ class MainActivity : FragmentActivity() {
                 if(route==EntryScreen.CATALOG && canUseImportUi())ArcanumNoticeHost(notices)
                 }
                 }
+            }
             }
         }
     }

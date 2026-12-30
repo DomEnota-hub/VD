@@ -1,8 +1,6 @@
 package com.domenota.arcanum
 
-import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -146,10 +144,10 @@ internal fun MetadataEditor(item: MediaEntity, catalog: CatalogDatabase, authori
     })},text={
         if(field==ViewerMetadataField.ALL){
             BoxWithConstraints(Modifier.fillMaxSize()){
-                val orientation=LocalConfiguration.current.orientation
+                val landscape = compactLandscapeViewport()
                 // Choose the scroll structure once per orientation, not as the IME opens.
                 // Moving a focused input between the fixed and lazy regions would lose focus.
-                val scrollHeader=remember(orientation){orientation==Configuration.ORIENTATION_LANDSCAPE || maxHeight<220.dp}
+                val scrollHeader=remember(landscape) { landscape || maxHeight < 220.dp }
                 val short=scrollHeader || maxHeight<260.dp
                 val editEnabled=ready && !saving && !creatingLink
                 val titleField:@Composable ()->Unit={
@@ -203,8 +201,8 @@ internal fun MetadataEditor(item: MediaEntity, catalog: CatalogDatabase, authori
             val status:@Composable ()->Unit={if(!ready && failure==null)Text("Загрузка…");failure?.let{ErrorNotice(it)}}
             if(field==ViewerMetadataField.TAGS){
                 BoxWithConstraints(Modifier.fillMaxSize()){
-                    val orientation=LocalConfiguration.current.orientation
-                    val scrollHeader=remember(orientation){orientation==Configuration.ORIENTATION_LANDSCAPE || maxHeight<220.dp}
+                    val landscape = compactLandscapeViewport()
+                    val scrollHeader=remember(landscape) { landscape || maxHeight < 220.dp }
                     Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(6.dp)){
                         if(!scrollHeader)status()
                         TagNameChoices(catalog,names,tagInput,{tagInput=it},ready && !saving,authorized,expandedModifier=Modifier.weight(1f),
