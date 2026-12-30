@@ -123,6 +123,10 @@ internal fun ProtectedFullscreenWindow(
         securePolicy = SecureFlagPolicy.Inherit
     )) {
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        val landscape=LocalConfiguration.current.orientation==Configuration.ORIENTATION_LANDSCAPE
+        androidx.compose.runtime.SideEffect {
+            if(landscape && !immersive)window?.setLayout(WindowManager.LayoutParams.MATCH_PARENT,WindowManager.LayoutParams.MATCH_PARENT)
+        }
         val diagnostics=(LocalContext.current.applicationContext as? ArcanumApplication)?.diagnostics
         val editorBackground=MaterialTheme.colorScheme.background
         DisposableEffect(window,immersive,fullEditor,editorBackground) {

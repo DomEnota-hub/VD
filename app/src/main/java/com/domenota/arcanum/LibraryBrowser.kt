@@ -106,6 +106,9 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     }
     var annotationResults by session.annotationResults
     var columns by remember(preferences) { mutableIntStateOf(preferences.getInt("grid", 2).coerceIn(2, 4)) }
+    val compactLandscape=compactLandscapeViewport()
+    val screenWidthDp=androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+    val effectiveColumns=landscapeGridColumns(columns,screenWidthDp,compactLandscape)
     var feed by remember(preferences) { mutableStateOf(preferences.getBoolean("feed", false)) }
     var labels by remember(preferences) { mutableStateOf(preferences.getBoolean("labels", true)) }
     var feedLabels by remember(preferences) { mutableStateOf(preferences.getBoolean("feedLabels", true)) }
@@ -232,12 +235,12 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
         anchor=null
         gridState.requestScrollToItem(index.coerceIn(0,media.itemCount-1))
     }
-    val navProgress by remember(media,gridState,feed,seriesContext,columns){
+    val navProgress by remember(media,gridState,feed,seriesContext,effectiveColumns){
         derivedStateOf {
             val first=gridState.firstVisibleItemIndex
             val height=gridState.layoutInfo.visibleItemsInfo.firstOrNull{it.index==first}?.size?.height ?: 0
             galleryScrollProgress(media.itemCount,first,gridState.firstVisibleItemScrollOffset,height,
-                if(feed || seriesContext)1 else columns,gridState.canScrollForward,gridState.canScrollBackward)
+                if(feed || seriesContext)1 else effectiveColumns,gridState.canScrollForward,gridState.canScrollBackward)
         }
     }
     LaunchedEffect(query,media,media.loadState.refresh,media.itemSnapshotList,jumpRevision){
@@ -392,7 +395,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                     stringResource(R.string.library_display)){displayMenu=true}
                 ArcanumMenu(expanded = displayMenu, onDismissRequest = { displayMenu = false }) {
                     listOf(2, 3, 4).forEach { n ->
-                        ArcanumMenuRow("$n в ряд",!feed && columns==n,onClick = {
+                        ArcanumMenuRow("${landscapeGridColumns(n,screenWidthDp,compactLandscape)} в ряд",!feed && columns==n,onClick = {
                                 columns = n; feed = false
                                 preferences.edit().putInt("grid", n).putBoolean("feed", false).apply()
                                 displayMenu = false
@@ -461,9 +464,9 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
         if(!selecting && annotationResults && section!=LibraryScope.TRASH) {
             AnnotationHub(catalog,isAuthorized,Modifier.weight(1f),context=query.copy(text=""),externalText=applied,onShare=onShare)
         } else {
-        if(!initialResolved)CatalogLoadingSkeleton(if(seriesContext)1 else columns,feed || seriesContext,Modifier.fillMaxWidth().weight(1f))
+        if(!initialResolved)CatalogLoadingSkeleton(if(seriesContext)1 else effectiveColumns,feed || seriesContext,Modifier.fillMaxWidth().weight(1f))
         else when (media.loadState.refresh) {
-            is LoadState.Loading -> if(media.itemCount==0)CatalogLoadingSkeleton(if(seriesContext)1 else columns,feed || seriesContext,Modifier.fillMaxWidth().weight(1f)) else Unit
+            is LoadState.Loading -> if(media.itemCount==0)CatalogLoadingSkeleton(if(seriesContext)1 else effectiveColumns,feed || seriesContext,Modifier.fillMaxWidth().weight(1f)) else Unit
             is LoadState.Error -> TextButton(onClick = { media.retry() }) {
                 Text(stringResource(R.string.import_retry))
             }
@@ -478,7 +481,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 }) }
         }
         if(initialResolved && media.itemCount>0) Row(Modifier.fillMaxWidth().weight(1f).pointerInput(Unit){awaitEachGesture {awaitFirstDown(requireUnconsumed=false,pass=androidx.compose.ui.input.pointer.PointerEventPass.Initial);previewId=null}}) {
-        LazyVerticalGrid(columns = GridCells.Fixed(if (feed || seriesContext) 1 else columns), state=gridState, modifier = Modifier.weight(1f).fillMaxHeight(),
+        LazyVerticalGrid(columns = GridCells.Fixed(if (feed || seriesContext) 1 else effectiveColumns), state=gridState, modifier = Modifier.weight(1f).fillMaxHeight(),
             verticalArrangement = Arrangement.spacedBy(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(media.itemCount, key = media.itemKey { it.id }) { index ->
                 val item = media[index]

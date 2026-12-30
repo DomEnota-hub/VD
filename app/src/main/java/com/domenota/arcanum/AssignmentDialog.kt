@@ -41,7 +41,8 @@ internal fun AssignmentDialog(onDismissRequest:()->Unit,title:@Composable ()->Un
     ProtectedFullscreenWindow(onDismissRequest=onDismissRequest,fullEditor=fullEditor) {
         BoxWithConstraints(Modifier.fillMaxSize().then(if(fullEditor)Modifier else Modifier.padding(12.dp)),
             contentAlignment=Alignment.Center) {
-            Surface(modifier=Modifier.width(if(fullEditor)maxWidth else minOf(maxWidth,if(expanded)600.dp else 420.dp)).then(
+            val shortWide=maxWidth>maxHeight && maxWidth>=480.dp
+            Surface(modifier=Modifier.width(if(fullEditor)maxWidth else minOf(maxWidth,if(shortWide)720.dp else if(expanded)600.dp else 420.dp)).then(
                 if(expanded || fullEditor)Modifier.height(maxHeight)
                 else if(compact) Modifier.heightIn(max=minOf(maxHeight,560.dp)) else Modifier.height(minOf(maxHeight,560.dp)))
                 .testTag("assignment_dialog"),shape=RoundedCornerShape(if(fullEditor)0.dp else 20.dp),
@@ -50,7 +51,7 @@ internal fun AssignmentDialog(onDismissRequest:()->Unit,title:@Composable ()->Un
                 DialogViewport(
                     modifier = Modifier.fillMaxWidth().padding(
                         horizontal = if (expanded) 12.dp else 20.dp,
-                        vertical = if (maxHeight < 200.dp) 4.dp else if (expanded) 8.dp else 12.dp,
+                        vertical = if (shortWide || maxHeight < 200.dp) 4.dp else if (expanded) 8.dp else 12.dp,
                     ),
                     fillBody = expanded || !compact,
                     header = {

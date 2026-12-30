@@ -59,6 +59,7 @@ fun ArcanumRoot(
     onImportDocuments: (() -> Unit)? = null,
     onCatalogPermissions: (() -> Unit)? = null
 ) {
+    val compactLandscape=compactLandscapeViewport()
     val navMemory:NavigationMemory=androidx.lifecycle.viewmodel.compose.viewModel()
     val rootContext=androidx.compose.ui.platform.LocalContext.current
     var destination by remember(navMemory){navMemory.state("root:destination"){
@@ -206,7 +207,29 @@ fun ArcanumRoot(
     ) {
         Scaffold(
             topBar = {
-                if(!chrome.hidden) TopAppBar(
+                if(!chrome.hidden && compactLandscape) {
+                    Row(Modifier.fillMaxWidth().windowInsetsPadding(TopAppBarDefaults.windowInsets).height(48.dp),
+                        verticalAlignment=Alignment.CenterVertically) {
+                        IconButton(onClick={scope.launch{drawer.open()}}) {
+                            Icon(Icons.Default.Menu,stringResource(R.string.menu),Modifier.size(24.dp))
+                        }
+                        if(mainLibrary) {
+                            Text(stringResource(R.string.app_name),style=MaterialTheme.typography.titleMedium,
+                                maxLines=1,modifier=Modifier.padding(end=8.dp))
+                            TabRow(selectedTabIndex=if(destination==Destination.LIBRARY)0 else 1,
+                                modifier=Modifier.weight(1f),containerColor=MaterialTheme.colorScheme.background) {
+                                Tab(selected=destination==Destination.LIBRARY,onClick={destination=Destination.LIBRARY},modifier=Modifier.height(48.dp)){
+                                    Text("Материалы",maxLines=1,style=MaterialTheme.typography.labelLarge)
+                                }
+                                Tab(selected=destination==Destination.COLLECTIONS,onClick={destination=Destination.COLLECTIONS},modifier=Modifier.height(48.dp)){
+                                    Text("Коллекции",maxLines=1,style=MaterialTheme.typography.labelLarge)
+                                }
+                            }
+                            IconButton(onClick={searchRequest++}){Icon(Icons.Outlined.Search,"Поиск")}
+                        } else Text(stringResource(destination.title),Modifier.weight(1f),style=MaterialTheme.typography.titleMedium,
+                            maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    }
+                } else if(!chrome.hidden) TopAppBar(
                     title = { Text(stringResource(if (mainLibrary) R.string.app_name else destination.title),fontWeight=FontWeight.Medium,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                     navigationIcon = { IconButton(onClick = { scope.launch { drawer.open() } }) {
                         Icon(Icons.Default.Menu, contentDescription = stringResource(R.string.menu),modifier=Modifier.size(24.dp))
@@ -244,9 +267,9 @@ fun ArcanumRoot(
             },
             containerColor = MaterialTheme.colorScheme.background
         ) { insets ->
-            Column(Modifier.fillMaxSize().padding(insets).padding(horizontal = 12.dp, vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (mainLibrary && !chrome.hidden) {
+            Column(Modifier.fillMaxSize().padding(insets).padding(horizontal = 12.dp, vertical = if(compactLandscape) 0.dp else 4.dp),
+                verticalArrangement = Arrangement.spacedBy(if(compactLandscape) 2.dp else 6.dp)) {
+                if (mainLibrary && !chrome.hidden && !compactLandscape) {
                     TabRow(selectedTabIndex=if(destination==Destination.LIBRARY) 0 else 1,
                         containerColor=MaterialTheme.colorScheme.background) {
                         Tab(selected=destination==Destination.LIBRARY,onClick={destination=Destination.LIBRARY},text={Text("Материалы",maxLines=1)})

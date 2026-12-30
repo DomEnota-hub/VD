@@ -327,23 +327,25 @@ internal fun MlCatalogInfo(item: MediaEntity,catalog: CatalogDatabase,authorized
     if(!authorized())return
     ProtectedFullscreenWindow(onDismissRequest=onClose){
         Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background){
+            val wide=compactLandscapeViewport()
             Column(Modifier.fillMaxSize().safeDrawingPadding()){
                 Row(Modifier.fillMaxWidth().padding(horizontal=4.dp),verticalAlignment=Alignment.CenterVertically){
                     IconButton(onClick=onClose){Icon(Icons.AutoMirrored.Rounded.ArrowBack,"Назад")}
                     Text("О файле",Modifier.weight(1f),style=MaterialTheme.typography.titleLarge)
                 }
                 HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
-                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
-                    verticalArrangement=Arrangement.spacedBy(12.dp)){
+                val mediaHeader: @Composable ()->Unit = {
                     actual?.let{current->
                         FileInfoMediaHeader(current,photos,authorized,onOpen={
                             if(authorized()){
                                 if(onOpenMedia!=null)onOpenMedia(current) else onClose()
                             }
-                        })
+                        }, maxPreviewHeight=if(wide)160.dp else 260.dp)
                         Text(materialLinkIdentifier(current.title).ifBlank{materialLinkIdentifier(current.originalName)},
-                            style=MaterialTheme.typography.titleLarge)
+                            style=if(wide)MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge)
                     }
+                }
+                val details: @Composable ()->Unit = {
                     relations?.forEach { group ->
                         val field=group.field
                         Surface(shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surfaceVariant){
@@ -400,6 +402,16 @@ internal fun MlCatalogInfo(item: MediaEntity,catalog: CatalogDatabase,authorized
                     if(relations==null && !error)CircularProgressIndicator()
                     if(error)ErrorNotice("Не удалось загрузить сведения")
                 }
+                if(wide) {
+                    Row(Modifier.weight(1f).fillMaxWidth().padding(horizontal=12.dp,vertical=6.dp),
+                        horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                        Column(Modifier.weight(0.9f).fillMaxHeight().verticalScroll(rememberScrollState()),
+                            verticalArrangement=Arrangement.spacedBy(6.dp)){mediaHeader()}
+                        Column(Modifier.weight(1.3f).fillMaxHeight().verticalScroll(rememberScrollState()).testTag("file_info_landscape_details"),
+                            verticalArrangement=Arrangement.spacedBy(6.dp)){details()}
+                    }
+                } else Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+                    verticalArrangement=Arrangement.spacedBy(12.dp)){mediaHeader();details()}
             }
         }
     }
@@ -421,13 +433,13 @@ internal fun copyMaterialSourceToClipboard(context:android.content.Context,url:S
 }
 
 @Composable
-private fun FileInfoMediaHeader(item:MediaEntity,photos:PrivatePhotos,authorized:()->Boolean,onOpen:()->Unit){
+private fun FileInfoMediaHeader(item:MediaEntity,photos:PrivatePhotos,authorized:()->Boolean,onOpen:()->Unit,maxPreviewHeight:androidx.compose.ui.unit.Dp=260.dp){
     val supported=item.kind in setOf("VIDEO","IMAGE","PDF")
     Surface(onClick={if(authorized())onOpen()},enabled=supported && authorized(),
         shape=MaterialTheme.shapes.large,color=MaterialTheme.colorScheme.surfaceVariant,
         border=androidx.compose.foundation.BorderStroke(1.dp,MaterialTheme.colorScheme.outlineVariant),
         modifier=Modifier.fillMaxWidth().testTag("file_info_media")){
-        Box(Modifier.fillMaxWidth().heightIn(max=260.dp).aspectRatio(16f/9f),contentAlignment=Alignment.Center){
+        Box(Modifier.fillMaxWidth().heightIn(max=maxPreviewHeight).aspectRatio(16f/9f),contentAlignment=Alignment.Center){
             if(authorized())PrivateMediaThumbnail(item,photos,ContentScale.Fit){}
             if(supported)Surface(shape=androidx.compose.foundation.shape.CircleShape,color=Color.Black.copy(alpha=.65f),
                 modifier=Modifier.size(56.dp)){

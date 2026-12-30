@@ -35,6 +35,7 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
     modifier: Modifier=Modifier,onExport: ((List<String>)->Unit)?=null,onShare: ((List<String>)->Unit)?=null,onExportSelection: ((String,Boolean)->Unit)?=null,
     mainCollections: Boolean=false,searchRequest: Int=0,createRequest: Int=0,
     relationRequest:FileRelationTarget?=null,onRelationConsumed:()->Unit={}) {
+    val compactLandscape=compactLandscapeViewport()
     val dao=catalog.relationsDao()
     var smartOpen by remember(kind){mutableStateOf(false)}
     var smartCreate by remember(kind){mutableStateOf(false)}
@@ -177,12 +178,15 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
                 withoutCategory=group.id=="__uncategorized",onExport=onExport,onShare=onShare,onExportSelection=onExportSelection,
                 seriesContext=kind=="COLLECTION" && group.kind=="SERIES",seriesSeason=seasonNumber)
         }
-    } else Column(modifier,verticalArrangement=Arrangement.spacedBy(6.dp)) {
-        if(searchOpen || term.isNotBlank() || !mainCollections) Row(verticalAlignment=Alignment.CenterVertically) {
+    } else Column(modifier,verticalArrangement=Arrangement.spacedBy(if(compactLandscape) 2.dp else 6.dp)) {
+        val searchControls: @Composable (Modifier)->Unit = { controls ->
+        if(searchOpen || term.isNotBlank() || !mainCollections) Row(controls,verticalAlignment=Alignment.CenterVertically) {
             OutlinedTextField(term,{term=it.take(120);offset=0},singleLine=true,placeholder={Text("Поиск")},leadingIcon={Icon(Icons.Default.Search,null)},trailingIcon={SearchClear(term){term="";offset=0}},shape=RoundedCornerShape(13.dp),modifier=Modifier.weight(1f))
             if(!mainCollections) IconButton(onClick={if(authorized()){if(kind=="COLLECTION")createType=true else editor=""}}) {Icon(Icons.Default.Add,"Создать")}
             if(kind=="PERSON") IconButton(onClick={if(authorized()){peopleGrid=!peopleGrid;displayPrefs.setGrid("PERSON",peopleGrid)}}) {Icon(if(peopleGrid) Icons.Default.ViewList else Icons.Default.GridView,"Вид")}
         }
+        }
+        if(!compactLandscape || kind !in setOf("TAG","PERSON"))searchControls(Modifier.fillMaxWidth())
         if(kind=="COLLECTION") OutlinedButton(onClick={if(authorized()){smartCreate=false;smartOpen=true}},modifier=Modifier.fillMaxWidth()) {
             Icon(Icons.Outlined.AutoAwesome,null,Modifier.size(20.dp));Spacer(Modifier.width(8.dp));Text("Умные коллекции",Modifier.weight(1f));Icon(Icons.Outlined.ChevronRight,null)
         }
@@ -191,13 +195,14 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
             IconButton(onClick={if(authorized()){collectionGrid=!collectionGrid;displayPrefs.setGrid("COLLECTION",collectionGrid)}}){Icon(if(collectionGrid)Icons.Default.ViewList else Icons.Default.GridView,"Вид")}
         }
 
-        if(kind in setOf("TAG","PERSON")) Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+        if(kind in setOf("TAG","PERSON")) Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+            if(compactLandscape)searchControls(Modifier.weight(1f))
             FilterChip(unused,{unused=!unused;offset=0;rows=emptyList()},{Text("Неиспользуемые")},
                 leadingIcon={Icon(if(unused)Icons.Default.Check else Icons.Outlined.FilterList,null,Modifier.size(18.dp))},
                 colors=FilterChipDefaults.filterChipColors(selectedContainerColor=Color(0xFF39331F),
                     selectedLabelColor=MaterialTheme.colorScheme.primary,selectedLeadingIconColor=MaterialTheme.colorScheme.primary))
             if(kind=="TAG" || kind=="PERSON"){
-                Spacer(Modifier.weight(1f))
+                if(!compactLandscape)Spacer(Modifier.weight(1f))
                 fun updateSort(value:String,reverse:Boolean){
                     if(!authorized())return
                     if(tagSort!=value || tagReverse!=reverse){tagSort=value;tagReverse=reverse;offset=0;rows=emptyList()}
@@ -259,7 +264,7 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
                     }
                 }}
             }
-        } else if(kind=="COLLECTION" && collectionGrid) LazyVerticalGrid(GridCells.Fixed(2),Modifier.weight(1f),state=directoryGrid,
+        } else if(kind=="COLLECTION" && collectionGrid) LazyVerticalGrid(if(compactLandscape)GridCells.Adaptive(144.dp) else GridCells.Fixed(2),Modifier.weight(1f),state=directoryGrid,
             horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             items(visible,key={it.id}) {row ->
                 Card(onClick={if(authorized())openGroup(row)},shape=RoundedCornerShape(14.dp)) {
@@ -293,8 +298,8 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
             items(visible,key={it.id}) {row ->
                 Card(onClick={if(authorized()) openGroup(row)}) {
                     Box(Modifier.fillMaxWidth()) {
-                        Column(Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=14.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-                            PersonPortrait(catalog,row.id,authorized,Modifier.size(88.dp),revision)
+                        Column(Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=if(compactLandscape)6.dp else 14.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+                            PersonPortrait(catalog,row.id,authorized,Modifier.size(if(compactLandscape)64.dp else 88.dp),revision)
                             Spacer(Modifier.height(6.dp))
                             Text(row.name,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                             Text(pluralStringResource(R.plurals.material_count,row.count,row.count),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
