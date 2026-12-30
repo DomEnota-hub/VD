@@ -96,9 +96,11 @@ class CiRobolectricStageTest(unittest.TestCase):
         result, calls = self.run_stage("App", shared=True, tier="library-ui-fixes")
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual(1, len(calls))
-        for test in ("GalleryScrollProgressTest", "LibraryFastScrollUiTest", "DirectoryDisplayPreferencesTest", "LibraryToolbarLayoutTest", "LibraryFilterCountTest"):
+        expected = ("GalleryScrollProgressTest", "LibraryFastScrollUiTest", "DirectoryDisplayPreferencesTest",
+                    "LibraryToolbarLayoutTest", "LibraryFilterCountTest", "CompactLandscapeTest", "AssignmentDialogLayoutTest")
+        for test in expected:
             self.assertIn("--tests com.domenota.arcanum." + test, calls[0])
-        self.assertEqual(5, calls[0].count("--tests "))
+        self.assertEqual(len(expected), calls[0].count("--tests "))
         self.assertNotIn(":core:", calls[0])
         result, calls = self.run_stage("Build", shared=True, tier="library-ui-fixes")
         self.assertEqual(0, result.returncode, result.stderr)
