@@ -229,6 +229,29 @@ class AssignmentDialogLayoutTest {
         compose.runOnIdle { assertEquals(1, saves); assertEquals(1, cancels) }
     }
 
+    @Test
+    @Config(qualifiers="ru-w853dp-h384dp-land")
+    fun generalDialogActionsStayVisibleWithLongBody() {
+        var saves=0
+        var cancels=0
+        compose.setContent {
+            ArcanumTheme {
+                ArcanumAlertDialog(onDismissRequest={cancels++},
+                    title={Text("Изменить сведения")},
+                    text={
+                        androidx.compose.foundation.layout.Column {
+                            repeat(40){Text("Строка "+it)}
+                        }
+                    },
+                    confirmButton={PrimaryAction(onClick={saves++}){Text("Сохранить")}},
+                    dismissButton={SecondaryAction(onClick={cancels++}){Text("Отмена")}})
+            }
+        }
+        compose.onNodeWithText("Сохранить").assertIsDisplayed().performTouchInput { click(center) }
+        compose.onNodeWithText("Отмена").assertIsDisplayed().performTouchInput { click(center) }
+        compose.runOnIdle { assertEquals(1,saves);assertEquals(1,cancels) }
+    }
+
     private fun captureDialog(name: String) {
         System.getenv("ARCANUM_QA_SCREENSHOTS")?.let { folder ->
             compose.runOnIdle {

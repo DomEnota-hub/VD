@@ -33,6 +33,14 @@ import androidx.compose.ui.window.SecureFlagPolicy
     }
 }
 @Composable internal fun DiscardChangesDialog(onDiscard:()->Unit,onContinue:()->Unit) {
+    if(compactLandscapeViewport()) {
+        ArcanumAlertDialog(onDismissRequest=onContinue,
+            title={Text("Отменить изменения?")},
+            text={Text("Несохранённые изменения будут потеряны.",color=MaterialTheme.colorScheme.onSurfaceVariant)},
+            confirmButton={PrimaryAction(onClick=onContinue){Text("Продолжить")}},
+            dismissButton={TextButton(onClick=onDiscard,colors=ButtonDefaults.textButtonColors(contentColor=MaterialTheme.colorScheme.error)){Text("Не сохранять")}})
+        return
+    }
     Dialog(onDismissRequest=onContinue,properties=DialogProperties(securePolicy=SecureFlagPolicy.Inherit)) {
         Surface(shape=RoundedCornerShape(20.dp),border=BorderStroke(1.dp,MaterialTheme.colorScheme.outlineVariant),
             color=MaterialTheme.colorScheme.surface) {
@@ -57,13 +65,15 @@ import androidx.compose.ui.window.SecureFlagPolicy
 @Composable internal fun ArcanumAlertDialog(onDismissRequest:()->Unit,confirmButton:@Composable ()->Unit,
     modifier:Modifier=Modifier,dismissButton:(@Composable ()->Unit)?=null,title:(@Composable ()->Unit)?=null,
     text:(@Composable ()->Unit)?=null,destructive:Boolean=false) {
-    Dialog(onDismissRequest=onDismissRequest,properties=DialogProperties(securePolicy=SecureFlagPolicy.Inherit)) {
-        BoxWithConstraints(Modifier.fillMaxWidth().imePadding().padding(vertical=8.dp)) {
-            Surface(modifier.fillMaxWidth().heightIn(max=maxHeight),shape=RoundedCornerShape(20.dp),
+    val wide=compactLandscapeViewport()
+    val content: @Composable ()->Unit = {
+        BoxWithConstraints(Modifier.fillMaxWidth().then(if(wide)Modifier.fillMaxHeight() else Modifier.imePadding()).padding(horizontal=if(wide)12.dp else 0.dp,vertical=8.dp),
+            contentAlignment=Alignment.Center) {
+            Surface(modifier.width(if(wide)minOf(maxWidth,720.dp) else maxWidth).heightIn(max=maxHeight),shape=RoundedCornerShape(20.dp),
                 color=MaterialTheme.colorScheme.surface,border=BorderStroke(1.dp,MaterialTheme.colorScheme.outlineVariant)) {
                 DialogViewport(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp,
-                        vertical = if (maxHeight < 200.dp) 4.dp else 18.dp),
+                        vertical = if (wide || maxHeight < 200.dp) 4.dp else 18.dp),
                     header = {
                         if (title != null) Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -95,4 +105,6 @@ import androidx.compose.ui.window.SecureFlagPolicy
             }
         }
     }
+    if(wide) ProtectedFullscreenWindow(onDismissRequest=onDismissRequest,content=content)
+    else Dialog(onDismissRequest=onDismissRequest,properties=DialogProperties(securePolicy=SecureFlagPolicy.Inherit),content=content)
 }
