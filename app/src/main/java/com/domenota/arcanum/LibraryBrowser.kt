@@ -107,7 +107,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     var annotationResults by session.annotationResults
     var columns by remember(preferences) { mutableIntStateOf(preferences.getInt("grid", 2).coerceIn(2, 4)) }
     val compactLandscape=compactLandscapeViewport()
-    val screenWidthDp=androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+    val screenWidthDp=measuredViewport().first
     val effectiveColumns=landscapeGridColumns(columns,screenWidthDp,compactLandscape)
     var feed by remember(preferences) { mutableStateOf(preferences.getBoolean("feed", false)) }
     var labels by remember(preferences) { mutableStateOf(preferences.getBoolean("labels", true)) }
