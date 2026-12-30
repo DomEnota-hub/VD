@@ -44,6 +44,40 @@ class BulkLinkControlsTest{
         compose.onNodeWithTag("link_separator_none").performClick()
         compose.onNodeWithTag("link_rendered").assertTextEquals("хрен49824")
     }
+    @Test
+    @Config(qualifiers = "ru-w720dp-h360dp-land")
+    fun assignedUrlCanBePreviewedReplacedAndUndoneFromWizard() {
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(
+            compose.activity, com.domenota.arcanum.database.CatalogDatabase::class.java,
+        ).build()
+        val before = "https://old.example/media/123?token=%2F#page-2"
+        val after = "https://new.example/media/123?token=%2F#page-2"
+        fun saved() = kotlinx.coroutines.runBlocking { db.materialLinks().find("file") }
+        try {
+            kotlinx.coroutines.runBlocking {
+                db.mediaDao().insert(com.domenota.arcanum.database.MediaEntity(
+                    "file", "VIDEO", "file.bin", "123", "123.mp4", "video/mp4", 10, 1,
+                ))
+                db.materialLinks().save("file", before) { true }
+            }
+            compose.setContent { MaterialTheme { BulkMaterialLinksScreen(db, { true }, onClose = {}) } }
+            compose.onNodeWithContentDescription("Заменить часть назначенных ссылок")
+                .assertIsDisplayed().performClick()
+            compose.onNodeWithText("Текущий домен").performScrollTo().performTextInput("old.example")
+            compose.onNodeWithText("Новый домен").performScrollTo().performTextInput("new.example")
+            compose.onNodeWithText("Предпросмотр").assertIsDisplayed().performClick()
+            compose.waitUntil(10_000) { compose.onAllNodesWithText("Заменить · 1").fetchSemanticsNodes().isNotEmpty() }
+            assertEquals(before, saved())
+            compose.onNodeWithText("Заменить · 1").assertIsDisplayed().performClick()
+            compose.waitUntil(10_000) { compose.onAllNodesWithText("Отменить замену").fetchSemanticsNodes().isNotEmpty() }
+            assertEquals(after, saved())
+            compose.onNodeWithText("Отменить замену").assertIsDisplayed().performClick()
+            compose.waitUntil(10_000) { saved() == before }
+        } finally {
+            db.close()
+        }
+    }
+
     @Test fun persistedDraftIncludesUnfinishedValuesAndExclusions(){
         val context=androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
         val store=BulkLinkDraftStore(context);store.clear()

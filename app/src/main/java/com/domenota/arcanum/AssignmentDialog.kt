@@ -47,19 +47,31 @@ internal fun AssignmentDialog(onDismissRequest:()->Unit,title:@Composable ()->Un
                 .testTag("assignment_dialog"),shape=RoundedCornerShape(if(fullEditor)0.dp else 20.dp),
                 color=if(fullEditor)MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.surface,
                 border=if(fullEditor)null else androidx.compose.foundation.BorderStroke(1.dp,MaterialTheme.colorScheme.outlineVariant)) {
-                Column((if(compact && !expanded) Modifier.fillMaxWidth() else Modifier.fillMaxSize()).padding(horizontal=if(expanded)12.dp else 20.dp,vertical=if(expanded)8.dp else 12.dp),
-                    verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.fillMaxWidth().testTag("assignment_title")) {
-                        ProvideTextStyle(MaterialTheme.typography.titleLarge){title()}
-                    }
-                    if(expanded)Column(Modifier.weight(1f).fillMaxWidth()){text()}
-                    else Column(Modifier.weight(1f,fill=!compact).fillMaxWidth().verticalScroll(rememberScrollState())){text()}
-                    HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
-                    Row(Modifier.fillMaxWidth().testTag("assignment_footer"),
-                        horizontalArrangement=Arrangement.spacedBy(8.dp,Alignment.End),verticalAlignment=Alignment.CenterVertically) {
-                        dismissButton?.invoke();confirmButton()
-                    }
-                }
+                DialogViewport(
+                    modifier = Modifier.fillMaxWidth().padding(
+                        horizontal = if (expanded) 12.dp else 20.dp,
+                        vertical = if (maxHeight < 200.dp) 4.dp else if (expanded) 8.dp else 12.dp,
+                    ),
+                    fillBody = expanded || !compact,
+                    header = {
+                        Box(Modifier.fillMaxWidth().testTag("assignment_title")) {
+                            ProvideTextStyle(MaterialTheme.typography.titleLarge) { title() }
+                        }
+                    },
+                    body = {
+                        val scroll = if (expanded) Modifier else Modifier.verticalScroll(rememberScrollState())
+                        Column(Modifier.fillMaxWidth().then(scroll)) { text() }
+                    },
+                    footer = {
+                        Column {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            DialogActions(Modifier.testTag("assignment_footer")) {
+                                dismissButton?.invoke()
+                                confirmButton()
+                            }
+                        }
+                    },
+                )
             }
         }
     }

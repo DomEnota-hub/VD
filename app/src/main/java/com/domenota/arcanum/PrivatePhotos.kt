@@ -135,7 +135,10 @@ internal class PrivatePhotos(context: Context, private val isAuthorized: () -> B
             val seek=if(sync)MediaMetadataRetriever.OPTION_CLOSEST_SYNC else option
             val raw=try{
                 when(method){
-                    VideoFrameMethod.SCALED,VideoFrameMethod.SCALED_SYNC->retriever.getScaledFrameAtTime(timeUs,seek,w,h)
+                    VideoFrameMethod.SCALED, VideoFrameMethod.SCALED_SYNC ->
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1)
+                            retriever.getScaledFrameAtTime(timeUs, seek, w, h)
+                        else null
                     VideoFrameMethod.FULL,VideoFrameMethod.FULL_SYNC->retriever.getFrameAtTime(timeUs,seek)
                 }
             }catch(c:kotlinx.coroutines.CancellationException){throw c}catch(_:Exception){null}

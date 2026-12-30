@@ -81,11 +81,11 @@ class SecuritySurfaceTest {
         step.value = SetupStep.COMPLETE
         render()
         "24681".forEach { digit ->
-            compose.onNodeWithText(digit.toString()).assertIsEnabled().performClick()
+            compose.onNodeWithText(digit.toString()).performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
             compose.waitForIdle()
             compose.runOnIdle { assertNull(submittedPin) }
         }
-        compose.onNodeWithText("0").assertIsEnabled().performClick()
+        compose.onNodeWithText("0").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals("246810", submittedPin) }
         compose.onNodeWithText(catalog).assertDoesNotExist()
     }

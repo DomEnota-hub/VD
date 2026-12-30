@@ -46,6 +46,40 @@ class MaterialLinksTest{
         }finally{db.close()}
     }
 
+    @Test fun replaceExistingIsAtomicAndUndoDoesNotOverwriteLaterEdits() = runBlocking<Unit> {
+        val db = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(), CatalogDatabase::class.java,
+        ).build()
+        try {
+            val dao = db.materialLinks()
+            for (id in listOf("one", "two", "collision", "empty")) {
+                db.mediaDao().insert(MediaEntity(id, "VIDEO", "$id.bin", id, "$id.mp4", "video/mp4", 10, 1))
+            }
+            val rule = MaterialUrlReplacement("old.example", replacement = "new.example")
+            val changes = listOf("one", "two").map { id ->
+                val old = "https://old.example/media/$id?id=$id#position"
+                dao.save(id, old) { true }
+                MaterialUrlChange(id, old, requireNotNull(rule.replace(old)))
+            }
+            dao.save("collision", changes.last().after) { true }
+            assertTrue(runCatching { dao.replaceExisting(changes, rule, null, "ALL") { true } }.isFailure)
+            assertEquals(changes.first().before, dao.find("one"))
+            dao.save("collision", "https://other.example/media/two") { true }
+            dao.replaceExisting(changes, rule, null, "ALL") { true }
+            assertNull(dao.find("empty"))
+            assertEquals("https://other.example/media/two", dao.find("collision"))
+            dao.undoReplacement(changes) { true }
+            assertEquals(changes.last().before, dao.find("two"))
+            dao.replaceExisting(changes, rule, null, "ALL") { true }
+            dao.save("two", "https://other.example/manual") { true }
+            assertTrue(runCatching { dao.undoReplacement(changes) { true } }.isFailure)
+            assertEquals(changes.first().after, dao.find("one"))
+            assertEquals("https://other.example/manual", dao.find("two"))
+        } finally {
+            db.close()
+        }
+    }
+
     @Test fun upgrade15RetainsLegacyRulesAndLinks()=runBlocking<Unit>{
         val context=ApplicationProvider.getApplicationContext<Context>()
         val name="link-rules-15-upgrade.db"

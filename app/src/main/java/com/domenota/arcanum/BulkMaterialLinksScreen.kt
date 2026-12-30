@@ -70,6 +70,7 @@ internal fun BulkMaterialLinksScreen(catalog:CatalogDatabase,authorized:()->Bool
     var excluded by remember{mutableStateOf(emptySet<String>())}
     var term by remember{mutableStateOf("")}
     var existingOnly by remember{mutableStateOf(false)}
+    var replaceUrls by remember { mutableStateOf(false) }
     val undoCount by remember(dao){dao.undoCount()}.collectAsState(0)
     val scanKey=LinkScanKey(kind,collection?.id,original,revision)
     val current=snapshot?.takeIf{it.key==scanKey}
@@ -124,6 +125,10 @@ internal fun BulkMaterialLinksScreen(catalog:CatalogDatabase,authorized:()->Bool
     fun openEditor(rule:MaterialLinkRuleEntity){writeDraft(rule.forSimpleEditor())}
     fun close(){if(!busy){if(tab!=0){tab=0;term=""}else onClose()}}
     BackHandler{close()}
+    if (replaceUrls) ReplaceMaterialUrlsDialog(
+        dao, kind, collection?.id, collection?.name, authorized,
+        onChanged = ::reload, onClose = { replaceUrls = false },
+    )
     viewing?.let{item->
         LinkMaterialPreview(item,catalog,photos,authorized){viewing=null}
         return
@@ -133,6 +138,9 @@ internal fun BulkMaterialLinksScreen(catalog:CatalogDatabase,authorized:()->Bool
             IconButton(onClick=::close,enabled=!busy){Icon(Icons.AutoMirrored.Filled.ArrowBack,"Назад")}
             Text("Присвоение ссылок",Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,maxLines=1,overflow=TextOverflow.Ellipsis)
             if(undoCount>0)IconButton(onClick={confirm="UNDO"},enabled=!busy){Icon(Icons.Outlined.Undo,"Отменить последнее присвоение")}
+            IconButton(onClick = { replaceUrls = true }, enabled = !busy) {
+                Icon(Icons.Outlined.Edit, "Заменить часть назначенных ссылок")
+            }
             IconButton(onClick={reload()},enabled=!busy){Icon(Icons.Outlined.Refresh,"Обновить")}
         }
         Surface(shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surfaceVariant){

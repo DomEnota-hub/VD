@@ -141,6 +141,54 @@ abstract class MaterialLinkDao{
         }
         clearUndo();requireCatalogAccess(authorized);return removed
     }
+    @Query("""UPDATE material_source_links SET url=:newUrl WHERE mediaId=:id AND url=:oldUrl
+        AND EXISTS(SELECT 1 FROM media WHERE media.id=:id AND trashedAt IS NULL)""")
+    protected abstract suspend fun updateExisting(id: String, oldUrl: String, newUrl: String): Int
+
+    @Query("SELECT * FROM material_source_links WHERE url IN (:urls) LIMIT 1")
+    protected abstract suspend fun existingDestination(urls: List<String>): MaterialSourceLinkEntity?
+
+    /** Recheck every previewed row before a single transactional update. */
+    @Transaction
+    open suspend fun replaceExisting(
+        rows: List<MaterialUrlChange>,
+        replacement: MaterialUrlReplacement,
+        collectionId: String?,
+        kind: String,
+        authorized: () -> Boolean,
+    ) {
+        requireCatalogAccess(authorized)
+        require(rows.size in 1..10000 && rows.distinctBy { it.id }.size == rows.size)
+        require(rows.distinctBy { it.after }.size == rows.size) { "LINK_REPLACEMENT_DUPLICATE" }
+        for (row in rows) {
+            requireCatalogAccess(authorized)
+            val current = candidate(row.id, collectionId)
+            check(current != null && current.url == row.before && (kind == "ALL" || current.kind == kind)) { "LINK_PREVIEW_STALE" }
+            check(replacement.replace(row.before) == row.after) { "LINK_PREVIEW_STALE" }
+        }
+        for (targets in rows.map { it.after }.chunked(500)) {
+            requireCatalogAccess(authorized)
+            check(existingDestination(targets) == null) { "LINK_REPLACEMENT_DUPLICATE" }
+        }
+        for (row in rows) {
+            requireCatalogAccess(authorized)
+            check(updateExisting(row.id, row.before, row.after) == 1) { "LINK_PREVIEW_STALE" }
+        }
+        requireCatalogAccess(authorized)
+    }
+
+    /** The open replacement dialog holds an undo snapshot. Never overwrite later edits. */
+    @Transaction
+    open suspend fun undoReplacement(rows: List<MaterialUrlChange>, authorized: () -> Boolean) {
+        requireCatalogAccess(authorized)
+        require(rows.size in 1..10000 && rows.distinctBy { it.id }.size == rows.size)
+        for (row in rows) {
+            requireCatalogAccess(authorized)
+            check(updateExisting(row.id, row.after, row.before) == 1) { "LINK_PREVIEW_STALE" }
+        }
+        requireCatalogAccess(authorized)
+    }
+
     @Transaction
     open suspend fun save(id:String,raw:String,authorized:()->Boolean){
         requireCatalogAccess(authorized)

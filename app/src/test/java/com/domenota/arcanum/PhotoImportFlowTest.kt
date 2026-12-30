@@ -120,10 +120,14 @@ class PhotoImportFlowTest {
         activity!!.userLeaving().pause().stop()
         val result=Intent().setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
         shadowOf(activity!!.get()).receiveResult(picker.intent,Activity.RESULT_OK,result)
+        compose.waitForIdle()
+        // A matching, timely result from our own picker resumes the suspended
+        // session. Before foreground resume it remains an opaque URI.
+        assertEquals(0, queries.get())
+        assertEquals(0, opens.get())
         activity!!.start().resume().windowFocusChanged(true)
-        waitPin()
-        assertEquals(0,queries.get());assertEquals(0,opens.get())
-        unlock();waitText(title)
+        waitText(title)
+        compose.onNodeWithTag(SecurityTags.PIN).assertDoesNotExist()
         assertEquals(0,opens.get())
         compose.onNodeWithText("Настроить импорт").performClick()
         waitText("Добавление материалов")

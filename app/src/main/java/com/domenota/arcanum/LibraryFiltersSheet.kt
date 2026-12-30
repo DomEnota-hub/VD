@@ -70,15 +70,18 @@ internal fun LibraryFiltersSheet(catalog: CatalogDatabase,current: LibraryQuery,
         catch(c: CancellationException) {throw c} catch(_: Exception) {error="Проверьте диапазоны и формат даты ГГГГ-ММ-ДД"}
     }
     ProtectedFullscreenWindow(onDismissRequest=onClose) {
-        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(12.dp),contentAlignment=Alignment.BottomCenter) {
+        BoxWithConstraints(Modifier.fillMaxSize().padding(12.dp),contentAlignment=Alignment.BottomCenter) {
         Surface(Modifier.widthIn(max=560.dp).fillMaxWidth().heightIn(max=maxHeight),shape=MaterialTheme.shapes.extraLarge) {
-        Column(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=8.dp),
-            verticalArrangement=Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth().padding(top=8.dp),verticalAlignment=Alignment.CenterVertically) {
+        DialogViewport(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = if (maxHeight < 200.dp) 4.dp else 8.dp),
+            header = {
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                 Text("Фильтры · ${draft.additionalFilterCount(fixedCategory,fixedCollection,fixedPerson,fixedTag,fixedWithoutCategory)}",style=MaterialTheme.typography.titleLarge,modifier=Modifier.weight(1f))
                 IconButton(onClick=onClose){Icon(Icons.Outlined.Close,"Закрыть")}
             }
-            Column(Modifier.weight(1f,fill=false).fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            },
+            body = {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             if(fixedCategory==null && !fixedWithoutCategory) FilterDirectoryChoice(catalog,"CATEGORY",draft.categoryId,authorized) {draft=draft.copy(categoryId=it,withoutCategory=false)}
             if(fixedCollection==null) FilterDirectoryChoice(catalog,"COLLECTION",draft.collectionId,authorized) {draft=draft.copy(collectionId=it)}
             FilterSection("Теги",draft.includeTags.size+draft.excludeTags.size) {
@@ -104,16 +107,21 @@ internal fun LibraryFiltersSheet(catalog: CatalogDatabase,current: LibraryQuery,
             FilterSwitch("Без тегов",draft.withoutTags) {draft=draft.copy(withoutTags=it,includeTags=if(it)emptySet() else draft.includeTags)}
             error?.let {ErrorNotice(it)}
             }
+            },
+            footer = {
+            Column {
             HorizontalDivider()
-            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            DialogActions {
                 CatalogAction(Icons.Outlined.Refresh,"Сбросить",onClick={
                     draft=LibraryQuery(scope=current.scope,kind=current.kind,text=current.text,sort=current.sort,
                         categoryId=fixedCategory,collectionId=fixedCollection,personId=fixedPerson,tagId=fixedTag,ascending=current.ascending,personLinks=current.personLinks,withoutCategory=fixedWithoutCategory,visualOnly=current.visualOnly,seasonNumber=current.seasonNumber,smartRule=current.smartRule,organizationIssue=current.organizationIssue)
                     after="";before="";minSize="";maxSize="";minDuration="";maxDuration=""
                 })
-                PrimaryAction(enabled=error==null && count!=null,onClick={if(authorized())onApply(parsed())},modifier=Modifier.weight(1f).testTag("library_filters_apply")) {Text("Показать (${count ?: "…"})")}
+                PrimaryAction(enabled=error==null && count!=null,onClick={if(authorized())onApply(parsed())},modifier=Modifier.testTag("library_filters_apply")) {Text("Показать (${count ?: "…"})")}
             }
-        }
+            }
+            },
+        )
         }
         }
     }

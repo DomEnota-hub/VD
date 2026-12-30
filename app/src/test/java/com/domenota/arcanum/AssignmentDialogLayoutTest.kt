@@ -6,6 +6,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import com.domenota.arcanum.designsystem.ArcanumTheme
 import com.domenota.arcanum.database.DirectoryRow
 import com.domenota.arcanum.database.CatalogDatabase
 import com.domenota.arcanum.database.PersonSourceEntity
@@ -120,20 +121,25 @@ class AssignmentDialogLayoutTest {
         assertEquals(76,side.bottom)
     }
 
-    @Test fun realFilterApplyButtonAboveNavigationPortrait()=assertFilterApply()
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun realFilterApplyButtonAboveNavigationPortrait() = assertFilterApply("filters-portrait.png")
     @Test
     @Config(qualifiers="ru-w731dp-h411dp-land")
-    fun realFilterApplyButtonAboveNavigationLandscape()=assertFilterApply()
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun realFilterApplyButtonAboveNavigationLandscape() = assertFilterApply("filters-landscape.png")
 
-    private fun assertFilterApply(){
+    private fun assertFilterApply(screenshot: String){
         val db=Room.inMemoryDatabaseBuilder(compose.activity,CatalogDatabase::class.java).build()
         var applied=false
         try{
             compose.setContent {
-                LibraryFiltersSheet(db,com.domenota.arcanum.database.LibraryQuery(),{true},
-                    null,null,null,null,onClose={},onApply={applied=true})
+                ArcanumTheme {
+                    LibraryFiltersSheet(db, com.domenota.arcanum.database.LibraryQuery(), { true },
+                        null, null, null, null, onClose = {}, onApply = { applied = true })
+                }
             }
-            compose.waitUntil(10_000){
+            compose.waitUntil(20_000) {
                 compose.onAllNodes(hasTestTag("library_filters_apply") and isEnabled())
                     .fetchSemanticsNodes().isNotEmpty()
             }
@@ -144,6 +150,7 @@ class AssignmentDialogLayoutTest {
             val density=compose.activity.resources.displayMetrics.density
             assertTrue("Real filter footer must reserve navigation floor plus clearance",
                 bounds.bottom<=viewport.bottom-76*density+2f)
+            captureDialog(screenshot)
             button.performTouchInput{click(center)}
             compose.runOnIdle{assertTrue(applied)}
         }finally{db.close()}
@@ -170,6 +177,79 @@ class AssignmentDialogLayoutTest {
         assertTrue(clipboard.primaryClipDescription?.extras?.getBoolean("android.content.extra.IS_SENSITIVE")==true)
         assertFalse(copyMaterialSourceToClipboard(context,"https://example.org/other"){false})
         assertEquals(address,clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+    }
+
+    @Test
+    @Config(qualifiers = "ru-w640dp-h320dp-land")
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun shortLandscapeAssignmentKeepsTouchActionsAboveKeyboard() {
+        var saves = 0
+        var cancels = 0
+        lateinit var dialogView: android.view.View
+        compose.setContent {
+            var term by remember { mutableStateOf("") }
+            ArcanumTheme {
+                AssignmentDialog(
+                    onDismissRequest = { cancels++ },
+                    title = {
+                        val view = androidx.compose.ui.platform.LocalView.current
+                        SideEffect { dialogView = view }
+                        Text("Назначить категории и связи для выбранных материалов")
+                    },
+                    text = {
+                        AssignmentSearchField(term, { term = it }, "TAG", true)
+                        AssignmentResults("TAG", List(20) { DirectoryRow("$it", "Тег $it", 0) }, true, {})
+                    },
+                    confirmButton = { PrimaryAction(onClick = { saves++ }) { Text("Сохранить") } },
+                    dismissButton = { SecondaryAction(onClick = { cancels++ }) { Text("Отмена") } },
+                )
+            }
+        }
+        compose.onNodeWithTag("assignment_search").performClick().performTextInput("Тег")
+        compose.runOnIdle {
+            val bars = androidx.core.view.WindowInsetsCompat.Type.systemBars()
+            val ime = androidx.core.view.WindowInsetsCompat.Type.ime()
+            val barInsets = androidx.core.graphics.Insets.of(0, 24, 36, 24)
+            androidx.core.view.ViewCompat.dispatchApplyWindowInsets(
+                dialogView,
+                androidx.core.view.WindowInsetsCompat.Builder()
+                    .setInsets(bars, barInsets).setInsetsIgnoringVisibility(bars, barInsets)
+                    .setVisible(bars, true)
+                    .setInsets(ime, androidx.core.graphics.Insets.of(0, 0, 0, 154))
+                    .setVisible(ime, true).build(),
+            )
+        }
+        val bounds = compose.onNodeWithTag("assignment_footer").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val viewport = compose.onNodeWithTag("protected_window_viewport", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue(bounds.bottom <= viewport.bottom - 154 + 1)
+        captureDialog("assignment-landscape.png")
+        compose.onNodeWithText("Сохранить").assertIsDisplayed().performTouchInput { click(center) }
+        compose.onNodeWithText("Отмена").assertIsDisplayed().performTouchInput { click(center) }
+        compose.runOnIdle { assertEquals(1, saves); assertEquals(1, cancels) }
+    }
+
+    private fun captureDialog(name: String) {
+        System.getenv("ARCANUM_QA_SCREENSHOTS")?.let { folder ->
+            compose.runOnIdle {
+                val dialog = requireNotNull(org.robolectric.shadows.ShadowDialog.getLatestDialog())
+                val decor = requireNotNull(dialog.window).decorView
+                assertTrue(decor.width > 0 && decor.height > 0)
+                val bitmap = android.graphics.Bitmap.createBitmap(
+                    decor.width, decor.height, android.graphics.Bitmap.Config.ARGB_8888,
+                )
+                try {
+                    decor.draw(android.graphics.Canvas(bitmap))
+                    val directory = java.io.File(folder)
+                    check(directory.isDirectory || directory.mkdirs())
+                    java.io.File(directory, name).outputStream().use {
+                        assertTrue(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
+                    }
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+        }
     }
 
     private fun assertStableResults(compact:Boolean) {

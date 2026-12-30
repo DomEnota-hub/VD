@@ -99,7 +99,9 @@ internal fun PdfTextPanel(pdf: NativePdfSession,page: Int) {
     Column(Modifier.fillMaxWidth().padding(16.dp)) {
         Text("Текст страницы ${page+1}",style=MaterialTheme.typography.titleLarge)
         if(failed)Text("Не удалось прочитать текст") else if(count==0)Text("Текстового слоя нет")
-        SelectionContainer {Text(text,Modifier.heightIn(max=380.dp).verticalScroll(rememberScrollState()))}
+        Box(Modifier.weight(1f, fill = false).heightIn(max = 380.dp)) {
+            SelectionContainer { Text(text, Modifier.verticalScroll(rememberScrollState())) }
+        }
         Row {
             CatalogAction(Icons.Outlined.ChevronLeft,"Предыдущий фрагмент",enabled=start>0){start=(start-32768).coerceAtLeast(0)}
             CatalogAction(Icons.Outlined.ChevronRight,"Следующий фрагмент",enabled=start+32768<count){start+=32768}
@@ -118,7 +120,7 @@ internal fun PdfBookmarksPanel(catalog: CatalogDatabase,item: MediaEntity,pages:
             if(item.trashedAt==null)CatalogAction(Icons.Outlined.Add,"Добавить",onClick=onAdd)}
         if(rows.isEmpty())Text("Закладок пока нет")
         if(error)ErrorNotice("Не удалось изменить закладку")
-        LazyColumn(Modifier.heightIn(max=420.dp)) {items(rows,key={it.id}) {bookmark->
+        LazyColumn(Modifier.weight(1f, fill = false).heightIn(max = 420.dp)) {items(rows,key={it.id}) {bookmark->
             Column(Modifier.fillMaxWidth().clickable {if(authorized())onGo(bookmark)}.padding(6.dp)) {
                 Text(bookmark.name);Text("Страница ${bookmark.page+1}",style=MaterialTheme.typography.bodySmall)
                 if(item.trashedAt==null)Row {
