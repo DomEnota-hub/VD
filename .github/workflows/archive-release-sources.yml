@@ -1,7 +1,7 @@
 name: Archive release sources
 on:
   push:
-    branches: ["arcanum/ui-v4"]
+    branches: ["work/archive-sources-1.1.15"]
     paths: [".github/workflows/archive-release-sources.yml"]
   workflow_dispatch:
     inputs:
@@ -15,12 +15,12 @@ permissions:
   contents: read
 jobs:
   archive:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[archive sources 1.1.12]')
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[archive sources 1.1.15]')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
-      SOURCE_SHA: ${{ github.event_name == 'workflow_dispatch' && inputs.source_sha || '80c9cf03bef526b7cba2a1fc355a526f9b5de634' }}
-      APP_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || '1.1.12' }}
+      SOURCE_SHA: ${{ github.event_name == 'workflow_dispatch' && inputs.source_sha || '59598733e78084f809db4f2e5d97cb1f509b759a' }}
+      APP_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || '1.1.15' }}
     steps:
       - name: Validate archive parameters
         run: |
