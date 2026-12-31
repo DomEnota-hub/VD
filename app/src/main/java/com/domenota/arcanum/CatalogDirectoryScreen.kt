@@ -148,7 +148,10 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
         Column(modifier,verticalArrangement=Arrangement.spacedBy(4.dp)) {
             if(!selecting) Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                 IconButton(onClick={selected=null}) {Icon(Icons.AutoMirrored.Filled.ArrowBack,"Назад")}
-                Column(Modifier.weight(1f)) {
+                if (kind == "PERSON" && compactLandscape) {
+                    PersonPortrait(catalog, group.id, authorized, Modifier.size(32.dp), revision)
+                    PersonSummary(catalog, group, authorized, Modifier.weight(1f).padding(start = 8.dp), compact = true)
+                } else Column(Modifier.weight(1f)) {
                     Text(group.name,style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
                     if(kind!="PERSON" && group.id!="__uncategorized" && !(kind=="COLLECTION" && group.kind=="SERIES")) Text(pluralStringResource(R.plurals.material_count,group.count,group.count),
                         style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
@@ -176,7 +179,8 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
                 tagId=if(kind=="TAG") group.id else null,
                 collectionId=if(kind=="COLLECTION") group.id else null,
                 withoutCategory=group.id=="__uncategorized",onExport=onExport,onShare=onShare,onExportSelection=onExportSelection,
-                seriesContext=kind=="COLLECTION" && group.kind=="SERIES",seriesSeason=seasonNumber)
+                seriesContext=kind=="COLLECTION" && group.kind=="SERIES",seriesSeason=seasonNumber,
+                compactAnnotationToggle=compactLandscape)
         }
     } else Column(modifier,verticalArrangement=Arrangement.spacedBy(if(compactLandscape) 2.dp else 6.dp)) {
         val searchControls: @Composable (Modifier)->Unit = { controls ->

@@ -48,12 +48,18 @@ internal suspend fun resolveFileRelation(catalog:CatalogDatabase,target:FileRela
     return row.copy(count=count)
 }
 @Composable
-internal fun FileRelationRows(targets:List<FileRelationTarget>,enabled:Boolean,onOpen:(FileRelationTarget)->Unit){
+internal fun FileRelationRows(
+    targets: List<FileRelationTarget>,
+    enabled: Boolean,
+    leading: (@Composable (FileRelationTarget) -> Unit)? = null,
+    onOpen: (FileRelationTarget) -> Unit,
+) {
     Column(Modifier.fillMaxWidth()){
         targets.forEach{target->
             Row(Modifier.fillMaxWidth().heightIn(min=48.dp).clickable(enabled=enabled){onOpen(target)}
                 .testTag("file_relation_"+target.kind+"_"+target.id).padding(vertical=4.dp),
                 verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                leading?.invoke(target)
                 Text(target.name,Modifier.weight(1f),style=MaterialTheme.typography.bodyMedium,
                     color=if(enabled)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                 if(enabled)Icon(Icons.Outlined.ChevronRight,null,Modifier.size(18.dp),tint=MaterialTheme.colorScheme.primary)

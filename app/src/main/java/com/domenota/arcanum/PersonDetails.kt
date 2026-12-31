@@ -4,15 +4,14 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Collections
-import androidx.compose.material.icons.filled.People
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -34,14 +33,6 @@ internal fun PersonDetails(catalog: CatalogDatabase,person: DirectoryRow,authori
     var offset by rememberNavigationState("person:${person.id}:offset"){0}
     var rows by remember(person.id) {mutableStateOf(emptyList<DirectoryRow>())}
     var failed by remember(person.id) {mutableStateOf(false)}
-    var aliases by remember(person.id) {mutableStateOf(emptyList<String>())}
-    LaunchedEffect(person.id) {
-        try {
-            requireCatalogAccess(authorized)
-            aliases=catalog.relationsDao().personAliases(person.id).map {it.name}
-            requireCatalogAccess(authorized)
-        }catch(c: CancellationException){throw c}catch(_: Exception){failed=true}
-    }
     LaunchedEffect(person.id,tab,offset) {
         if(tab=="COLLECTIONS") {
             try {
@@ -64,36 +55,67 @@ internal fun PersonDetails(catalog: CatalogDatabase,person: DirectoryRow,authori
     }
     val listState=rememberedListPosition("person:${person.id}:collections:$offset",rows.isNotEmpty() && collection==null && tab=="COLLECTIONS",rows.map{it.id})
     val selecting=LocalRootChrome.current?.selecting==true
-    Column(modifier,verticalArrangement=Arrangement.spacedBy(4.dp)) {
-        if(!selecting) Row(verticalAlignment=Alignment.CenterVertically) {
-            PersonPortrait(catalog,person.id,authorized,Modifier.size(48.dp))
-            Column(Modifier.weight(1f).padding(start=12.dp)) {
-                Text(pluralStringResource(R.plurals.material_count,person.count,person.count),style=MaterialTheme.typography.titleSmall)
-                if(aliases.isNotEmpty())Text(aliases.joinToString(", "),style=MaterialTheme.typography.bodySmall,maxLines=2,overflow=TextOverflow.Ellipsis)
+    val compact = compactLandscapeViewport()
+    val narrowLandscape = compact && measuredViewport().first < 620
+    val currentCatalog by rememberUpdatedState(catalog)
+    val currentAuthorization by rememberUpdatedState(authorized)
+    val extras = remember(person.id) {
+        movableContentOf<Boolean> { compactActions ->
+            PersonExtrasActions(currentCatalog, person.id, currentAuthorization, compactActions)
+        }
+    }
+    val tabs = listOf("MEDIA" to "Материалы", "COLLECTIONS" to "Коллекции")
+    val linkOptions = listOf("ALL" to "Все связи", "DIRECT" to "Прямые связи", "DERIVED" to "Через метки и сериалы")
+    var linkMenu by remember { mutableStateOf(false) }
+    val tabBar: @Composable (Modifier) -> Unit = { tabModifier ->
+        TabRow(selectedTabIndex = tabs.indexOfFirst { it.first == tab }.coerceAtLeast(0),
+            modifier = tabModifier, containerColor = MaterialTheme.colorScheme.background) {
+            tabs.forEach { (value, label) ->
+                Tab(selected = tab == value, onClick = { tab = value; collection = null },
+                    text = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) })
             }
         }
-        if(!selecting) PersonExtrasActions(catalog,person.id,authorized)
-        val tabs=listOf("MEDIA" to "Материалы","COLLECTIONS" to "Коллекции")
-        if(!selecting) TabRow(selectedTabIndex=tabs.indexOfFirst {it.first==tab}.coerceAtLeast(0),containerColor=MaterialTheme.colorScheme.background) {
-            tabs.forEach {(value,label)->
-                Tab(selected=tab==value,onClick={tab=value;collection=null},text={Text(label,maxLines=1)})
+    }
+    val linkFilter: @Composable () -> Unit = {
+        Box {
+            val linkLabel = linkOptions.first { it.first == links }.second
+            if (narrowLandscape) {
+                IconButton(onClick = { linkMenu = true }, modifier = Modifier.semantics { stateDescription = linkLabel }) {
+                    Icon(Icons.Outlined.Link, "Связи", tint = MaterialTheme.colorScheme.primary)
+                }
+            } else {
+                TextButton(onClick = { linkMenu = true }, modifier = if (compact) Modifier.widthIn(max = 172.dp) else Modifier) {
+                    Text(linkLabel, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Icon(Icons.Default.ExpandMore, null)
+                }
+            }
+            ArcanumMenu(expanded = linkMenu, onDismissRequest = { linkMenu = false }) {
+                linkOptions.forEach { (value, label) ->
+                    ArcanumMenuRow(label, links == value, { links = value; linkMenu = false }, { Icon(Icons.Outlined.Link, null) })
+                }
+            }
+        }
+    }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 4.dp)) {
+        if (!selecting) {
+            if (compact) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    tabBar(Modifier.weight(1f))
+                    if (tab == "MEDIA") linkFilter()
+                    extras(true)
+                }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    PersonPortrait(catalog, person.id, authorized, Modifier.size(48.dp))
+                    PersonSummary(catalog, person, authorized, Modifier.weight(1f).padding(start = 12.dp))
+                }
+                extras(false)
+                tabBar(Modifier.fillMaxWidth())
+                if (tab == "MEDIA") linkFilter()
             }
         }
         when(tab) {
             "MEDIA" -> {
-                val linkOptions=listOf("ALL" to "Все связи","DIRECT" to "Прямые связи","DERIVED" to "Через метки и сериалы")
-                var linkMenu by remember {mutableStateOf(false)}
-                if(!selecting) Box {
-                    TextButton(onClick={linkMenu=true}) {
-                        Text(linkOptions.first {it.first==links}.second,maxLines=1)
-                        Icon(Icons.Default.ExpandMore,null)
-                    }
-                    ArcanumMenu(expanded=linkMenu,onDismissRequest={linkMenu=false}) {
-                        linkOptions.forEach {(value,label)->
-                            ArcanumMenuRow(label,links==value,{links=value;linkMenu=false},{Icon(Icons.Outlined.Link,null)})
-                        }
-                    }
-                }
                 key(links) {LibraryBrowser(catalog,LibraryScope.ALL,authorized,Modifier.weight(1f),personId=person.id,personLinks=links,
                     onExport=onExport,onShare=onShare,onExportSelection=onExportSelection,compactAnnotationToggle=true)}
             }
@@ -106,7 +128,7 @@ internal fun PersonDetails(catalog: CatalogDatabase,person: DirectoryRow,authori
                         Text(group.name,style=MaterialTheme.typography.titleMedium)
                     }
                     key(group.id) {LibraryBrowser(catalog,LibraryScope.ALL,authorized,Modifier.weight(1f),collectionId=group.id,
-                        onExport=onExport,onShare=onShare,onExportSelection=onExportSelection)}
+                        onExport=onExport,onShare=onShare,onExportSelection=onExportSelection,compactAnnotationToggle=compact)}
                 }else {
                     if(failed)ErrorNotice("Не удалось загрузить коллекции")
                     else if(rows.isEmpty())ArcanumEmptyState("Нет связанных коллекций","",Icons.Default.Collections)
@@ -126,6 +148,43 @@ internal fun PersonDetails(catalog: CatalogDatabase,person: DirectoryRow,authori
                     }
                 }
             }
+        }
+    }
+}
+
+
+@Composable
+internal fun PersonSummary(
+    catalog: CatalogDatabase,
+    person: DirectoryRow,
+    authorized: () -> Boolean,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+) {
+    var aliases by remember(person.id) { mutableStateOf(emptyList<String>()) }
+    LaunchedEffect(catalog, person.id) {
+        try {
+            requireCatalogAccess(authorized)
+            val names = catalog.relationsDao().personAliases(person.id).map { it.name }
+            requireCatalogAccess(authorized)
+            aliases = names
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            aliases = emptyList()
+        }
+    }
+    val count = pluralStringResource(R.plurals.material_count, person.count, person.count)
+    Column(modifier) {
+        if (compact) {
+            Text(person.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Text(if (compact && aliases.isNotEmpty()) "$count · ${aliases.joinToString(", ")}" else count,
+            style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.titleSmall,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (!compact && aliases.isNotEmpty()) {
+            Text(aliases.joinToString(", "), style = MaterialTheme.typography.bodySmall,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }

@@ -21,7 +21,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun PersonExtrasActions(catalog:CatalogDatabase,personId:String,authorized:()->Boolean) {
+internal fun PersonExtrasActions(catalog:CatalogDatabase,personId:String,authorized:()->Boolean,compact:Boolean=false) {
     val dao=catalog.personExtrasDao()
     var sources by remember(personId){mutableStateOf(emptyList<PersonSourceEntity>())}
     var tags by remember(personId){mutableStateOf(emptyList<String>())}
@@ -42,19 +42,30 @@ internal fun PersonExtrasActions(catalog:CatalogDatabase,personId:String,authori
         }catch(c:CancellationException){throw c}catch(_:Exception){failed=true}
     }
     if(!authorized())return
-    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-        OutlinedButton(onClick={panel="sources"},enabled=sourcesReady,modifier=Modifier.weight(1f).heightIn(min=48.dp),
-            shape=RoundedCornerShape(12.dp),contentPadding=PaddingValues(horizontal=8.dp,vertical=6.dp)){
-            Icon(Icons.Outlined.Link,null,Modifier.size(20.dp));Spacer(Modifier.width(6.dp))
-            Text("Источники · "+sources.size,maxLines=2)
+    Column {
+        if (compact) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { panel = "sources" }, enabled = sourcesReady) {
+                    Icon(Icons.Outlined.Link, "Источники · ${sources.size}", tint = MaterialTheme.colorScheme.primary)
+                }
+                IconButton(onClick = { panel = "tags" }, enabled = tagsReady) {
+                    Icon(ArcanumTagIcon, "Автотеги · ${tags.size}", tint = MaterialTheme.colorScheme.primary)
+                }
+            }
+        } else Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            OutlinedButton(onClick={panel="sources"},enabled=sourcesReady,modifier=Modifier.weight(1f).heightIn(min=48.dp),
+                shape=RoundedCornerShape(12.dp),contentPadding=PaddingValues(horizontal=8.dp,vertical=6.dp)){
+                Icon(Icons.Outlined.Link,null,Modifier.size(20.dp));Spacer(Modifier.width(6.dp))
+                Text("Источники · "+sources.size,maxLines=2)
+            }
+            OutlinedButton(onClick={panel="tags"},enabled=tagsReady,modifier=Modifier.weight(1f).heightIn(min=48.dp),
+                shape=RoundedCornerShape(12.dp),contentPadding=PaddingValues(horizontal=8.dp,vertical=6.dp)){
+                Icon(ArcanumTagIcon,null,Modifier.size(20.dp));Spacer(Modifier.width(6.dp))
+                Text("Автотеги · "+tags.size,maxLines=2)
+            }
         }
-        OutlinedButton(onClick={panel="tags"},enabled=tagsReady,modifier=Modifier.weight(1f).heightIn(min=48.dp),
-            shape=RoundedCornerShape(12.dp),contentPadding=PaddingValues(horizontal=8.dp,vertical=6.dp)){
-            Icon(ArcanumTagIcon,null,Modifier.size(20.dp));Spacer(Modifier.width(6.dp))
-            Text("Автотеги · "+tags.size,maxLines=2)
-        }
+        if (failed) ErrorNotice("Не удалось загрузить источники или автотеги")
     }
-    if(failed)ErrorNotice("Не удалось загрузить источники или автотеги")
     when(panel){
         "sources"->PersonSourcesDialog(dao,personId,sources,authorized){panel=null}
         "tags"->PersonAutoTagsDialog(catalog,personId,tags.toSet(),authorized){panel=null}

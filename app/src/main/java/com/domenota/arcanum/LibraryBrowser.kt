@@ -481,7 +481,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 }) }
         }
         if(initialResolved && media.itemCount>0) Row(Modifier.fillMaxWidth().weight(1f).pointerInput(Unit){awaitEachGesture {awaitFirstDown(requireUnconsumed=false,pass=androidx.compose.ui.input.pointer.PointerEventPass.Initial);previewId=null}}) {
-        LazyVerticalGrid(columns = GridCells.Fixed(if (feed || seriesContext) 1 else effectiveColumns), state=gridState, modifier = Modifier.weight(1f).fillMaxHeight(),
+        LazyVerticalGrid(columns = GridCells.Fixed(if (feed || seriesContext) 1 else effectiveColumns), state=gridState, modifier = Modifier.weight(1f).fillMaxHeight().testTag("library_grid"),
             verticalArrangement = Arrangement.spacedBy(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(media.itemCount, key = media.itemKey { it.id }) { index ->
                 val item = media[index]

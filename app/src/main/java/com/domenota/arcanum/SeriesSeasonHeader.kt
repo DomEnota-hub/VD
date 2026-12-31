@@ -25,24 +25,51 @@ internal fun SeriesSeasonHeader(catalog:CatalogDatabase,group:DirectoryRow,autho
     val photos=remember(context,catalog){PrivatePhotos(context,authorized)}
     DisposableEffect(photos){onDispose{photos.clearMemory()}}
     var menu by remember{mutableStateOf(false)}
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
-                Surface(Modifier.width(96.dp).aspectRatio(2f/3f),shape=MaterialTheme.shapes.small,color=MaterialTheme.colorScheme.surfaceVariant){
-                    Box(contentAlignment=Alignment.Center){first?.let{PrivateMediaThumbnail(it,photos,ContentScale.Crop){}} ?: Icon(Icons.Outlined.VideoLibrary,null)}
-                }
-                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
-                    Text(if(sequence)"${progress.episodes} частей" else "${seasons.size} сезонов · ${progress.episodes} серий")
-                    Text("${progress.watched} из ${progress.episodes} просмотрено",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                    if(progress.episodes>0)TransferProgressBar(progress.watched.toFloat()/progress.episodes)
+    val compact = compactLandscapeViewport()
+    val cover: @Composable (Modifier) -> Unit = { modifier ->
+        Surface(modifier, shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceVariant) {
+            Box(contentAlignment = Alignment.Center) {
+                first?.let { PrivateMediaThumbnail(it, photos, ContentScale.Crop) {} }
+                    ?: Icon(Icons.Outlined.VideoLibrary, null)
+            }
+        }
+    }
+    val progressDetails: @Composable (Modifier) -> Unit = { modifier ->
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 4.dp)) {
+            Text(if (sequence) "${progress.episodes} частей" else "${seasons.size} сезонов · ${progress.episodes} серий")
+            Text("${progress.watched} из ${progress.episodes} просмотрено", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (progress.episodes > 0) TransferProgressBar(progress.watched.toFloat() / progress.episodes)
+        }
+    }
+    val seasonPicker: @Composable () -> Unit = {
+        if (cycle != null && !sequence) Box {
+            TextButton(onClick = { menu = true }) {
+                Text(season?.let { "Сезон $it" } ?: "Все сезоны"); Icon(Icons.Outlined.ArrowDropDown, null)
+            }
+            ArcanumMenu(menu, { menu = false }) {
+                ArcanumMenuRow("Все сезоны", season == null, { onSeason(null); menu = false }, { Icon(Icons.Outlined.VideoLibrary, null) })
+                seasons.forEach { n ->
+                    ArcanumMenuRow("Сезон $n", season == n, { onSeason(n); menu = false }, { Icon(Icons.Outlined.VideoLibrary, null) })
                 }
             }
-            if(cycle!=null && !sequence)Box{
-                TextButton(onClick={menu=true}){Text(season?.let{"Сезон $it"} ?: "Все сезоны");Icon(Icons.Outlined.ArrowDropDown,null)}
-                ArcanumMenu(menu,{menu=false}){
-                    ArcanumMenuRow("Все сезоны",season==null,{onSeason(null);menu=false},{Icon(Icons.Outlined.VideoLibrary,null)})
-                    seasons.forEach{n->ArcanumMenuRow("Сезон $n",season==n,{onSeason(n);menu=false},{Icon(Icons.Outlined.VideoLibrary,null)})}
+        }
+    }
+    Card(Modifier.fillMaxWidth()) {
+        if (compact) {
+            Row(Modifier.padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                cover(Modifier.size(width = 28.dp, height = 42.dp))
+                progressDetails(Modifier.weight(1f))
+                seasonPicker()
+            }
+        } else {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    cover(Modifier.width(96.dp).aspectRatio(2f / 3f))
+                    progressDetails(Modifier.weight(1f))
                 }
+                seasonPicker()
             }
         }
     }

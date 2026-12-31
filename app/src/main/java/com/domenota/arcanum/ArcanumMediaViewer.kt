@@ -362,7 +362,11 @@ internal fun MlCatalogInfo(item: MediaEntity,catalog: CatalogDatabase,authorized
                                         Modifier.weight(1f),style=MaterialTheme.typography.labelLarge)
                                     if(onMetadata!=null)IconButton(onClick={if(authorized())onMetadata(field)}){Icon(Icons.Rounded.Edit,"Изменить")}
                                 }
-                                FileRelationRows(group.targets,enabled=navigate!=null && authorized()){target->
+                                val portrait: (@Composable (FileRelationTarget) -> Unit)? =
+                                    if (field == ViewerMetadataField.PEOPLE) {
+                                        { target -> PersonPortrait(catalog, target.id, authorized, Modifier.size(28.dp)) }
+                                    } else null
+                                FileRelationRows(group.targets, enabled = navigate != null && authorized(), leading = portrait) { target ->
                                     if(authorized() && navigate!=null){
                                         onClose();onLeaveViewer?.invoke();navigate(target)
                                     }

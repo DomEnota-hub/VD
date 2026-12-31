@@ -40,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.domenota.arcanum.database.*
 import kotlinx.coroutines.*
@@ -94,8 +95,8 @@ internal class PersonPortraitStore(context: Context,private val authorized: ()->
         if(name!=null){val decoded=PersonPortraitStore(context,authorized).read(name);requireCatalogAccess(authorized);bitmap=decoded}
     }catch(c: CancellationException){throw c}catch(_: Throwable){bitmap=null}}
     Box(modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant),contentAlignment=Alignment.Center) {
-        bitmap?.takeIf{authorized()}?.let {Image(it.asImageBitmap(),null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)}
-            ?: Icon(Icons.Default.Person,null,Modifier.fillMaxSize(.62f),tint=MaterialTheme.colorScheme.onSurfaceVariant)
+        bitmap?.takeIf{authorized()}?.let {Image(it.asImageBitmap(),null,Modifier.fillMaxSize().testTag("person_portrait_$id"),contentScale=ContentScale.Crop)}
+            ?: Icon(Icons.Default.Person,null,Modifier.fillMaxSize(.62f).testTag("person_portrait_fallback_$id"),tint=MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
