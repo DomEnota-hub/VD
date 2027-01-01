@@ -60,7 +60,9 @@ internal class PrivatePhotos(context: Context, private val isAuthorized: () -> B
             // Use the same bounded path as the working full viewer, then downscale.
             decode(file, 2048).bitmap
         }
-        "VIDEO" -> media.coverTimeMs?.let{time->VideoPresentationStore.read(app,media,maxSide) ?: videoThumbnail(file,time,maxSide)} ?: automaticVideoThumbnail(file,media.durationMs,maxSide,media.id.hashCode())
+        "VIDEO" -> VideoPresentationStore.read(app,media,maxSide)
+            ?: media.coverTimeMs?.let{time->videoThumbnail(file,time,maxSide)}
+            ?: automaticVideoThumbnail(file,media.durationMs,maxSide,media.id.hashCode())
         "PDF" -> {
             val spec=PdfCoverSpec.decode(media.pdfCoverSpec)
             val pdf=PrivatePdf(app,isAuthorized)
@@ -378,6 +380,34 @@ internal class PrivatePhotos(context: Context, private val isAuthorized: () -> B
             }
         }
     }
+    fun editorFrame(media: MediaEntity, positions: List<Long>, maxSide: Int, syncFirst: Boolean,
+                    preferNonBlack: Boolean = false, stillWanted: () -> Boolean): VideoCoverFrame? {
+        require(media.kind == "VIDEO" && positions.size in 1..3 && maxSide in 64..1024)
+        if (!stillWanted() || !isAuthorized()) return null
+        return withVideoRetriever(source(media)) { retriever ->
+            var darkFallback: VideoCoverFrame? = null
+            try {
+                for (position in positions) {
+                    if (!stillWanted() || !isAuthorized()) return@withVideoRetriever null
+                    val mode = if (syncFirst) MediaMetadataRetriever.OPTION_CLOSEST_SYNC else MediaMetadataRetriever.OPTION_CLOSEST
+                    val bitmap = try { retrieverFrame(retriever, position, maxSide, mode) }
+                        catch (_: IllegalArgumentException) { continue }
+                        catch (_: IllegalStateException) { continue }
+                    if (!isAuthorized() || !stillWanted()) {
+                        bitmap.recycle()
+                        return@withVideoRetriever null
+                    }
+                    val decoded = VideoCoverFrame(position, bitmap)
+                    if (!preferNonBlack || !almostBlack(bitmap)) return@withVideoRetriever decoded
+                    if (darkFallback == null) darkFallback = decoded else bitmap.recycle()
+                }
+                darkFallback.also { darkFallback = null }
+            } finally {
+                darkFallback?.bitmap?.recycle()
+            }
+        }
+    }
+
     /** Only generated cache entries; no traversal of unknown files or links. */
     private fun diskEntries(): List<File> {
         val root = File(app.cacheDir.canonicalFile, "photo-thumbnails")

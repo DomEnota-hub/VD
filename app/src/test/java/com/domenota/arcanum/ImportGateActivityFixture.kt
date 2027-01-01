@@ -136,6 +136,35 @@ abstract class ImportGateActivityFixture {
         assertArrayEquals(bytes, original.readBytes())
     }
 
+    protected fun check_moveNoticeOpensOnlyTheAuthorizedQueue() {
+        val batch = java.util.UUID.randomUUID().toString()
+        runBlocking {
+            app.catalog.importDao().insertBatch(com.domenota.arcanum.database.ImportBatchEntity(batch, "MOVE", 1))
+        }
+        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        MoveConsentNotice.show(app, batch)
+        val manager = app.getSystemService(android.app.NotificationManager::class.java)
+        val notice = manager.activeNotifications.single { it.id == MoveConsentNotice.ID }.notification
+        assertEquals(android.app.Notification.VISIBILITY_SECRET, notice.visibility)
+        assertEquals("Откройте приложение, чтобы подтвердить действие",
+            notice.extras.getCharSequence(android.app.Notification.EXTRA_TEXT).toString())
+        val open = shadowOf(notice.contentIntent).savedIntent
+        assertEquals(batch, MoveConsentNotice.batchFrom(open))
+        assertNull(open.clipData)
+        assertEquals(0, open.flags and (Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        launch(open)
+        compose.onNodeWithText("Импорт").assertDoesNotExist()
+        scenario!!.onActivity { assertFalse(ViewModelProvider(it)[MoveOwner::class.java].queueOpen) }
+        compose.onNodeWithTag(SecurityTags.PIN).performTextInput("246810")
+        waitText("Импорт")
+        scenario!!.onActivity {
+            val owner = ViewModelProvider(it)[MoveOwner::class.java]
+            assertTrue(owner.queueOpen)
+            assertEquals(batch, owner.queueBatch)
+        }
+        assertNoImportSideEffects()
+    }
+
     protected fun check_coldShareAndRotationStayOpaqueUntilPinAndDoNotEnqueueOnPreview() {
         launch(share())
         val id = requireNotNull(pendingId())

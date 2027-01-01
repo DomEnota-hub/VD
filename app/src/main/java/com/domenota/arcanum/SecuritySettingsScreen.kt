@@ -110,14 +110,9 @@ internal fun SecuritySettingsScreen(
                         security::authorizeChangePin,{if(security.authorizeChangeBiometric())showPrompt()},
                         {if(security.cancelReauthorizationPrompt())cancelPrompt()},onClose=dismiss)
                     ChangeStage.SELECT_NEW -> Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background) {
-                        Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
-                            verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                            Text(stringResource(R.string.security_new_mode),style=MaterialTheme.typography.titleLarge)
-                            ProtectionForm(security.biometricAvailable && !security.promptCancelling,security.busy){mode,pin,confirm->
-                                if(security.applyChange(mode,pin,confirm))showPrompt()
-                            }
-                            security.error?.let{ErrorNotice(it)}
-                            OutlinedButton(onClick=dismiss,modifier=Modifier.fillMaxWidth()){Text(stringResource(R.string.security_cancel))}
+                        ProtectionForm(security.biometricAvailable && !security.promptCancelling, security.busy,
+                            onCancel = dismiss, error = security.error) { mode, pin, confirm ->
+                            if (security.applyChange(mode,pin,confirm)) showPrompt()
                         }
                     }
                     ChangeStage.CLOSED -> Unit

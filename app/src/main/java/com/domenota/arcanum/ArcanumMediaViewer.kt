@@ -63,7 +63,7 @@ internal fun ArcanumMediaViewer(
     onVideoNeighbor: ((Int,Boolean)->Unit)? = null,
     hasPreviousVideo: Boolean = false, hasNextVideo: Boolean = false,
     mediaReady:Boolean=true,
-    onCover:((Long)->Unit)?=null,
+    onCover:((Long,android.graphics.Bitmap?)->Unit)?=null,
 ) {
     if (!authorized()) return
     val queue = remember(media, item.id) {
@@ -238,7 +238,7 @@ internal fun ArcanumMediaViewer(
                             onFirstFrameReady={ready->
                                 if(ready && !videoFrameReady && authorized())diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIDEO_FIRST_FRAME,durationMs=android.os.SystemClock.elapsedRealtime()-openStarted,verbose=true)
                                 videoFrameReady=ready
-                            },coverRequest=coverRequest,onCoverPosition={time->coverRequest=null;if(authorized())onCover?.invoke(time)})
+                            },coverRequest=coverRequest,onCoverPosition={time,frame->coverRequest=null;if(authorized() && onCover!=null)onCover(time,frame) else frame?.recycle()})
                         else Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
                             if(failed)Column(Modifier.padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally) {
                                 ErrorNotice("Не удалось открыть видео")

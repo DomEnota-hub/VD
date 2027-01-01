@@ -1,6 +1,7 @@
 package com.domenota.arcanum
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronRight
@@ -12,7 +13,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.domenota.arcanum.database.*
 
-internal data class FileRelationTarget(val kind:String,val id:String,val name:String)
+internal data class FileRelationTarget(val kind:String,val id:String,val name:String,val warning:Boolean=false)
 internal data class FileRelationGroup(val field:ViewerMetadataField,val targets:List<FileRelationTarget>)
 internal val LocalFileRelationNavigation=compositionLocalOf<((FileRelationTarget)->Unit)?>{null}
 
@@ -20,7 +21,7 @@ internal suspend fun loadFileRelationGroups(catalog:CatalogDatabase,item:MediaEn
     requireCatalogAccess(authorized)
     val dao=catalog.relationsDao()
     val people=dao.materialPeople(item.id).map{FileRelationTarget("PERSON",it.id,it.name)}
-    val tags=catalog.organizationDao().tagIds(item.id).mapNotNull{dao.tag(it)}.sortedBy{it.name.lowercase()}.map{FileRelationTarget("TAG",it.id,it.name)}
+    val tags=dao.materialTags(item.id).map{FileRelationTarget("TAG",it.id,it.name,it.warning)}
     val category=item.categoryId?.let{dao.category(it)}?.let{listOf(FileRelationTarget("CATEGORY",it.id,it.name))}.orEmpty()
     val collections=dao.materialCollections(item.id).map{FileRelationTarget("COLLECTION",it.id,it.name)}
     requireCatalogAccess(authorized)
@@ -32,7 +33,7 @@ internal suspend fun resolveFileRelation(catalog:CatalogDatabase,target:FileRela
     val dao=catalog.relationsDao()
     val row=when(target.kind){
         "PERSON"->dao.person(target.id)?.let{DirectoryRow(it.id,it.name,0)}
-        "TAG"->dao.tag(target.id)?.let{DirectoryRow(it.id,it.name,0)}
+        "TAG"->dao.tag(target.id)?.let{DirectoryRow(it.id,it.name,0,warning=it.warning)}
         "CATEGORY"->dao.category(target.id)?.let{DirectoryRow(it.id,it.name,0)}
         "COLLECTION"->dao.collection(target.id)?.let{DirectoryRow(it.id,it.name,0,it.kind,it.description)}
         else->null
@@ -56,8 +57,12 @@ internal fun FileRelationRows(
 ) {
     Column(Modifier.fillMaxWidth()){
         targets.forEach{target->
-            Row(Modifier.fillMaxWidth().heightIn(min=48.dp).clickable(enabled=enabled){onOpen(target)}
-                .testTag("file_relation_"+target.kind+"_"+target.id).padding(vertical=4.dp),
+            val warning = warningTagBorder(target.warning)
+            Row(Modifier.fillMaxWidth().heightIn(min=48.dp).warningTagIdentity(target.id,target.warning)
+                .then(if (warning != null) Modifier.padding(vertical=2.dp)
+                    .border(warning,MaterialTheme.shapes.small) else Modifier)
+                .clickable(enabled=enabled){onOpen(target)}
+                .testTag("file_relation_"+target.kind+"_"+target.id).padding(horizontal=if(target.warning)8.dp else 0.dp,vertical=4.dp),
                 verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
                 leading?.invoke(target)
                 Text(target.name,Modifier.weight(1f),style=MaterialTheme.typography.bodyMedium,

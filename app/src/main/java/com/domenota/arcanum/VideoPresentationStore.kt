@@ -73,9 +73,10 @@ internal object VideoPresentationStore {
             requireCatalogAccess(authorized);val current=requireNotNull(catalog.mediaDao().find(item.id))
             check(current.trashedAt==null && videoIdentity(current)==videoIdentity(item) && current.coverRevision==item.coverRevision)
             ownedViewerFile(context,current,"VIDEO")
-            if(timeMs!=null)require(timeMs>=0 && timeMs<(current.durationMs ?: Long.MAX_VALUE) && bitmap!=null && bitmap.width in 1..1024 && bitmap.height in 1..1024)
+            if(timeMs!=null)require(timeMs>=0 && timeMs<(current.durationMs ?: Long.MAX_VALUE) && bitmap!=null)
+            if(bitmap!=null)require(bitmap.width in 1..1024 && bitmap.height in 1..1024)
             val revision=maxOf(System.currentTimeMillis(),Math.addExact(current.coverRevision,1L))
-            val output=if(timeMs!=null)coverFile(context,current,revision)else null
+            val output=if(bitmap!=null)coverFile(context,current,revision)else null
             var committed=false
             try {
                 if(output!=null){
@@ -98,7 +99,7 @@ internal object VideoPresentationStore {
             }finally{if(!committed)output?.delete()}
         }}
     fun read(context:Context,item:MediaEntity,maxSide:Int):Bitmap? {
-        if(item.coverTimeMs==null || item.sha256==null)return null
+        if(item.coverRevision<=0 || item.sha256==null)return null
         val file=coverFile(context,item,item.coverRevision)
         if(!Files.isRegularFile(file.toPath(),NOFOLLOW_LINKS))return null
         val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}

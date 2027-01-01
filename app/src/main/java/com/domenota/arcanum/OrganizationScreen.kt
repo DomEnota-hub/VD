@@ -367,17 +367,18 @@ internal fun MaterialLinkChoices(catalog: CatalogDatabase,kind: String,selected:
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TagChips(entries:List<Pair<String,String>>,enabled:Boolean,authorized:()->Boolean,kind:String="TAG",portraitCatalog:CatalogDatabase?=null,onRemove:(String)->Unit) {
+private fun TagChips(entries:List<Pair<String,String>>,enabled:Boolean,authorized:()->Boolean,kind:String="TAG",portraitCatalog:CatalogDatabase?=null,
+    warningIds:Set<String> = emptySet(),onRemove:(String)->Unit) {
     if(entries.isEmpty())return
     Box(Modifier.fillMaxWidth().heightIn(max=96.dp).testTag("assignment_selected")) {
     FlowRow(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
         entries.forEach {(id,name)->
             val accent=MaterialTheme.colorScheme.primary
-            InputChip(selected=true,enabled=enabled,onClick={if(authorized())onRemove(id)},label={Text(name,maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)},
+            InputChip(selected=true,enabled=enabled,modifier=Modifier.warningTagIdentity(id,id in warningIds),onClick={if(authorized())onRemove(id)},label={Text(name,maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)},
                 leadingIcon={if(kind=="PERSON" && portraitCatalog!=null)PersonPortrait(portraitCatalog,id,authorized,Modifier.size(24.dp)) else Icon(directoryIcon(kind),null,Modifier.size(16.dp))},
                 trailingIcon={Icon(Icons.Default.Close,"Убрать",Modifier.size(16.dp))},
                 colors=InputChipDefaults.inputChipColors(selectedContainerColor=accent.copy(alpha=.09f),selectedLabelColor=accent,selectedLeadingIconColor=accent,selectedTrailingIconColor=accent),
-                border=BorderStroke(1.dp,accent.copy(alpha=if(enabled).50f else .20f)))
+                border=warningTagBorder(id in warningIds) ?: BorderStroke(1.dp,accent.copy(alpha=if(enabled).50f else .20f)))
         }
     }
     }
@@ -408,7 +409,19 @@ private fun TagNameChoices(catalog:CatalogDatabase,names:List<String>,term:Strin
             onChange(names+name)
         onTerm("")
     }
-    if(expandedModifier==null)TagChips(names.map {it to it},enabled,authorized){onChange(names-it)}
+    val warningKeys by produceState(emptySet<String>(), catalog, names) {
+        value = emptySet()
+        if (names.isNotEmpty()) {
+            requireCatalogAccess(authorized)
+            val keys = names.flatMap { listOf(catalogKey(it), catalogName(it).lowercase(Locale.ROOT)) }.toSet()
+            catalog.relationsDao().observeWarningTagNames(keys).collect { redNames ->
+                requireCatalogAccess(authorized)
+                value = redNames.mapTo(mutableSetOf(), ::catalogKey)
+            }
+        }
+    }
+    val selectedWarnings = names.filterTo(mutableSetOf()) { catalogKey(it) in warningKeys }
+    if(expandedModifier==null)TagChips(names.map {it to it},enabled,authorized,warningIds=selectedWarnings){onChange(names-it)}
     val search:@Composable ()->Unit={AssignmentSearchField(term,{onTerm(it.take(120))},"TAG",enabled,"Найти или создать тег")}
     if(!searchInList)search()
     val rows=result?.rows.orEmpty()
@@ -418,5 +431,6 @@ private fun TagNameChoices(catalog:CatalogDatabase,names:List<String>,term:Strin
         enabled,{row->add(row.name)},if(canCreate)"Создать «"+catalogName(term)+"»" else null,{if(canCreate)add(term)},
         more=if(rows.size==limit && limit<Int.MAX_VALUE){{limit=(limit.toLong()+50).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()}} else null,compact=true,loading=result==null,failed=result?.failed==true,dense=dense,authorized=authorized,expandedModifier=expandedModifier,
         selectedRows=names.filter{name->term.isBlank() || catalogKey(name).contains(catalogKey(term)) || rows.any{catalogKey(it.name)==catalogKey(name)}}.sortedBy(::catalogKey).map{it to it},
-        onRemove={name->if(enabled && authorized())onChange(names-name)},searchKey=term,listHeader=listHeader,listSearch=if(searchInList)search else null,pageCount=rows.size)
+        onRemove={name->if(enabled && authorized())onChange(names-name)},searchKey=term,listHeader=listHeader,listSearch=if(searchInList)search else null,pageCount=rows.size,
+        selectedWarningTags=selectedWarnings)
 }

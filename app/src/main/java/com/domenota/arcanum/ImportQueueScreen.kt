@@ -298,7 +298,7 @@ internal fun ImportQueueScreen(
                             active!=null -> "Копирование"
                             starting -> "Подготовка импорта"
                             !settled -> "Обновление состояния"
-                            value.moveWaitingCount>0 -> "Требуется завершение переноса"
+                            value.moveWaitingCount>0 -> "Файлы сохранены. Подтвердите завершение переноса"
                             value.duplicateCount>0 -> "Ожидает решения"
                             handled==value.totalCount && value.totalCount>0 -> "Обработка завершена"
                             else -> "Ожидает продолжения"
@@ -330,6 +330,9 @@ internal fun ImportQueueScreen(
                 if(moveBusy) {
                     val progress=moveProgress?.takeIf{it.batchId==id}
                     Text(progress?.label ?: "Проверка и завершение перемещения",style=MaterialTheme.typography.bodyMedium)
+                    if (progress?.awaitingConsent == true)
+                        Text("Откройте Arcanum и подтвердите системный запрос для проверенных файлов.",
+                            style=MaterialTheme.typography.bodySmall)
                     if(progress!=null && progress.total>0) {
                         Text("${progress.done} / ${progress.total}")
                         TransferProgressBar((progress.done.toFloat()/progress.total).coerceIn(0f,1f))

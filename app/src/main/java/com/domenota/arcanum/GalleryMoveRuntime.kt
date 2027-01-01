@@ -25,10 +25,12 @@ internal sealed interface GalleryMove {
     val progress: MoveProgress
     data class Preparing(override val batchId: String, override val progress: MoveProgress) : GalleryMove
     data class Ready(override val batchId: String, val batch: PreparedMediaStoreBatch) : GalleryMove {
-        override val progress get() = MoveProgress(batchId, "Ожидание разрешения Android", 0, batch.prepared.size)
+        override val progress get() = MoveProgress(batchId, "Ожидание разрешения Android", 0, batch.prepared.size, awaitingConsent = true)
     }
     data class Consent(override val batchId: String, val batch: PreparedMediaStoreBatch, val result: Int? = null) : GalleryMove {
-        override val progress get() = MoveProgress(batchId, "Ожидание разрешения Android", 0, batch.prepared.size)
+        override val progress get() = MoveProgress(batchId,
+            if (result == null) "Ожидание разрешения Android" else "Завершение переноса",
+            0, batch.prepared.size, awaitingConsent = result == null)
 
         fun grantTo(command: Intent) {
             if (result != Activity.RESULT_OK) return

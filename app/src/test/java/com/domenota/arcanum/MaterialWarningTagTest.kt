@@ -11,6 +11,7 @@ import com.domenota.arcanum.database.*
 import com.domenota.arcanum.designsystem.ArcanumTheme
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -42,18 +43,19 @@ class MaterialWarningTagTest {
         val badge = hasContentDescription("Красные теги материала")
         await(badge)
         compose.onNode(badge).assertIsDisplayed().performClick()
+        assertTrue(compose.onNodeWithTag("material_warning_panel").fetchSemanticsNode().boundsInRoot.width < 325)
         compose.onNodeWithText("Первое предупреждение").assertIsDisplayed()
         compose.onNodeWithText("Второе предупреждение").assertIsDisplayed()
         compose.onNodeWithText("Обычный тег").assertDoesNotExist()
         compose.onNodeWithTag("viewer_viewport").assertDoesNotExist()
-        compose.onNodeWithText("Закрыть").performClick()
+        compose.onNodeWithContentDescription("Закрыть").performClick()
         runBlocking {
             catalog.organizationDao().removeTag("entry", "first")
         }
         compose.onNode(badge).assertIsDisplayed().performClick()
         compose.waitUntil(15_000) { compose.onAllNodesWithText("Первое предупреждение").fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithText("Второе предупреждение").assertIsDisplayed()
-        compose.onNodeWithText("Закрыть").performClick()
+        compose.onNodeWithContentDescription("Закрыть").performClick()
         runBlocking {
             catalog.relationsDao().saveTag("second", "Второе предупреждение", emptyList(), emptyList(), warning = false) { true }
         }
@@ -82,6 +84,78 @@ class MaterialWarningTagTest {
         compose.onNodeWithText("Сохранить").performClick()
         compose.waitUntil(15_000) { compose.onAllNodesWithText("Изменить тег").fetchSemanticsNodes().isEmpty() }
         assertFalse(runBlocking { requireNotNull(catalog.relationsDao().tag(id)).warning })
+    }
+
+    @Test
+    @Config(qualifiers = "ru-w411dp-h731dp-port-mdpi")
+    fun compactSingleWarningAndOutlinedTagsThroughVideoAndDrawer() = withCatalog { catalog ->
+        val title = "Тестовая серия"
+        val red = "К"
+        val normal = "Обычный тег"
+        runBlocking {
+            val dao = catalog.organizationDao()
+            dao.insertTag(TagEntity("red", red, catalogKey(red), warning = true))
+            dao.insertTag(TagEntity("normal", normal, catalogKey(normal)))
+            dao.insertTag(TagEntity("extra", "Красный кандидат", "красный кандидат", warning = true))
+            catalog.mediaDao().insert(MediaEntity("entry", "VIDEO", "entry.bin", title, "entry.mp4", "video/mp4", 1, 1))
+            dao.addTag(MediaTagEntity("entry", "red"))
+            dao.addTag(MediaTagEntity("entry", "normal"))
+        }
+        compose.setContent { ArcanumTheme { ArcanumRoot(catalog, libraryAuthorized = { true }) } }
+        val badge = hasContentDescription("Красные теги материала")
+        await(badge)
+        compose.onNode(badge).performClick()
+        val panel = compose.onNodeWithTag("material_warning_panel").fetchSemanticsNode().boundsInRoot
+        assertTrue("A single warning should wrap its content", panel.width < 250 && panel.height < 120)
+        compose.onNodeWithText(red).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Закрыть").assertIsDisplayed().performClick()
+
+        val actions = hasContentDescription(compose.activity.getString(R.string.photo_actions, title))
+        compose.onNode(actions).performClick()
+        compose.onNode(hasText("Теги") and hasAnyAncestor(hasTestTag("material_actions")))
+            .performScrollTo().performClick()
+        await(hasTestTag("warning_tag_" + red))
+        compose.onNodeWithTag("warning_tag_" + red).assertIsDisplayed()
+        compose.onNode(hasText(red) and isSelected()).assertIsDisplayed()
+        compose.onNodeWithText(normal).assertIsDisplayed()
+        compose.onNodeWithTag("warning_tag_" + normal).assertDoesNotExist()
+        await(hasTestTag("warning_tag_extra"))
+        compose.onNodeWithTag("warning_tag_extra").assertIsDisplayed()
+        compose.onNodeWithText("Отмена").performClick()
+
+        compose.onNode(actions).performClick()
+        compose.onNodeWithText("О файле").performScrollTo().performClick()
+        await(hasTestTag("warning_tag_red"))
+        compose.onNodeWithTag("warning_tag_red").assertIsDisplayed()
+        compose.onNodeWithTag("file_relation_TAG_normal").assertIsDisplayed()
+        compose.onNodeWithTag("warning_tag_normal").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Назад").performClick()
+
+        compose.onNodeWithContentDescription("Открыть меню").performClick()
+        compose.onNode(hasText("Теги") and hasClickAction() and hasAnyAncestor(hasScrollAction())).performScrollTo()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        await(hasTestTag("warning_tag_red"))
+        compose.onNodeWithTag("warning_tag_red").assertIsDisplayed()
+        compose.onNodeWithText(normal).assertIsDisplayed()
+        compose.onNodeWithTag("warning_tag_normal").assertDoesNotExist()
+        assertEquals(setOf("red", "normal"), runBlocking { catalog.organizationDao().tagIds("entry").toSet() })
+    }
+
+    @Test fun longWarningListScrollsWithoutHidingClose() {
+        val labels = (1..30).map { index -> "Предупреждение $index: " + "длинное описание ".repeat(4) }
+        compose.setContent {
+            ArcanumTheme {
+                MaterialWarningDialog(labels.mapIndexed { index, label ->
+                    MaterialWarningTag("entry", "warning-$index", label)
+                }, onDismiss = {})
+            }
+        }
+        val close = compose.onNodeWithContentDescription("Закрыть")
+        close.assertIsDisplayed()
+        val names = compose.onNodeWithTag("material_warning_names")
+        names.performTouchInput { repeat(8) { swipeUp() } }
+        compose.onNodeWithText(labels.last()).performScrollTo().assertIsDisplayed()
+        close.assertIsDisplayed()
     }
 
     private fun setKind(value: String) {

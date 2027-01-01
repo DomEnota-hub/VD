@@ -93,7 +93,7 @@ internal fun SecuritySurface(
             }
             EntryScreen.PROTECTION -> SecurityFrame(R.string.security_choose_title,
                 R.string.security_step_protection, busy, error) {
-                ProtectionForm(biometricAvailable, busy, actions.configure)
+                ProtectionForm(biometricAvailable, busy, onConfigure = actions.configure)
             }
             EntryScreen.UNLOCK -> AuthenticationScreen(
                 access,biometricAvailable,busy,remainingBlockMillis,error,unlockPromptWaiting,
@@ -154,6 +154,8 @@ private fun SecurityFrame(
 internal fun ProtectionForm(
     biometricAvailable: Boolean,
     busy: Boolean,
+    onCancel: (() -> Unit)? = null,
+    error: String? = null,
     onConfigure: (ProtectionMode, String?, String?) -> Unit
 ) {
     var selected by remember { mutableStateOf<ProtectionMode?>(null) }
@@ -161,83 +163,109 @@ internal fun ProtectionForm(
     var pin by remember { mutableStateOf("") }
     var confirmation by remember { mutableStateOf("") }
 
-    ProtectionMode.entries.filter { it != ProtectionMode.UNCONFIGURED }.forEach { mode ->
-        val enabled = !busy && (!mode.hasBiometric || biometricAvailable)
-        val (title, description) = when (mode) {
-            ProtectionMode.NONE -> R.string.security_none to R.string.security_none_description
-            ProtectionMode.PIN -> R.string.security_pin to R.string.security_pin_description
-            ProtectionMode.BIOMETRIC -> R.string.security_biometric to R.string.security_biometric_description
-            ProtectionMode.BIOMETRIC_PIN -> R.string.security_both to R.string.security_both_description
-            ProtectionMode.UNCONFIGURED -> error("Not a selectable protection mode")
-        }
-        Card(Modifier.fillMaxWidth()) {
-            Row(
-                Modifier.fillMaxWidth().selectable(
-                    selected = selected == mode, enabled = enabled, role = Role.RadioButton,
-                    onClick = {
-                        if (selected != mode) {
-                            pin = ""
-                            confirmation = ""
-                            selected = mode
+    val fields: @Composable () -> Unit = {
+        ProtectionMode.entries.filter { it != ProtectionMode.UNCONFIGURED }.forEach { mode ->
+            val enabled = !busy && (!mode.hasBiometric || biometricAvailable)
+            val (title, description) = when (mode) {
+                ProtectionMode.NONE -> R.string.security_none to R.string.security_none_description
+                ProtectionMode.PIN -> R.string.security_pin to R.string.security_pin_description
+                ProtectionMode.BIOMETRIC -> R.string.security_biometric to R.string.security_biometric_description
+                ProtectionMode.BIOMETRIC_PIN -> R.string.security_both to R.string.security_both_description
+                ProtectionMode.UNCONFIGURED -> error("Not a selectable protection mode")
+            }
+            Card(Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier.fillMaxWidth().selectable(
+                        selected = selected == mode, enabled = enabled, role = Role.RadioButton,
+                        onClick = {
+                            if (selected != mode) {
+                                pin = ""
+                                confirmation = ""
+                                selected = mode
+                            }
                         }
+                    ).testTag(SecurityTags.mode(mode)).padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    RadioButton(selected = selected == mode, onClick = null, enabled = enabled)
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(title))
                     }
-                ).testTag(SecurityTags.mode(mode)).padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                RadioButton(selected = selected == mode, onClick = null, enabled = enabled)
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(title))
                 }
             }
         }
-    }
-    if (!biometricAvailable) Text(stringResource(R.string.security_biometric_unavailable),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        style = MaterialTheme.typography.bodySmall)
+        if (!biometricAvailable) Text(stringResource(R.string.security_biometric_unavailable),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall)
 
-    if (selected?.hasPin == true) {
-        Text(stringResource(R.string.security_pin_length))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(4, 6).forEach { length ->
-                FilterChip(selected = digits == length, enabled = !busy,
-                    onClick = {
-                        if (digits != length) {
-                            digits = length
-                            pin = ""
-                            confirmation = ""
-                        }
-                    },
-                    label = { Text(stringResource(if (length == 4) R.string.security_pin_four
-                        else R.string.security_pin_six)) })
+        if (selected?.hasPin == true) {
+            Text(stringResource(R.string.security_pin_length))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(4, 6).forEach { length ->
+                    FilterChip(selected = digits == length, enabled = !busy,
+                        onClick = {
+                            if (digits != length) {
+                                digits = length
+                                pin = ""
+                                confirmation = ""
+                            }
+                        },
+                        label = { Text(stringResource(if (length == 4) R.string.security_pin_four
+                            else R.string.security_pin_six)) })
+                }
+            }
+            PinField(pin, digits, !busy, R.string.security_new_pin, SecurityTags.PIN) {
+                pin = it
+            }
+            PinField(confirmation, digits, !busy, R.string.security_confirm_pin,
+                SecurityTags.CONFIRM_PIN) { confirmation = it }
+            if (confirmation.length == digits && pin != confirmation) {
+                ErrorNotice(stringResource(R.string.security_pin_mismatch))
             }
         }
-        PinField(pin, digits, !busy, R.string.security_new_pin, SecurityTags.PIN) {
-            pin = it
-        }
-        PinField(confirmation, digits, !busy, R.string.security_confirm_pin,
-            SecurityTags.CONFIRM_PIN) { confirmation = it }
-        if (confirmation.length == digits && pin != confirmation) {
-            ErrorNotice(stringResource(R.string.security_pin_mismatch))
-        }
+        if (error != null) ErrorNotice(error)
     }
     val mode = selected
     val valid = mode != null && (!mode.hasBiometric || biometricAvailable) &&
         (!mode.hasPin || (pin.length == digits && pin == confirmation))
-    PrimaryAction(
-        enabled = valid && !busy,
-        modifier = Modifier.fillMaxWidth().testTag(SecurityTags.SAVE),
-        onClick = {
-            val choice = selected ?: return@PrimaryAction
-            if (busy || (choice.hasBiometric && !biometricAvailable) ||
-                (choice.hasPin && (pin.length != digits || pin != confirmation))) return@PrimaryAction
-            val submitted = if (choice.hasPin) pin else null
-            val repeated = if (choice.hasPin) confirmation else null
-            pin = ""
-            confirmation = ""
-            onConfigure(choice, submitted, repeated)
-        }
-    ) { Text(stringResource(R.string.security_save_protection)) }
+    val save: @Composable (Modifier) -> Unit = { actionModifier ->
+        PrimaryAction(
+            enabled = valid && !busy,
+            modifier = actionModifier.testTag(SecurityTags.SAVE),
+            onClick = {
+                val choice = selected ?: return@PrimaryAction
+                if (busy || (choice.hasBiometric && !biometricAvailable) ||
+                    (choice.hasPin && (pin.length != digits || pin != confirmation))) return@PrimaryAction
+                val submitted = if (choice.hasPin) pin else null
+                val repeated = if (choice.hasPin) confirmation else null
+                pin = ""
+                confirmation = ""
+                onConfigure(choice, submitted, repeated)
+            }
+        ) { Text(stringResource(R.string.security_save_protection)) }
+    }
+    if (onCancel == null) {
+        fields()
+        save(Modifier.fillMaxWidth())
+    } else {
+        DialogViewport(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 4.dp),
+            fillBody = true,
+            header = { Text(stringResource(R.string.security_new_mode), style = MaterialTheme.typography.titleLarge) },
+            body = {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) { fields() }
+            },
+            footer = {
+                DialogActions {
+                    SecondaryAction(onClick = onCancel) { Text(stringResource(R.string.security_cancel)) }
+                    save(Modifier)
+                }
+            },
+        )
+    }
+
 }
 
 /** Shared presentation only. The caller owns a purpose-specific authentication gate. */
@@ -249,24 +277,29 @@ internal fun AuthenticationScreen(
     onClose:(()->Unit)?=null
 ) {
     Surface(Modifier.fillMaxSize().testTag("authentication_surface"),color=MaterialTheme.colorScheme.background) {
-        Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()
-            .verticalScroll(rememberScrollState()).padding(24.dp),
-            horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
-            Image(painterResource(R.drawable.arcanum_logo),null,Modifier.size(80.dp))
-            Spacer(Modifier.height(16.dp))
-            Text(stringResource(R.string.app_name),style=MaterialTheme.typography.headlineSmall)
-            Text(subtitle,style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
-            val haptic=LocalHapticFeedback.current
-            LaunchedEffect(error){if(error!=null && access.mode.hasPin)haptic.performHapticFeedback(HapticFeedbackType.LongPress)}
-            Spacer(Modifier.height(24.dp))
-            UnlockForm(access,biometricAvailable,busy,remainingBlockMillis,onPin,onBiometric,onCancelPrompt,promptWaiting,pinTag)
-            // Reserved error area: no shifting keypad when a PIN fails or work starts.
-            Box(Modifier.fillMaxWidth().heightIn(min=36.dp).padding(top=8.dp),contentAlignment=Alignment.Center) {
-                if(error!=null)ErrorNotice(error)
-                else if(busy && !promptWaiting)Text(stringResource(R.string.security_processing),
-                    style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+            val short = maxHeight < 480.dp
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = if (short) 8.dp else 20.dp),
+                horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
+                Image(painterResource(R.drawable.arcanum_logo),null,Modifier.size(if (short) 46.dp else 72.dp))
+                Spacer(Modifier.height(if (short) 4.dp else 12.dp))
+                Text(stringResource(R.string.app_name),style=MaterialTheme.typography.headlineSmall)
+                Text(subtitle,style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                val haptic=LocalHapticFeedback.current
+                LaunchedEffect(error){if(error!=null && access.mode.hasPin)haptic.performHapticFeedback(HapticFeedbackType.LongPress)}
+                Spacer(Modifier.height(if (short) 8.dp else 20.dp))
+                UnlockForm(access,biometricAvailable,busy,remainingBlockMillis,onPin,onBiometric,onCancelPrompt,promptWaiting,pinTag)
+                // Reserved error area: no shifting keypad when a PIN fails or work starts.
+                Box(Modifier.fillMaxWidth().heightIn(min=36.dp).padding(top=8.dp),contentAlignment=Alignment.Center) {
+                    if(error!=null)ErrorNotice(error)
+                    else if(busy && !promptWaiting)Text(stringResource(R.string.security_processing),
+                        style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (onClose!=null) TextButton(onClick=onClose) { Text(stringResource(R.string.security_cancel)) }
+                else if (!short && access.mode == ProtectionMode.BIOMETRIC && !promptWaiting)
+                    Spacer(Modifier.height(40.dp))
             }
-            if(onClose!=null)TextButton(onClick=onClose) {Text(stringResource(R.string.security_cancel))}
         }
     }
 }

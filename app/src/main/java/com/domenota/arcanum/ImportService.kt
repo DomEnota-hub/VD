@@ -164,6 +164,12 @@ class ImportService : Service() {
             if (!active()) throw CancellationException("MOVE preparation interrupted")
             app.galleryMove.prepared(batch, prepared)
             published = true
+            main.post {
+                val ready = app.galleryMove.state.value as? GalleryMove.Ready
+                if (ready?.batchId == batch) {
+                    try { MoveConsentNotice.show(this, batch) } catch (_: SecurityException) { /* Notifications may be disabled. */ }
+                }
+            }
         } finally {
             if (!published) closeGalleryMove(batch, preparedIds)
         }
@@ -335,7 +341,7 @@ class ImportService : Service() {
         internal const val EXTRA_BATCH = "import_batch"
         internal const val EXTRA_MODE = "import_start_mode"
         internal const val EXTRA_PERMIT = "import_run_permit"
-        private const val CHANNEL = "imports"
+        private const val CHANNEL = MoveConsentNotice.CHANNEL
         internal const val NOTIFICATION_ID = 2001
     }
 }

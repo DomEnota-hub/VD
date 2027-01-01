@@ -41,6 +41,16 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Arrangement
@@ -177,7 +187,7 @@ internal fun LocalVideoPlayer(
     galleryChromeState:MutableState<Boolean>?=null,
     galleryChromeOpacity:()->Float={1f},
     coverRequest:Pair<Int,String>?=null,
-    onCoverPosition:(Long)->Unit={},
+    onCoverPosition:(Long,android.graphics.Bitmap?)->Unit={ _, _ -> },
     onFirstFrameReady:(Boolean)->Unit={}
 ) {
     val context = LocalContext.current
@@ -229,6 +239,14 @@ internal fun LocalVideoPlayer(
     val gestureScrubbing = scrubPositionMs != null
     val localChromeState=remember(uri) { mutableStateOf(true) }
     var chromeVisible by (galleryChromeState ?: localChromeState)
+    var markerPanelOpen by remember(itemId) { mutableStateOf(false) }
+    val videoMarkers by key(catalog, itemId) {
+        remember(catalog, itemId) { catalog.annotationDao().markers(itemId) }.collectAsState(emptyList())
+    }
+    androidx.activity.compose.BackHandler(markerPanelOpen) { markerPanelOpen = false }
+    LaunchedEffect(controlsLocked, menuOpen) {
+        if (controlsLocked || menuOpen) markerPanelOpen = false
+    }
     var unlockVisible by remember(uri) { mutableStateOf(false) }
     var controlRevision by remember(uri) { mutableStateOf(0) }
     var timelineDragging by remember(uri) {mutableStateOf(false)}
@@ -237,8 +255,8 @@ internal fun LocalVideoPlayer(
     val liveVisibility by rememberUpdatedState(onControlsVisibilityChanged)
     val liveTrackCount by rememberUpdatedState(onAudioTrackCountChanged)
     LaunchedEffect(chromeVisible,controlsLocked) { liveVisibility(chromeVisible && !controlsLocked) }
-    LaunchedEffect(isPlaying,chromeVisible,controlsLocked,controlRevision,menuOpen,aspectPanelOpen,showTracks,showTimePicker,timelineDragging,gestureScrubbing) {
-        if(isPlaying && chromeVisible && !controlsLocked && !menuOpen && !aspectPanelOpen && !showTracks && !showTimePicker && !timelineDragging && !gestureScrubbing) {
+    LaunchedEffect(isPlaying,chromeVisible,controlsLocked,controlRevision,menuOpen,aspectPanelOpen,showTracks,showTimePicker,timelineDragging,gestureScrubbing,markerPanelOpen) {
+        if(isPlaying && chromeVisible && !controlsLocked && !menuOpen && !aspectPanelOpen && !showTracks && !showTimePicker && !timelineDragging && !gestureScrubbing && !markerPanelOpen) {
             delay(controllerTimeout.toLong())
             chromeVisible=false
         }
@@ -300,7 +318,15 @@ internal fun LocalVideoPlayer(
     }
     LaunchedEffect(player,controlsLocked,fullscreen,videoViewportSize,aspectPanelOpen,showTimePicker,showTracks){endHoldSpeed()}
     LaunchedEffect(player,playbackActive){if(!playbackActive){scrubPositionMs=null;endHoldSpeed()}}
-    LaunchedEffect(coverRequest){if(coverRequest!=null && authorized()){endHoldSpeed();player.pause();coverCallback(player.currentPosition.coerceAtLeast(0L))}}
+    LaunchedEffect(coverRequest) {
+        if (coverRequest != null && authorized()) {
+            endHoldSpeed()
+            player.pause()
+            val frame = if (firstFrameRendered && playbackError == null && player.playbackState == Player.STATE_READY)
+                playerHost[0]?.currentFrame(player) else null
+            if (authorized()) coverCallback(player.currentPosition.coerceAtLeast(0L), frame) else frame?.recycle()
+        }
+    }
     LaunchedEffect(player,repeatOne) { player.repeatMode=if(repeatOne)Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF }
     LaunchedEffect(player,requestedSpeed) { if(authorized())player.setPlaybackSpeed(requestedSpeed) }
     LaunchedEffect(galleryCommand) {
@@ -664,6 +690,29 @@ internal fun LocalVideoPlayer(
             onLockChange={if(authorized())onControlsLockedChange(it)},
             centerControlsVisible=!gestureScrubbing,opacity=galleryChromeOpacity(),fullscreen=fullscreen,
             showSeekTimeline=gestureScrubbing)
+        if (firstFrameRendered && !controlsLocked && authorized()) {
+            if (chromeVisible && !markerPanelOpen && !gestureScrubbing) {
+                VideoMarkerButton(videoMarkers.size, onClick = {
+                    if (authorized()) {
+                        endHoldSpeed()
+                        markerPanelOpen = true
+                    }
+                }, modifier = Modifier.align(Alignment.CenterStart)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).padding(start = 8.dp))
+            }
+            if (markerPanelOpen) {
+                val wide = compactLandscapeViewport()
+                BoxWithConstraints(Modifier.matchParentSize().safeDrawingPadding().imePadding()
+                    .padding(horizontal = 8.dp, vertical = 4.dp), contentAlignment = if (wide) Alignment.CenterEnd else Alignment.Center) {
+                    VideoMarkerPanel(item, videoMarkers, catalog, timelinePosition,
+                        readCurrentTime = { player.currentPosition }, authorized = authorized,
+                        onSeek = { point -> if (authorized()) { requestSeek(point, precise = true); controlRevision++ } },
+                        onClose = { markerPanelOpen = false; controlRevision++ },
+                        modifier = Modifier.widthIn(max = if (wide) 300.dp else 288.dp)
+                            .fillMaxWidth().heightIn(max = minOf(maxHeight, if (wide) 336.dp else 380.dp)))
+                }
+            }
+        }
         if (!controlsLocked) scrubPositionMs?.let { position ->
             Text("${formatVideoTime(position)} / ${formatVideoTime(playableDurationMs)}",
                 color = androidx.compose.ui.graphics.Color.White,

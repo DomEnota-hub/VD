@@ -11,7 +11,7 @@ fun catalogName(value: String): String = Normalizer.normalize(value.trim().repla
 fun catalogKey(value: String): String = catalogName(value).lowercase(Locale.ROOT).replace('ё', 'е')
 fun requireCatalogAccess(authorized: () -> Boolean) { if (!authorized()) throw CancellationException("Catalog access revoked") }
 
-data class DirectoryRow(val id: String, val name: String, val count: Int, val kind: String = "", val description: String = "")
+data class DirectoryRow(val id: String, val name: String, val count: Int, val kind: String = "", val description: String = "", val warning: Boolean = false)
 data class MaterialRelations(val collections: List<CollectionEntity>, val people: List<PersonEntity>)
 data class SeriesProgress(val episodes:Int,val watched:Int)
 data class SeriesEpisodeInfo(val season: Int?,val episode: Int?,val watched: Boolean,val viewedMillis: Long)
@@ -105,17 +105,17 @@ abstract class CatalogRelationsDao {
     @Query("DELETE FROM media_people WHERE mediaId=:media AND personId=:person")
     abstract suspend fun removePersonLink(media: String, person: String): Int
     @Query("SELECT COUNT(*) FROM media WHERE id=:id AND trashedAt IS NULL") protected abstract suspend fun active(id: String): Int
-    @Query("""SELECT c.id,c.name,COUNT(m.id) AS count,c.kind,c.description FROM collections c
+    @Query("""SELECT c.id,c.name,COUNT(m.id) AS count,c.kind,c.description,0 AS warning FROM collections c
         LEFT JOIN media_collections l ON l.collectionId=c.id LEFT JOIN media m ON m.id=l.mediaId AND m.trashedAt IS NULL
         WHERE :term='' OR instr(c.normalizedName,:term)>0 GROUP BY c.id
         ORDER BY c.sortOrder,c.name COLLATE NOCASE,c.id LIMIT :limit OFFSET :offset""")
     abstract fun collections(term: String, limit: Int = 200, offset: Int = 0): Flow<List<DirectoryRow>>
-    @Query("""SELECT c.id,c.name,COUNT(m.id) AS count,c.kind,c.description FROM collections c
+    @Query("""SELECT c.id,c.name,COUNT(m.id) AS count,c.kind,c.description,0 AS warning FROM collections c
         LEFT JOIN media_collections l ON l.collectionId=c.id LEFT JOIN media m ON m.id=l.mediaId AND m.trashedAt IS NULL
         WHERE c.kind='SERIES' AND (:term='' OR instr(c.normalizedName,:term)>0) GROUP BY c.id
         ORDER BY c.sortOrder,c.normalizedName,c.id LIMIT :limit OFFSET :offset""")
     abstract fun seriesDirectory(term: String,limit: Int=50,offset: Int=0): Flow<List<DirectoryRow>>
-    @Query("""SELECT p.id,p.name,COUNT(DISTINCT m.id) AS count,'' AS kind,p.description FROM people p
+    @Query("""SELECT p.id,p.name,COUNT(DISTINCT m.id) AS count,'' AS kind,p.description,0 AS warning FROM people p
         LEFT JOIN (SELECT personId,mediaId FROM media_people UNION SELECT l.personId,v.mediaId FROM marker_people l JOIN video_markers v ON v.id=l.markerId UNION SELECT p.personId,c.mediaId FROM collection_people p JOIN media_collections c ON c.collectionId=p.collectionId) l ON l.personId=p.id
         LEFT JOIN media m ON m.id=l.mediaId AND m.trashedAt IS NULL
         WHERE (:term='' OR instr(p.normalizedName,:term)>0 OR EXISTS(SELECT 1 FROM person_aliases a WHERE a.personId=p.id AND instr(a.normalizedName,:term)>0))
@@ -139,6 +139,13 @@ abstract class CatalogRelationsDao {
     @Query("DELETE FROM people WHERE id=:id") protected abstract suspend fun deletePersonRow(id: String): Int
     @Query("DELETE FROM tags WHERE id=:id") protected abstract suspend fun deleteTagRow(id: String): Int
     @Query("SELECT * FROM tags WHERE id=:id") abstract suspend fun tag(id: String): TagEntity?
+    @Query("""SELECT t.* FROM tags t JOIN media_tags link ON link.tagId=t.id
+        WHERE link.mediaId=:mediaId ORDER BY t.normalizedName,t.id""")
+    abstract suspend fun materialTags(mediaId: String): List<TagEntity>
+
+    @Query("SELECT name FROM tags WHERE warning=1 AND normalizedName IN (:normalizedNames)")
+    abstract fun observeWarningTagNames(normalizedNames: Set<String>): Flow<List<String>>
+
     @Update protected abstract suspend fun updateTag(row: TagEntity): Int
     @Insert protected abstract suspend fun insertTag(row: TagEntity)
 
@@ -156,12 +163,12 @@ abstract class CatalogRelationsDao {
         requireCatalogAccess(authorized)
     }
     @Query("SELECT COUNT(*) FROM collections WHERE parentId=:id") protected abstract suspend fun childCount(id: String): Int
-    @Query("""SELECT c.id,c.name,COUNT(m.id) AS count,c.icon AS kind,'' AS description FROM categories c
+    @Query("""SELECT c.id,c.name,COUNT(m.id) AS count,c.icon AS kind,'' AS description,0 AS warning FROM categories c
         LEFT JOIN media m ON m.categoryId=c.id AND m.trashedAt IS NULL
         WHERE :term='' OR instr(c.normalizedName,:term)>0 GROUP BY c.id
         ORDER BY c.sortOrder,c.normalizedName,c.id LIMIT :limit OFFSET :offset""")
     abstract fun categoryDirectory(term: String,limit: Int=200,offset: Int=0): Flow<List<DirectoryRow>>
-    @Query("""SELECT t.id,t.name,COUNT(DISTINCT m.id) AS count,'' AS kind,'' AS description FROM tags t
+    @Query("""SELECT t.id,t.name,COUNT(DISTINCT m.id) AS count,'' AS kind,'' AS description,t.warning FROM tags t
         LEFT JOIN (SELECT tagId,mediaId FROM media_tags UNION SELECT l.tagId,v.mediaId FROM marker_tags l JOIN video_markers v ON v.id=l.markerId UNION SELECT l.tagId,b.mediaId FROM bookmark_tags l JOIN pdf_bookmarks b ON b.id=l.bookmarkId) l ON l.tagId=t.id LEFT JOIN media m ON m.id=l.mediaId AND m.trashedAt IS NULL
         WHERE (:term='' OR instr(replace(t.normalizedName,'ё','е'),:term)>0 OR EXISTS(SELECT 1 FROM tag_aliases a WHERE a.tagId=t.id AND instr(a.normalizedName,:term)>0))
         AND (:unused=0 OR (NOT EXISTS(SELECT 1 FROM media_tags WHERE tagId=t.id) AND NOT EXISTS(SELECT 1 FROM marker_tags WHERE tagId=t.id) AND NOT EXISTS(SELECT 1 FROM bookmark_tags WHERE tagId=t.id) AND NOT EXISTS(SELECT 1 FROM person_auto_tags WHERE tagId=t.id)))
@@ -411,7 +418,7 @@ abstract class CatalogRelationsDao {
         add.forEach {requireNotNull(person(it));addCollectionPerson(CollectionPersonEntity(id,it))}
         remove.forEach {removeCollectionPerson(id,it)};requireCatalogAccess(authorized)
     }
-    @Query("""SELECT c.id,c.name,c.kind,c.description,COUNT(DISTINCT m.id) AS count FROM collections c
+    @Query("""SELECT c.id,c.name,c.kind,c.description,COUNT(DISTINCT m.id) AS count,0 AS warning FROM collections c
         LEFT JOIN media_collections l ON l.collectionId=c.id LEFT JOIN media m ON m.id=l.mediaId AND m.trashedAt IS NULL
         WHERE EXISTS(SELECT 1 FROM collection_people p WHERE p.collectionId=c.id AND p.personId=:id)
         OR EXISTS(SELECT 1 FROM media_collections x WHERE x.collectionId=c.id AND (EXISTS(SELECT 1 FROM media_people p WHERE p.mediaId=x.mediaId AND p.personId=:id)

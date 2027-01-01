@@ -68,6 +68,7 @@ import java.util.Locale
 
 class MainActivity : FragmentActivity() {
     private lateinit var security: SecurityViewModel
+    private var moveConsentFocused by mutableStateOf(false)
     private lateinit var importInbox: ImportInbox
     private lateinit var regrantInbox: ImportRegrantInbox
     private lateinit var exportInbox: ExportInbox
@@ -193,7 +194,7 @@ class MainActivity : FragmentActivity() {
         regrantInbox = ViewModelProvider(this)[ImportRegrantInbox::class.java]
         exportInbox = ViewModelProvider(this)[ExportInbox::class.java]
         moveOwner = ViewModelProvider(this)[MoveOwner::class.java]
-        if (savedInstanceState == null) receiveShare(intent)
+        if (savedInstanceState == null && !receiveMoveNotice(intent)) receiveShare(intent)
         // Recreate prompt callback after rotation, preserving the FragmentActivity prompt session.
         prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this),
             object : BiometricPrompt.AuthenticationCallback() {
@@ -219,6 +220,7 @@ class MainActivity : FragmentActivity() {
         // Re-evaluate only a pending wake; normal owned-dialog behavior is unchanged.
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onResume(owner: LifecycleOwner) {
+                moveConsentFocused = hasWindowFocus()
                 restoreWakeReadiness()
             }
         })
@@ -332,11 +334,23 @@ class MainActivity : FragmentActivity() {
                         }
                     }
                 }
+                val noticeBatch = moveOwner.pendingNoticeBatch
+                LaunchedEffect(noticeBatch, route, foreground, security.busy, security.changeStage, moveConsentFocused) {
+                    if (noticeBatch == null || !canShowMoveConsent()) return@LaunchedEffect
+                    val batch = arcanum.catalog.importDao().batch(noticeBatch)
+                    if (!canShowMoveConsent() || moveOwner.pendingNoticeBatch != noticeBatch) return@LaunchedEffect
+                    moveOwner.pendingNoticeBatch = null
+                    if (batch?.mode == "MOVE") {
+                        queueBatch = noticeBatch
+                        queueOpen = true
+                    }
+                }
                 val galleryIdle = galleryMove?.let { execution.idle(it.batchId) } ?: true
-                LaunchedEffect(galleryMove, galleryIdle, route, foreground, security.busy, security.changeStage, moveOwner.busy) {
-                    if (!canUseImportUi() || !galleryIdle || moveOwner.busy) return@LaunchedEffect
+                LaunchedEffect(galleryMove, galleryIdle, route, foreground, security.busy, security.changeStage, moveOwner.busy, moveConsentFocused) {
+                    if (!canShowMoveConsent() || !galleryIdle || moveOwner.busy) return@LaunchedEffect
                     when (val move = galleryMove) {
                         is GalleryMove.Ready -> if (arcanum.galleryMove.requestConsent(move)) {
+                            MoveConsentNotice.cancel(this@MainActivity)
                             try {
                                 launchImportDialog("move_system") {
                                     moveSystemLauncher.launch(IntentSenderRequest.Builder(move.batch.request.intentSender).build())
@@ -662,8 +676,20 @@ class MainActivity : FragmentActivity() {
             security.changeStage == ChangeStage.CLOSED &&
             entryScreen(security.access.value, security.setup.value) == EntryScreen.CATALOG
 
+    private fun canShowMoveConsent(): Boolean =
+        moveConsentFocused && hasWindowFocus() && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+            !departingForBackground && isInteractive() && !isDeviceLocked() && canUseImportUi()
+
+    private fun receiveMoveNotice(intent: Intent?): Boolean {
+        val batch = MoveConsentNotice.batchFrom(intent) ?: return false
+        moveOwner.pendingNoticeBatch = batch
+        setIntent(Intent(this, MainActivity::class.java))
+        return true
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (receiveMoveNotice(intent)) return
         if(security.hasImportDialog)security.invalidateSession()
         receiveShare(intent)
     }
@@ -1027,6 +1053,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        moveConsentFocused = hasFocus && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
         if (hasFocus) restoreWakeReadiness()
     }
 
@@ -1044,6 +1071,7 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onPause(){
+        moveConsentFocused = false
         if(security.suspendForImportDialog(userLeave=false)){
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             departingForBackground=true

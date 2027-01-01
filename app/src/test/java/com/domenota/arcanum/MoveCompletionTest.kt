@@ -141,12 +141,15 @@ class MoveCompletionTest {
 
     @Test fun galleryGrantIsLimitedToTheExactApprovedBatchAndConsumedOnce() = runBlocking<Unit> {
         val pending = completion().prepare("i", reader)
+        val secondUri = uri.substringBeforeLast('/') + "/special-fixture-2"
+        val second = pending.copy(attemptId = "second-fixture",
+            item = pending.item.copy(id = "second-fixture", sourceUri = secondUri))
         val context = ApplicationProvider.getApplicationContext<Context>()
         val request = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val runtime = GalleryMoveRuntime()
         assertTrue(runtime.beginPreparation("b"))
         assertFalse(runtime.beginPreparation("other"))
-        runtime.prepared("b", PreparedMediaStoreBatch(listOf(pending), request))
+        runtime.prepared("b", PreparedMediaStoreBatch(listOf(pending, second), request))
         assertNull(runtime.beginFinish("b"))
         val ready = runtime.state.value as GalleryMove.Ready
         assertTrue(runtime.requestConsent(ready))
@@ -160,7 +163,8 @@ class MoveCompletionTest {
         val command = Intent()
         consent.grantTo(command)
         assertEquals(uri, command.clipData!!.getItemAt(0).uri.toString())
-        assertEquals(1, command.clipData!!.itemCount)
+        assertEquals(secondUri, command.clipData!!.getItemAt(1).uri.toString())
+        assertEquals(2, command.clipData!!.itemCount)
         assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION, command.flags)
         val denied = Intent()
         consent.copy(result = Activity.RESULT_CANCELED).grantTo(denied)

@@ -1,5 +1,6 @@
 package com.domenota.arcanum
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -96,7 +97,8 @@ internal fun AssignmentResults(kind:String,rows:List<DirectoryRow>,enabled:Boole
     more:(()->Unit)?=null,emptyLabel:String?=null,compact:Boolean=false,loading:Boolean=false,failed:Boolean=false,dense:Boolean=false,portraitCatalog:com.domenota.arcanum.database.CatalogDatabase?=null,authorized:()->Boolean={false},
     expandedModifier:Modifier?=null,selectedRows:List<Pair<String,String>> = emptyList(),
     onRemove:((String)->Unit)?=null,searchKey:String="",listHeader:(@Composable ()->Unit)?=null,listSearch:(@Composable ()->Unit)?=null,pageCount:Int=rows.size,
-    selectedProvenance:Map<String,String> = emptyMap(),protectedSelected:Set<String> = emptySet()) {
+    selectedProvenance:Map<String,String> = emptyMap(),protectedSelected:Set<String> = emptySet(),
+    selectedWarningTags:Set<String> = emptySet()) {
     if(expandedModifier!=null){
         val state=rememberLazyListState()
         LaunchedEffect(searchKey){state.scrollToItem(if(listSearch!=null && listHeader!=null && searchKey.isNotEmpty())1 else 0)}
@@ -106,7 +108,7 @@ internal fun AssignmentResults(kind:String,rows:List<DirectoryRow>,enabled:Boole
             if(listHeader!=null)item(key="header"){listHeader()}
             if(listSearch!=null)item(key="search"){listSearch()}
             items(selectedRows,key={"selected:"+it.first}){(id,name)->
-                ExpandedAssignmentRow(kind,id,name,true,enabled,portraitCatalog,authorized,selectedProvenance[id],id in protectedSelected){onRemove?.invoke(id)}
+                ExpandedAssignmentRow(kind,id,name,true,enabled,portraitCatalog,authorized,selectedProvenance[id],id in protectedSelected,warning=id in selectedWarningTags){onRemove?.invoke(id)}
             }
             if(createLabel!=null && onCreate!=null)item(key="create"){
                 Row(Modifier.fillMaxWidth().heightIn(min=48.dp).clickable(enabled=enabled && authorized(),onClick=onCreate).padding(horizontal=10.dp,vertical=6.dp),
@@ -116,7 +118,7 @@ internal fun AssignmentResults(kind:String,rows:List<DirectoryRow>,enabled:Boole
                 }
             }
             items(rows,key={"row:"+it.id}){row->
-                ExpandedAssignmentRow(kind,row.id,row.name,false,enabled,portraitCatalog,authorized){onSelect(row)}
+                ExpandedAssignmentRow(kind,row.id,row.name,false,enabled,portraitCatalog,authorized,warning=row.warning){onSelect(row)}
             }
 
             if(more!=null && !failed)item(key="loading_tail"){Spacer(Modifier.height(1.dp))}
@@ -142,7 +144,9 @@ internal fun AssignmentResults(kind:String,rows:List<DirectoryRow>,enabled:Boole
             ListItem(headlineContent={Text(row.name,maxLines=2,overflow=TextOverflow.Ellipsis)},
                 leadingContent={if(kind=="PERSON" && portraitCatalog!=null)PersonPortrait(portraitCatalog,row.id,authorized,Modifier.size(36.dp)) else Icon(directoryIcon(kind),null)},
                 trailingContent={Icon(Icons.Default.Add,null)},
-                modifier=Modifier.clickable(enabled=enabled){onSelect(row)})
+                modifier=Modifier.warningTagIdentity(row.id, row.warning)
+                    .then(warningTagBorder(row.warning)?.let { Modifier.border(it, RoundedCornerShape(10.dp)) } ?: Modifier)
+                    .clickable(enabled=enabled){onSelect(row)})
         }
 
         if(more!=null && !failed)item(key="loading_tail"){Spacer(Modifier.height(1.dp))}
@@ -156,11 +160,11 @@ internal fun AssignmentResults(kind:String,rows:List<DirectoryRow>,enabled:Boole
 /** One compact, accessible row for both assigned and available records. */
 @Composable
 private fun ExpandedAssignmentRow(kind:String,id:String,name:String,selected:Boolean,enabled:Boolean,
-    catalog:com.domenota.arcanum.database.CatalogDatabase?,authorized:()->Boolean,provenance:String?=null,fixedSelection:Boolean=false,onClick:()->Unit){
+    catalog:com.domenota.arcanum.database.CatalogDatabase?,authorized:()->Boolean,provenance:String?=null,fixedSelection:Boolean=false,warning:Boolean=false,onClick:()->Unit){
     val colors=MaterialTheme.colorScheme
     val accent=colors.primary
     Surface(color=if(selected)accent.copy(alpha=.09f) else colors.surfaceVariant.copy(alpha=.42f),
-        shape=RoundedCornerShape(10.dp)){
+        shape=RoundedCornerShape(10.dp),border=warningTagBorder(warning),modifier=Modifier.warningTagIdentity(id,warning)){
         Row(Modifier.fillMaxWidth().heightIn(min=48.dp)
             .selectable(selected=selected,enabled=enabled && authorized() && !fixedSelection,role=Role.Checkbox,onClick={if(authorized() && !fixedSelection)onClick()})
             .padding(horizontal=10.dp,vertical=6.dp),

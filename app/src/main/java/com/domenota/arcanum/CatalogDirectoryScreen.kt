@@ -246,7 +246,8 @@ internal fun CatalogDirectoryScreen(catalog: CatalogDatabase,kind: String,author
             // The database page is capped at 200; wrapping never loads an unbounded directory.
             FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 visible.forEach {row->key(row.id) {
-                    Card(onClick={if(authorized())openGroup(row)},shape=RoundedCornerShape(12.dp)) {
+                    Card(onClick={if(authorized())openGroup(row)},shape=RoundedCornerShape(12.dp),
+                        border=warningTagBorder(row.warning), modifier=Modifier.warningTagIdentity(row.id, row.warning)) {
                         Row(Modifier.widthIn(max=300.dp).padding(start=10.dp,top=4.dp,bottom=4.dp),
                             verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                             Icon(directoryIcon(kind),null,tint=MaterialTheme.colorScheme.primary)

@@ -1,7 +1,9 @@
 package com.domenota.arcanum
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Color
+import android.view.TextureView
 import android.view.LayoutInflater
 import android.widget.FrameLayout
 import androidx.annotation.OptIn
@@ -100,6 +102,22 @@ internal class NativeVideoHost(context:Context,private val gallery:Boolean,
             target.prepare()
         }
     }
+    /** Copies the app-owned video texture only. System window protection is retained. */
+    fun currentFrame(player: ExoPlayer): Bitmap? {
+        val host = child ?: return null
+        if (disposed || !authorized() || host.player !== player || !isShown) return null
+        val texture = host.videoSurfaceView as? TextureView ?: return null
+        if (!texture.isAvailable || texture.width <= 0 || texture.height <= 0 ||
+            (texture.surfaceTexture?.timestamp ?: 0L) == 0L) return null
+        val (width, height) = viewerRenderSize(texture.width, texture.height, 1024)
+        val bitmap = try { texture.getBitmap(width, height) }
+            catch (_: IllegalStateException) { null }
+            catch (_: OutOfMemoryError) { null } ?: return null
+        if (authorized() && Color.alpha(bitmap.getPixel(width / 2, height / 2)) != 0) return bitmap
+        bitmap.recycle()
+        return null
+    }
+
     private fun detachPlayer() {
         child?.player?.let {player->player.pause();child?.player=null}
     }

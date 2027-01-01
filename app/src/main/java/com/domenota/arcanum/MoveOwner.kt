@@ -16,6 +16,7 @@ internal class MoveOwner: ViewModel() {
     // Opaque navigation state, process memory only; never restores a deletion permit.
     var queueOpen by mutableStateOf(false)
     var queueBatch by mutableStateOf<String?>(null)
+    var pendingNoticeBatch by mutableStateOf<String?>(null)
     // Only opaque batch IDs and picker types, retained across Activity recreation.
     private val importSources = linkedMapOf<String, ContinueImportSource>()
     fun rememberImportSource(batch: String, source: ContinueImportSource?) {
