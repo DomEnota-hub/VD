@@ -2,7 +2,6 @@ package com.domenota.arcanum
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
-import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.text.style.TextAlign
@@ -15,9 +14,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.window.SecureFlagPolicy
 import com.domenota.arcanum.security.ProtectionMode
 
 @Composable
@@ -79,17 +78,12 @@ internal fun SecuritySettingsScreen(
         Text(stringResource(R.string.security_privacy), style = MaterialTheme.typography.titleLarge)
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OptionSwitch(R.string.security_block_screenshots, options.blockScreenshots, enabled) {
-                    security.updateOptions(options.copy(blockScreenshots = it))
+                OptionSwitch(R.string.security_allow_screenshots, !options.blockScreenshots, enabled) { allow ->
+                    security.updateOptions(options.copy(blockScreenshots = !allow))
                 }
-                Text("Экраны авторизации всегда защищены от снимков.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 HorizontalDivider()
                 OptionSwitch(R.string.security_hide_recents, options.hideRecents, enabled) {
                     security.updateOptions(options.copy(hideRecents = it))
-                }
-                if (Build.VERSION.SDK_INT < 33 && options.hideRecents) {
-                    Text(stringResource(R.string.security_legacy_privacy),
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -98,24 +92,32 @@ internal fun SecuritySettingsScreen(
         }
         Spacer(Modifier.height(16.dp))
     }
-    if (security.changeStage != ChangeStage.CLOSED) {
+    if (security.changeStage == ChangeStage.VERIFY_CURRENT) {
         val dismiss = { if (security.cancelChange()) cancelPrompt() }
-        ProtectedFullscreenWindow(onDismissRequest = dismiss, securePolicy = SecureFlagPolicy.SecureOn, dismissOnClickOutside = false) {
+        ProtectedFullscreenWindow(onDismissRequest = dismiss, dismissOnClickOutside = false) {
             key(security.changeStage,security.resetToken) {
-                when(security.changeStage) {
-                    ChangeStage.VERIFY_CURRENT -> AuthenticationScreen(
-                        access,security.biometricAvailable && !security.promptCancelling,
-                        security.busy,remaining,security.error,security.reauthorizationPromptWaiting,
-                        stringResource(R.string.security_verify_current),"security_current_pin",
-                        security::authorizeChangePin,{if(security.authorizeChangeBiometric())showPrompt()},
-                        {if(security.cancelReauthorizationPrompt())cancelPrompt()},onClose=dismiss)
-                    ChangeStage.SELECT_NEW -> Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background) {
-                        ProtectionForm(security.biometricAvailable && !security.promptCancelling, security.busy,
-                            onCancel = dismiss, error = security.error) { mode, pin, confirm ->
-                            if (security.applyChange(mode,pin,confirm)) showPrompt()
-                        }
-                    }
-                    ChangeStage.CLOSED -> Unit
+                AuthenticationScreen(
+                    access,security.biometricAvailable && !security.promptCancelling,
+                    security.busy,remaining,security.error,security.reauthorizationPromptWaiting,
+                    stringResource(R.string.security_verify_current),"security_current_pin",
+                    security::authorizeChangePin,{if(security.authorizeChangeBiometric())showPrompt()},
+                    {if(security.cancelReauthorizationPrompt())cancelPrompt()},onClose=dismiss)
+            }
+        }
+    }
+}
+
+/** Hosted by the Activity at the same level as the catalog. */
+@Composable
+internal fun NewAccessModeScreen(security: SecurityViewModel, showPrompt: () -> Unit, cancelPrompt: () -> Unit) {
+    val dismiss = { if (security.cancelChange()) cancelPrompt() }
+    androidx.activity.compose.BackHandler(onBack = dismiss)
+    key(security.resetToken) {
+        Surface(Modifier.fillMaxSize().testTag("new_access_screen"), color = MaterialTheme.colorScheme.background) {
+            Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets.ime))) {
+                ProtectionForm(security.biometricAvailable && !security.promptCancelling, security.busy,
+                    onCancel = dismiss, error = security.error) { mode, pin, confirm ->
+                    if (security.applyChange(mode,pin,confirm)) showPrompt()
                 }
             }
         }

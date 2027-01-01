@@ -59,6 +59,9 @@ class VideoPointMarkersTest {
             compose.onNodeWithContentDescription("Временные метки").assertIsDisplayed().performClick()
             fun add() = compose.onNode(hasText("Добавить метку", substring = true)).assertIsDisplayed().performClick()
             add()
+            val field = compose.onNode(hasSetTextAction()).fetchSemanticsNode().boundsInRoot
+            val save = compose.onNodeWithText("Сохранить").fetchSemanticsNode().boundsInRoot
+            assertTrue(save.top - field.bottom >= 8f)
             compose.onNodeWithText("Сохранить").performClick()
             await(hasTestTag("video_marker_seek_15275"))
             compose.runOnIdle { playbackTime = 3_661_234L }

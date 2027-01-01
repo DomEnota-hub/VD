@@ -3,7 +3,13 @@ package com.domenota.arcanum
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ApplicationProvider
@@ -76,25 +82,35 @@ class BulkPreviewBackgroundTest {
         }
     }
 
-    @Test fun stopControlDismissesThePreviewWithoutOpeningTheFullPlayer() {
+    @Test fun repeatSwipeAndTapAwayDismissThePreview() {
         val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().windowFocusChanged(true)
-        val showing = mutableStateOf(true)
-        var stops = 0
+        var otherClicks = 0
         try {
             activity.get().setContent {
                 ArcanumTheme {
-                    if (showing.value) VideoPreviewStop {
-                        stops++
-                        showing.value = false
+                    var active by remember { mutableStateOf<String?>(null) }
+                    Column(Modifier.fillMaxSize().stopVideoPreviewOnTap(active != null) { active = null }) {
+                        Box(Modifier.width(200.dp).height(100.dp).testTag("preview_test_card")
+                            .videoPreviewGesture(true) { active = toggledVideoPreview(active, "video") }) {
+                            Text(if (active == "video") "Предпросмотр" else "Карточка видео")
+                        }
+                        TextButton(onClick = { otherClicks++ }) { Text("Другое действие") }
                     }
                 }
             }
-            compose.onNodeWithContentDescription("Остановить видеопревью").assertIsDisplayed().performClick()
-            compose.onNodeWithContentDescription("Остановить видеопревью").assertDoesNotExist()
-            assertEquals(1, stops)
+            val card = compose.onNodeWithTag("preview_test_card")
+            val active = compose.onNodeWithText("Предпросмотр")
+            card.performTouchInput { swipeLeft() }
+            active.assertIsDisplayed()
+            card.performTouchInput { swipeRight() }
+            active.assertDoesNotExist()
+            card.performTouchInput { swipeLeft() }
+            active.assertIsDisplayed()
+            compose.onNodeWithText("Другое действие").performTouchInput { click(center) }
+            active.assertDoesNotExist()
+            compose.runOnIdle { assertEquals(1, otherClicks) }
         } finally {
             activity.close()
         }
     }
-
 }

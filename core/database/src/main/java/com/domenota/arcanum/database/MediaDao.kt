@@ -8,6 +8,8 @@ import androidx.paging.PagingSource
 import androidx.sqlite.db.SupportSQLiteQuery
 import kotlinx.coroutines.flow.Flow
 
+data class CatalogRowBounds(val firstId: Long?, val lastId: Long?)
+
 data class MaterialWarningTag(val mediaId: String, val id: String, val name: String)
 
 @Dao
@@ -51,6 +53,10 @@ interface MediaDao {
     suspend fun libraryCount(query: SupportSQLiteQuery): Int
 
     @RawQuery suspend fun libraryRows(query: SupportSQLiteQuery): List<MediaEntity>
+
+    @Query("""SELECT (SELECT rowid FROM media ORDER BY rowid LIMIT 1) AS firstId,
+        (SELECT rowid FROM media ORDER BY rowid DESC LIMIT 1) AS lastId""")
+    suspend fun catalogRowBounds(): CatalogRowBounds
 
     @Query("""SELECT l.mediaId, t.id, t.name FROM media_tags l
         JOIN tags t ON t.id=l.tagId

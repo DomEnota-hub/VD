@@ -16,6 +16,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -226,8 +227,31 @@ internal fun PrivatePdfViewer(item: MediaEntity,authorized: ()->Boolean,onClose:
             if(controls)bars?.show(WindowInsetsCompat.Type.systemBars()) else bars?.hide(WindowInsetsCompat.Type.systemBars())
             onDispose {bars?.show(WindowInsetsCompat.Type.systemBars())}
         }
-        BoxWithConstraints(Modifier.fillMaxSize().background(if(night)Color.Black else Color(0xFF303030))) {
-            val pdf=session
+        val displayedPdf = session
+        BoxWithConstraints(Modifier.fillMaxSize().background(if(night)Color.Black else Color(0xFF303030))
+            .windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets.ime))) {
+            val pdf = displayedPdf
+            val footerHeight = maxHeight * .48f
+            Column(Modifier.fillMaxSize()) {
+                if (controls && !rewriteRetired) {
+                Surface(color=MaterialTheme.colorScheme.surface.copy(alpha=.95f)) {
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                        IconButton(onClick=::close) {Icon(Icons.Default.ArrowBack,"Назад")}
+                        Text(item.title,Modifier.weight(1f),maxLines=1)
+                        IconButton(onClick={stopSelection();sheet="SEARCH"},enabled=pdf!=null) {Icon(Icons.Default.Search,"Поиск в PDF")}
+                        IconButton(onClick=onInfo) {Icon(Icons.Default.Info,"Карточка материала")}
+                        Box {
+                            IconButton(onClick={viewerMenu=true},enabled=restored && !repositioning && authorized()){
+                                Icon(Icons.Default.MoreVert,"Настройки просмотра")
+                            }
+                            ArcanumMenu(viewerMenu,{viewerMenu=false}){
+                                ArcanumMenuAction("Сбросить параметры просмотра",{viewerMenu=false;resetPresentation()},leading={Icon(Icons.Outlined.Refresh,null)})
+                            }
+                        }
+                    }
+                }
+                }
+                BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).clipToBounds().testTag("pdf_read_viewport")) {
             when {
                 passwordNeeded->Column(Modifier.align(Alignment.Center).padding(20.dp),horizontalAlignment=Alignment.CenterHorizontally) {
                     Text("PDF защищён паролем",color=Color.White)
@@ -253,30 +277,14 @@ internal fun PrivatePdfViewer(item: MediaEntity,authorized: ()->Boolean,onClose:
                             viewportHeight=viewportHeight,vertical=!horizontal,selectingText=selectingText,
                             onTextPoint={x,y->selectPoint(pdf,index,x,y)},crop=(pageCrops[index] ?: PdfCrop()).rotated(rotation),horizontalLocked=horizontalLocked)
                     }
-                    if(horizontal)LazyRow(state=row,modifier=Modifier.fillMaxSize(),userScrollEnabled=zoom<=1.01f) {items(visiblePages.size,key={visiblePages[it]}){slot->content(visiblePages[slot])}}
+                    if(horizontal)LazyRow(state=row,modifier=Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(8.dp),userScrollEnabled=zoom<=1.01f) {items(visiblePages.size,key={visiblePages[it]}){slot->content(visiblePages[slot])}}
                     else LazyColumn(state=list,modifier=Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)) {items(visiblePages.size,key={visiblePages[it]}){slot->content(visiblePages[slot])}}
                 }
             }
-            if(controls && !rewriteRetired) Column(Modifier.matchParentSize().safeDrawingPadding()) {
-                Surface(color=MaterialTheme.colorScheme.surface.copy(alpha=.95f)) {
-                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                        IconButton(onClick=::close) {Icon(Icons.Default.ArrowBack,"Назад")}
-                        Text(item.title,Modifier.weight(1f),maxLines=1)
-                        IconButton(onClick={stopSelection();sheet="SEARCH"},enabled=pdf!=null) {Icon(Icons.Default.Search,"Поиск в PDF")}
-                        IconButton(onClick=onInfo) {Icon(Icons.Default.Info,"Карточка материала")}
-                        Box {
-                            IconButton(onClick={viewerMenu=true},enabled=restored && !repositioning && authorized()){
-                                Icon(Icons.Default.MoreVert,"Настройки просмотра")
-                            }
-                            ArcanumMenu(viewerMenu,{viewerMenu=false}){
-                                ArcanumMenuAction("Сбросить параметры просмотра",{viewerMenu=false;resetPresentation()},leading={Icon(Icons.Outlined.Refresh,null)})
-                            }
-                        }
-                    }
                 }
-                Spacer(Modifier.weight(1f))
-                if(pages>0) Surface(color=MaterialTheme.colorScheme.surface.copy(alpha=.96f)) {
-                    Column(Modifier.fillMaxWidth().padding(8.dp)) {
+                if(controls && !rewriteRetired && pages>0) Surface(color=MaterialTheme.colorScheme.surface.copy(alpha=.96f)) {
+                    Column(Modifier.fillMaxWidth().heightIn(max=footerHeight).verticalScroll(rememberScrollState())
+                        .padding(horizontal=8.dp,vertical=4.dp)) {
                         if(selectingText) {
                             Text(selectionError ?: if(selectionBusy)"Читаем текст…" else if(textAnchor!=null)"Коснитесь последнего символа" else "Коснитесь первого символа",
                                 style=MaterialTheme.typography.bodySmall)

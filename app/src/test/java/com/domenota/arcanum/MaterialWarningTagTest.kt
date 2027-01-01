@@ -34,7 +34,7 @@ class MaterialWarningTagTest {
             organization.insertTag(TagEntity("first", "Первое предупреждение", "первое предупреждение", warning = true))
             organization.insertTag(TagEntity("second", "Второе предупреждение", "второе предупреждение", warning = true))
             organization.insertTag(TagEntity("normal", "Обычный тег", "обычный тег"))
-            catalog.mediaDao().insert(MediaEntity("entry", "VIDEO", "entry.bin", "Тестовая серия", "entry.mp4", "video/mp4", 1, 1))
+            catalog.mediaDao().insert(MediaEntity("entry", "VIDEO", "entry.bin", "Тестовая серия", "entry.mp4", "video/mp4", 1, 1, favorite = true))
             listOf("first", "second", "normal").forEach { organization.addTag(MediaTagEntity("entry", it)) }
         }
         compose.setContent {
@@ -42,7 +42,12 @@ class MaterialWarningTagTest {
         }
         val badge = hasContentDescription("Красные теги материала")
         await(badge)
-        compose.onNode(badge).assertIsDisplayed().performClick()
+        val warningBounds = compose.onNode(badge).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val heartBounds = compose.onNodeWithContentDescription("В избранном", useUnmergedTree = true)
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue(warningBounds.right <= heartBounds.left)
+        assertEquals(warningBounds.center.y, heartBounds.center.y, 1f)
+        compose.onNode(badge).performClick()
         assertTrue(compose.onNodeWithTag("material_warning_panel").fetchSemanticsNode().boundsInRoot.width < 325)
         compose.onNodeWithText("Первое предупреждение").assertIsDisplayed()
         compose.onNodeWithText("Второе предупреждение").assertIsDisplayed()
@@ -156,6 +161,68 @@ class MaterialWarningTagTest {
         names.performTouchInput { repeat(8) { swipeUp() } }
         compose.onNodeWithText(labels.last()).performScrollTo().assertIsDisplayed()
         close.assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "ru-w411dp-h731dp-port-mdpi")
+    fun bulkCategoryResultsFillTheRealLibraryPicker() = withCatalog { catalog ->
+        runBlocking {
+            for (index in 1..14) {
+                val id = "$index"
+                catalog.relationsDao().saveCategory(CategoryEntity(id=id,name="Категория $index",
+                    normalizedName="категория $index")) { true }
+            }
+            catalog.mediaDao().insert(MediaEntity("category-fixture","VIDEO","category-fixture.bin",
+                "Категоризируемое видео","fixture.mp4","video/mp4",1,1))
+        }
+        compose.setContent { ArcanumTheme { LibraryBrowser(catalog,LibraryScope.ALL,{true},Modifier.fillMaxSize()) } }
+        await(hasTestTag("library_item_category-fixture"))
+        compose.onNodeWithTag("library_item_category-fixture").performSemanticsAction(SemanticsActions.OnLongClick)
+        val actions=hasContentDescription("Действия") and isEnabled()
+        await(actions)
+        compose.onNode(actions).performClick()
+        compose.onNodeWithText("Категория").performScrollTo().performClick()
+        await(hasText("Категория 1"))
+        val results=compose.onNodeWithTag("assignment_results").fetchSemanticsNode().boundsInRoot
+        assertTrue("Full picker available height",results.height>220)
+        compose.onNodeWithTag("assignment_search").performTextInput("14")
+        await(hasText("Категория 14"))
+        compose.onNodeWithText("Категория 14").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Применить").assertIsDisplayed().performClick()
+        compose.waitUntil(15_000){compose.onAllNodesWithText("Назначить категорию").fetchSemanticsNodes().isEmpty()}
+        assertEquals("14",runBlocking{catalog.mediaDao().find("category-fixture")?.categoryId})
+    }
+
+    @Test
+    @Config(qualifiers = "ru-w411dp-h731dp-port-mdpi")
+    fun mergeUsesTheSelectedTargetAndKeepsItsOriginalWarningStatus() = withCatalog { catalog ->
+        runBlocking {
+            val dao=catalog.organizationDao()
+            dao.insertTag(TagEntity("source","Переносимый тег","переносимый тег",warning=true))
+            dao.insertTag(TagEntity("target","Основной тег","основной тег"))
+            catalog.mediaDao().insert(MediaEntity("merge-fixture","VIDEO","merge-fixture.bin","Видео","fixture.mp4","video/mp4",1,1))
+            dao.addTag(MediaTagEntity("merge-fixture","source"))
+        }
+        compose.setContent { ArcanumTheme { CatalogDirectoryScreen(catalog,"TAG",{true},Modifier.fillMaxSize()) } }
+        val sourceMenu=hasContentDescription("Действия") and hasAnyAncestor(hasTestTag("warning_tag_source"))
+        await(sourceMenu)
+        compose.onNode(sourceMenu).performClick()
+        compose.onNodeWithText("Объединить с другой записью").performClick()
+        compose.onNodeWithText("Объединить").assertIsNotEnabled()
+        compose.onNodeWithTag("directory_merge_search").performTextInput("Основной")
+        val choice=hasText("Основной тег") and hasAnyAncestor(hasTestTag("directory_merge_results"))
+        await(choice)
+        compose.onNode(choice).assertIsDisplayed().performClick()
+        await(hasText("Подтверждаю объединение"))
+        compose.onNodeWithText("Объединить").assertIsNotEnabled()
+        compose.onNode(isToggleable()).assertIsDisplayed().performClick()
+        compose.onNodeWithText("Объединить").assertIsEnabled().performClick()
+        compose.waitUntil(15_000){compose.onAllNodesWithTag("directory_merge_results").fetchSemanticsNodes().isEmpty()}
+        runBlocking {
+            assertEquals(setOf("target"),catalog.organizationDao().tagIds("merge-fixture").toSet())
+            assertFalse(requireNotNull(catalog.relationsDao().tag("target")).warning)
+            assertEquals(null,catalog.relationsDao().tag("source"))
+        }
     }
 
     private fun setKind(value: String) {

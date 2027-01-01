@@ -136,9 +136,10 @@ internal fun MetadataEditor(item: MediaEntity, catalog: CatalogDatabase, authori
         } catch(c: CancellationException) {throw c} catch(_: Exception) {failure="Не удалось прочитать карточку"}
     }
     val names=tags.lineSequence().map(::catalogName).filter {it.isNotEmpty()}.toList()
-    val expandedSingle=field in setOf(ViewerMetadataField.TAGS,ViewerMetadataField.PEOPLE,ViewerMetadataField.COLLECTIONS)
+    val expandedSingle=field in setOf(ViewerMetadataField.TAGS,ViewerMetadataField.PEOPLE,
+        ViewerMetadataField.COLLECTIONS,ViewerMetadataField.CATEGORY)
     if(!discard)AssignmentDialog(onDismissRequest=::close,compact=field!=ViewerMetadataField.ALL && !expandedSingle,
-        expanded=field==ViewerMetadataField.ALL || expandedSingle,title={if(expandedSingle)GroupAssignmentTitle(when(field){ViewerMetadataField.TAGS->"Теги";ViewerMetadataField.PEOPLE->"Люди";else->"Коллекции"},when(field){ViewerMetadataField.TAGS->names.size;ViewerMetadataField.PEOPLE->people.size;else->collections.size}) else Text(when(field) {
+        expanded=field==ViewerMetadataField.ALL || expandedSingle,fullEditor=field==ViewerMetadataField.ALL || expandedSingle,title={if(expandedSingle)GroupAssignmentTitle(when(field){ViewerMetadataField.TAGS->"Теги";ViewerMetadataField.PEOPLE->"Люди";ViewerMetadataField.CATEGORY->"Категория";else->"Коллекции"},when(field){ViewerMetadataField.TAGS->names.size;ViewerMetadataField.PEOPLE->people.size;ViewerMetadataField.CATEGORY->if(categoryId==null)0 else 1;else->collections.size}) else Text(when(field) {
         ViewerMetadataField.ALL->"Изменить сведения";ViewerMetadataField.CATEGORY->"Категория"
         ViewerMetadataField.TAGS->"Теги";ViewerMetadataField.COLLECTIONS->"Коллекции";ViewerMetadataField.PEOPLE->"Люди"
     })},text={
@@ -208,6 +209,12 @@ internal fun MetadataEditor(item: MediaEntity, catalog: CatalogDatabase, authori
                         TagNameChoices(catalog,names,tagInput,{tagInput=it},ready && !saving,authorized,expandedModifier=Modifier.weight(1f),
                             listHeader=if(scrollHeader)status else null,searchInList=scrollHeader){tags=it.joinToString("\n");dirty=true}
                     }
+                }
+            }else if(field==ViewerMetadataField.CATEGORY && item.kind!="PDF") {
+                Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                    status()
+                    MaterialLinkChoices(catalog,"CATEGORY",setOfNotNull(categoryId),authorized,ready && !saving,
+                        single=true,expandedModifier=Modifier.weight(1f)){categoryId=it.firstOrNull();dirty=true}
                 }
             }else if(item.kind!="PDF"){
                 val person=field==ViewerMetadataField.PEOPLE

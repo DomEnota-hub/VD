@@ -61,7 +61,7 @@
     <string name="security_timeout_900">15 минут</string>
     <string name="security_screen_off_immediate">При выключении экрана защита срабатывает сразу.</string>
     <string name="security_privacy">Приватность</string>
-    <string name="security_block_screenshots">Запрет скриншотов и записи экрана</string>
+    <string name="security_allow_screenshots">Разрешить скриншоты и запись экрана</string>
     <string name="security_hide_recents">Скрывать превью недавних приложений</string>
     <string name="security_legacy_privacy">На этой версии Android скрытие превью также блокирует скриншоты.</string>
     <string name="security_verify_current">Подтвердите текущий способ доступа</string>

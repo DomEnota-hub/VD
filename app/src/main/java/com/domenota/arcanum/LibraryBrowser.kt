@@ -41,6 +41,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -340,7 +341,51 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
         action {catalog.selectionDao().clear(session.selectionId);selecting=false;rangeMode=false;rangeAnchor=null}
     }
     androidx.activity.compose.BackHandler(selecting) {closeSelection()}
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    val rootChrome = LocalRootChrome.current
+    var shuffling by remember(session) { mutableStateOf(false) }
+    val showShuffle = section != LibraryScope.TRASH && !annotationResults
+    val canShuffle = showShuffle && !selecting && !busy && !shuffling && typed==applied &&
+        query.kind in setOf(LibraryKind.ALL,LibraryKind.VIDEO)
+    fun shuffleVideo() {
+        if (!canShuffle || !isAuthorized()) return
+        shuffling = true
+        scope.launch {
+            try {
+                val chosen = findRandomLibraryVideo(context,catalog,query,isAuthorized)
+                requireCatalogAccess(isAuthorized)
+                if (latestQuery == query && viewing == null && !selecting) {
+                    if (chosen == null) notices?.show("Нет доступных видео")
+                    else {
+                        keyboard?.hide()
+                        previewId = null
+                        autoPlay = false
+                        viewing = chosen
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if(isAuthorized()) notices?.show("Не удалось выбрать видео",true)
+            } finally {
+                shuffling = false
+            }
+        }
+    }
+    val onShuffle by rememberUpdatedState(::shuffleVideo)
+    DisposableEffect(rootChrome,mainLibrary,showShuffle,canShuffle) {
+        val action = RootShuffleAction(canShuffle) { onShuffle() }
+        if (mainLibrary && showShuffle) rootChrome?.shuffle = action
+        onDispose { if (rootChrome != null && rootChrome.shuffle === action) rootChrome.shuffle = null }
+    }
+    DisposableEffect(rootChrome, previewId) {
+        val stop: () -> Unit = { previewId = null }
+        if (previewId != null) rootChrome?.stopVideoPreview = stop
+        onDispose {
+            if (rootChrome != null && rootChrome.stopVideoPreview === stop) rootChrome.stopVideoPreview = null
+        }
+    }
+    Column(modifier.stopVideoPreviewOnTap(rootChrome == null && previewId != null) { previewId = null },
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if(!selecting) {
         if(section==LibraryScope.TRASH)TrashExpiryPanel(catalog,isAuthorized,retention)
         if(searchOpen || typed.isNotBlank()) Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
@@ -376,6 +421,8 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                     }
                 }
             }
+            if((!mainLibrary || rootChrome==null) && showShuffle)
+                LibraryShuffleButton(RootShuffleAction(canShuffle, ::shuffleVideo))
             if(!mainLibrary) LibraryToolbarIcon(Icons.Outlined.Search,"Поиск"){searchOpen=!searchOpen}
             if (personId != null && !annotationResults) {
                 val label = if (actorTags.isEmpty()) "Теги актёра" else "Теги актёра, выбрано: ${actorTags.size}"
@@ -519,14 +566,16 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                     val cardShape=RoundedCornerShape(14.dp)
                     Card(shape=cardShape,border=if(marked)androidx.compose.foundation.BorderStroke(2.dp,MaterialTheme.colorScheme.primary) else null,modifier=Modifier.testTag("library_item_${item.id}").clip(cardShape).combinedClickable(onClick={if(isAuthorized()) {
                         keyboard?.hide()
-                        if(selecting)selectItem(item)
+                        if (previewId == item.id) previewId = null
+                        else if(selecting)selectItem(item)
                         else if(item.kind in setOf("IMAGE","VIDEO","PDF")){autoPlay=false;viewing=item} else selected=item
                     }},onLongClick={if(isAuthorized()) {selecting=true;selectItem(item)}})) {
                         if(seriesContext && collectionId!=null) Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically) {
                             Box(Modifier.width(112.dp).aspectRatio(16f/9f).clip(RoundedCornerShape(8.dp)).videoPreviewGesture(canPreview(item)){togglePreview(item)},contentAlignment=Alignment.Center) {
                                 PrivateMediaThumbnail(item,photos,ContentScale.Crop,decodeEnabled=viewing==null){}
-                                if(previewId==item.id && canPreview(item))key(previewRevision){VideoPreviewTile(item,catalog,isAuthorized,false,hasWarning){if(previewId==item.id)previewId=null}}
-                                if (hasWarning) MaterialWarningBadge(Modifier.align(Alignment.TopStart), showWarning)
+                                if(previewId==item.id && canPreview(item))key(previewRevision){VideoPreviewTile(item,catalog,isAuthorized,false){if(previewId==item.id)previewId=null}}
+                                MaterialCardBadges(hasWarning, item.favorite && !selecting, showWarning,
+                                    Modifier.align(Alignment.TopStart))
                                 item.durationMs?.let {duration->
                                     Text(galleryVideoClock(duration),color=Color.White,style=MaterialTheme.typography.labelSmall,
                                         modifier=Modifier.align(Alignment.BottomEnd).padding(4.dp)
@@ -559,13 +608,11 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                             Box(Modifier.fillMaxWidth().aspectRatio(if (feed) aspect.coerceIn(.35f, 4f) else 1.6f).videoPreviewGesture(canPreview(item)){togglePreview(item)},
                                 contentAlignment = Alignment.Center) {
                                 PrivateMediaThumbnail(item, photos, if (feed) ContentScale.Fit else ContentScale.Crop,decodeEnabled=viewing==null) { aspect = it }
-                                if(previewId==item.id && canPreview(item))key(previewRevision){VideoPreviewTile(item,catalog,isAuthorized,feed,hasWarning){if(previewId==item.id)previewId=null}}
-                                Row(Modifier.align(Alignment.TopStart), verticalAlignment = Alignment.CenterVertically) {
-                                    if (hasWarning) MaterialWarningBadge(onClick = showWarning)
-                                    if (selecting) MaterialSelectionMark(marked, modifier = Modifier.padding(6.dp), onClick = { selectItem(item) })
-                                    else if (item.favorite) Icon(Icons.Default.Favorite, null, tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.padding(6.dp).background(Color.Black.copy(alpha = .65f), CircleShape)
-                                            .padding(4.dp).size(16.dp))
+                                if(previewId==item.id && canPreview(item))key(previewRevision){VideoPreviewTile(item,catalog,isAuthorized,feed){if(previewId==item.id)previewId=null}}
+                                MaterialCardBadges(hasWarning, item.favorite && !selecting, showWarning,
+                                    Modifier.align(Alignment.TopStart)) {
+                                    if (selecting) MaterialSelectionMark(marked, modifier = Modifier.padding(6.dp),
+                                        onClick = { selectItem(item) })
                                 }
                                 if (item.kind == "VIDEO") {
                                     Text(item.durationMs?.let{galleryVideoClock(it)} ?: "—",color=Color.White,
@@ -876,5 +923,22 @@ internal fun PrivateMediaThumbnail(item: MediaEntity, photos: PrivatePhotos, sca
         else Icon(when (item.kind) { "VIDEO" -> Icons.Default.VideoLibrary; "PDF" -> Icons.Default.PictureAsPdf; else -> Icons.Default.Image },
             contentDescription = if (failed) stringResource(R.string.photo_thumbnail_failed) else null,
             modifier = Modifier.size(36.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun MaterialCardBadges(
+    warning: Boolean,
+    favorite: Boolean,
+    onWarning: () -> Unit,
+    modifier: Modifier = Modifier,
+    selection: @Composable () -> Unit = {},
+) {
+    Row(modifier.zIndex(1f), verticalAlignment = Alignment.CenterVertically) {
+        if (warning) MaterialWarningBadge(onClick = onWarning)
+        if (favorite) Icon(Icons.Default.Favorite, "В избранном", tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(6.dp).background(Color.Black.copy(alpha = .65f), CircleShape)
+                .padding(4.dp).size(16.dp))
+        selection()
     }
 }

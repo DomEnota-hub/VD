@@ -151,7 +151,7 @@ private fun PdfEditorPagePicker(pdf:NativePdfSession,pages:List<Int>,initial:Set
     var selected by remember{mutableStateOf(initial.intersect(pages.toSet()))}
     var range by remember{mutableStateOf("")}
     val parsed=remember(range,count){pdfPageRange(range,count)}
-    AssignmentDialog(onDismissRequest=onClose,expanded=true,title={Text(if(multiple)"Выбрать страницы · ${selected.size}" else "Выбрать страницу")},text={
+    AssignmentDialog(onDismissRequest=onClose,expanded=true,fullEditor=true,title={Text(if(multiple)"Выбрать страницы · ${selected.size}" else "Выбрать страницу")},text={
         Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(4.dp)){
             if(multiple){
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){

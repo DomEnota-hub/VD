@@ -22,7 +22,7 @@ internal fun PdfPageEditor(pdf:NativePdfSession,count:Int,hidden:Set<Int>,author
     var error by remember{mutableStateOf(false)}
     val scope=rememberCoroutineScope()
     if(!authorized())return
-    AssignmentDialog(onDismissRequest={if(!busy)onClose()},expanded=true,
+    AssignmentDialog(onDismissRequest={if(!busy)onClose()},expanded=true,fullEditor=true,
         title={Text("Редактировать страницы")},text={
             Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(6.dp)){
                 Text("Скрыто: ${draft.size} · Осталось: ${count-draft.size}",style=MaterialTheme.typography.titleSmall)

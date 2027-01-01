@@ -106,4 +106,17 @@ class PdfViewportTest {
         assertEquals(.8f,PdfCrop().withLeft(.95f).left,.001f)
         assertEquals(.2f,PdfCrop().withRight(.01f).right,.001f)
     }
+    @Test fun singlePageFitsTheMeasuredViewportWithoutChangingItsProportions() {
+        val width=812f
+        val height=226f
+        val crop=PdfCrop(.1f,.9f,.15f,.85f).rotated(90)
+        val aspect=1.42f
+        val fit=pdfPageGeometry(width,height,aspect,1f,crop,0f,0f,false)
+        assertEquals(aspect,fit.width/fit.height,.001f)
+        assertTrue(fit.cropLeft>=-.01f && fit.cropRight<=width+.01f)
+        assertTrue(fit.cropTop>=-.01f && fit.cropBottom<=height+.01f)
+        val zoomed=pdfPageGeometry(width,height,aspect,2f,crop,0f,0f,false)
+        assertEquals(fit.width*2f,zoomed.width,.01f)
+        assertEquals(fit.height*2f,zoomed.height,.01f)
+    }
 }

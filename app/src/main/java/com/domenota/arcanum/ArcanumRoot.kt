@@ -127,7 +127,9 @@ fun ArcanumRoot(
         }
     }
     CompositionLocalProvider(LocalRootChrome provides chrome,LocalFileRelationNavigation provides navigateRelation) {
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().stopVideoPreviewOnTap(chrome.stopVideoPreview != null) {
+        chrome.stopVideoPreview?.invoke()
+    }) {
     Box(Modifier.fillMaxSize().then(if(chrome.viewer!=null)Modifier.clearAndSetSemantics{} else Modifier)) {
     ModalNavigationDrawer(
         drawerState = drawer,
@@ -225,6 +227,9 @@ fun ArcanumRoot(
                                     Text("Коллекции",maxLines=1,style=MaterialTheme.typography.labelLarge)
                                 }
                             }
+                            chrome.shuffle?.takeIf { destination==Destination.LIBRARY }?.let { action ->
+                                LibraryShuffleButton(action)
+                            }
                             IconButton(onClick={searchRequest++}){Icon(Icons.Outlined.Search,"Поиск")}
                         } else Text(stringResource(destination.title),Modifier.weight(1f),style=MaterialTheme.typography.titleMedium,
                             maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
@@ -234,7 +239,10 @@ fun ArcanumRoot(
                     navigationIcon = { IconButton(onClick = { scope.launch { drawer.open() } }) {
                         Icon(Icons.Default.Menu, contentDescription = stringResource(R.string.menu),modifier=Modifier.size(24.dp))
                     } },
-                    actions = { if(mainLibrary) IconButton(onClick={searchRequest++}) { Icon(Icons.Outlined.Search,"Поиск") } },
+                    actions = {
+                        chrome.shuffle?.takeIf { destination==Destination.LIBRARY }?.let { LibraryShuffleButton(it) }
+                        if(mainLibrary) IconButton(onClick={searchRequest++}) { Icon(Icons.Outlined.Search,"Поиск") }
+                    },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
                 )
             },

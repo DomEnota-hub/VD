@@ -21,14 +21,12 @@ class SecurityPolicyTest {
             assertTrue(SecurityPolicy.shouldLock(invalid, 1000, 1000))
         }
     }
-    @Test fun lockedWindowsAlwaysSecureAndLegacyRecentsSafe() {
-        for (api in listOf(26, 32, 33, 35)) {
-            for (screenshots in listOf(false, true)) for (recents in listOf(false, true)) {
-                for (foreground in listOf(false, true)) {
-                    assertTrue(SecurityPolicy.secureWindow(api, screenshots, recents, foreground, false))
-                    assertEquals(screenshots || (recents && (api < 33 || !foreground)),
-                        SecurityPolicy.secureWindow(api, screenshots, recents, foreground, true))
-                }
+    @Test fun visibleScreensShareTheCaptureSwitchAndBackgroundKeepsPrivacy() {
+        for (blocked in listOf(false, true)) for (hideRecents in listOf(false, true)) {
+            for (authorized in listOf(false, true)) {
+                assertEquals(blocked, SecurityPolicy.secureWindow(blocked, hideRecents, true, authorized))
+                assertEquals(blocked || hideRecents || !authorized,
+                    SecurityPolicy.secureWindow(blocked, hideRecents, false, authorized))
             }
         }
     }

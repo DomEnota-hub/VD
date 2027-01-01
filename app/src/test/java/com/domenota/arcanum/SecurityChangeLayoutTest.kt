@@ -36,9 +36,16 @@ class SecurityChangeLayoutTest {
         val vm = SecurityViewModel(context, manager, setup, SecurityOptionsStore(context), android.os.SystemClock::elapsedRealtime)
         try {
             compose.runOnIdle { vm.enterForeground(true) }
-            compose.setContent { ArcanumTheme { SecuritySettingsScreen(vm, {}, {}, {}) } }
+            compose.setContent {
+                ArcanumTheme {
+                    if (vm.changeStage == ChangeStage.SELECT_NEW) NewAccessModeScreen(vm, {}, {})
+                    else SecuritySettingsScreen(vm, {}, {}, {})
+                }
+            }
             compose.onNodeWithText("Изменить способ доступа").performScrollTo().performClick()
+            compose.onNodeWithTag("new_access_screen").assertIsDisplayed()
             compose.onNodeWithText("Новый способ доступа").assertIsDisplayed()
+            compose.onNodeWithText("Изменить способ доступа").assertDoesNotExist()
             compose.onNodeWithTag(SecurityTags.mode(ProtectionMode.PIN)).performScrollTo().performClick()
             val save = compose.onNodeWithTag(SecurityTags.SAVE)
             save.assertIsDisplayed().assertIsNotEnabled()
@@ -50,8 +57,8 @@ class SecurityChangeLayoutTest {
             val keyboardHeight = 122
             var windowHeight = 0
             compose.runOnIdle {
-                val dialog = requireNotNull(ShadowDialog.getLatestDialog())
-                val content = dialog.window!!.decorView.findViewById<android.view.ViewGroup>(android.R.id.content).getChildAt(0)
+                assertNull(ShadowDialog.getLatestDialog())
+                val content = compose.activity.findViewById<android.view.ViewGroup>(android.R.id.content).getChildAt(0)
                 windowHeight = content.rootView.height
                 val ime = WindowInsetsCompat.Type.ime()
                 ViewCompat.dispatchApplyWindowInsets(content, WindowInsetsCompat.Builder()

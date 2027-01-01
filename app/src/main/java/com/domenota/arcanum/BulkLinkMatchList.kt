@@ -50,7 +50,7 @@ internal fun RuleMatchList(matches:List<MaterialLinkResult>,excluded:Set<String>
     val eligible=remember(matches){matches.filter{it.candidate.url==null}.map{it.candidate.id}.toSet()}
     val visible=remember(matches,term){matches.filter{term.isBlank() || it.candidate.title.contains(term,true) || it.candidate.originalName.contains(term,true)}}
     val selected=eligible.count{it !in excluded}
-    AssignmentDialog(onDismissRequest=onClose,expanded=true,title={
+    AssignmentDialog(onDismissRequest=onClose,expanded=true,fullEditor=true,title={
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
             Text("Совпадения",Modifier.weight(1f))
             Text("$selected / ${eligible.size}",style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary)

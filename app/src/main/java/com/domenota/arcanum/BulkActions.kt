@@ -114,8 +114,14 @@ internal fun BulkActions(catalog: CatalogDatabase,session: String,query: Library
     })
     val targetSeries=numberSeries
     if(numbering && targetSeries!=null)SeriesNumberingDialog(catalog,targetSeries,session,authorized,onClose={numbering=false;numberSeries=null})
-    if(categoryPicker)AssignmentDialog(onDismissRequest={if(!busy)categoryPicker=false},title={Text("Назначить категорию")},
-        text={Column {Text("${totals.count} материалов",style=MaterialTheme.typography.bodySmall);MaterialLinkChoices(catalog,"CATEGORY",setOfNotNull(categoryId),authorized,!busy,single=true){categoryId=it.firstOrNull()}}},
+    if(categoryPicker)AssignmentDialog(onDismissRequest={if(!busy)categoryPicker=false},expanded=true,fullEditor=true,
+        title={GroupAssignmentTitle("Назначить категорию",if(categoryId==null)0 else 1)},
+        text={
+            Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                MaterialLinkChoices(catalog,"CATEGORY",setOfNotNull(categoryId),authorized,!busy,single=true,
+                    expandedModifier=Modifier.weight(1f)) { categoryId=it.firstOrNull() }
+            }
+        },
         confirmButton={PrimaryAction(enabled=!busy && categoryId!=null,onClick={action {bulk.category(session,requireNotNull(categoryId));categoryPicker=false}}) {Text("Применить")}},
         dismissButton={SecondaryAction(enabled=!busy,onClick={categoryPicker=false}) {Text("Отмена")}})
     confirmation?.let {choice->ArcanumAlertDialog(onDismissRequest={if(!busy)confirmation=null},title={Text("Применить к ${totals.count} материалам?")},
@@ -145,7 +151,7 @@ internal fun BulkActions(catalog: CatalogDatabase,session: String,query: Library
         }}) {Text("Применить")}},dismissButton={SecondaryAction(enabled=!busy,onClick={confirmation=null}) {Text("Отмена")}})}
     links?.let {kind->
         val linkEnabled=!busy && !creatingGroupLink && authorized()
-        AssignmentDialog(onDismissRequest={if(!busy && !creatingGroupLink)links=null},expanded=true,
+        AssignmentDialog(onDismissRequest={if(!busy && !creatingGroupLink)links=null},expanded=true,fullEditor=true,
             title={GroupAssignmentTitle(when(kind){"TAG"->"Теги";"PERSON"->"Люди";else->"Коллекции"},chosen.size)},
             text={
                 val controls:@Composable ()->Unit={

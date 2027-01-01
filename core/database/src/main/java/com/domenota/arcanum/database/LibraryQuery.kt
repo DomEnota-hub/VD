@@ -87,7 +87,15 @@ data class LibraryQuery(
         val plan=statement(count=true)
         return SimpleSQLiteQuery(plan.sql+" AND m.id=?",(plan.args+id).toTypedArray())
     }
-    private fun statement(count: Boolean=false,cursor: LibraryCursor?=null,relative: Int=1): CatalogStatement {
+    /** Seek from a random point in the row-id index without sorting the result set. */
+    fun videoFromRowId(rows: LongRange, rejected: Set<String> = emptySet()): SupportSQLiteQuery {
+        require(scope != LibraryScope.TRASH && kind in setOf(LibraryKind.ALL, LibraryKind.VIDEO))
+        require(!rows.isEmpty() && rejected.size <= 8)
+        return copy(kind=LibraryKind.VIDEO).statement(videoRows=rows,rejectedVideos=rejected).query()
+    }
+
+    private fun statement(count: Boolean=false,cursor: LibraryCursor?=null,relative: Int=1,
+                          videoRows: LongRange?=null,rejectedVideos: Set<String> = emptySet()): CatalogStatement {
         require(includeTags.size<=200 && excludeTags.size<=200 && includePeople.size<=200 && excludePeople.size<=200)
         require(includeTags.intersect(excludeTags).isEmpty() && includePeople.intersect(excludePeople).isEmpty())
         for((min,max) in listOf(addedAfter to addedBefore,sizeMin to sizeMax,durationMin to durationMax)) {
@@ -197,7 +205,16 @@ data class LibraryQuery(
             clauses+=condition
         }
         val effectiveDirection=if(cursor!=null && relative<0) (if(asc) "DESC" else "ASC") else direction
-        val order=if(count) "" else {
+        if (videoRows != null) {
+            clauses += "m.rowid BETWEEN ? AND ?"
+            args += videoRows.first
+            args += videoRows.last
+            if (rejectedVideos.isNotEmpty()) {
+                clauses += "m.id NOT IN (${rejectedVideos.joinToString { "?" }})"
+                args.addAll(rejectedVideos)
+            }
+        }
+        val order=if (videoRows != null) " ORDER BY m.rowid LIMIT 1" else if(count) "" else {
             val nullColumn=when(sort) {
                 LibrarySort.CREATED -> "m.createdAt";LibrarySort.DURATION -> "m.durationMs"
                 LibrarySort.LAST_VIEWED -> "NULLIF(vs.lastViewedAt,0)";LibrarySort.MODIFIED -> "NULLIF(vs.modifiedAt,0)"
@@ -207,7 +224,10 @@ data class LibraryQuery(
             val nullDirection=if(cursor!=null && relative<0) "DESC" else "ASC"
             " ORDER BY " + (nullColumn?.let {"($it IS NULL) $nullDirection, "} ?: "") + "$column $effectiveDirection,m.id $effectiveDirection"
         }
-        return CatalogStatement("SELECT ${if(count) "COUNT(*)" else "m.*"} FROM media m LEFT JOIN view_states vs ON vs.mediaId=m.id WHERE "+clauses.joinToString(" AND ")+order,args.toList())
+        // A shuffle must use the row-id seek, not sort all active rows through
+        // the trash/date index. Other catalog queries keep their normal planner.
+        val mediaTable = if (videoRows == null) "media m" else "media m NOT INDEXED"
+        return CatalogStatement("SELECT ${if(count) "COUNT(*)" else "m.*"} FROM $mediaTable LEFT JOIN view_states vs ON vs.mediaId=m.id WHERE "+clauses.joinToString(" AND ")+order,args.toList())
     }
 }
 

@@ -64,7 +64,7 @@ internal fun PdfNativePage(pdf: NativePdfSession,index: Int,zoom: Float,pan: Off
     }
     val g=pdfPageGeometry(box.width.toFloat(),box.height.toFloat(),displayedAspect,zoom,crop,pan.x,pan.y,vertical)
     val color=if(night)ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(-1f,0f,0f,0f,255f,0f,-1f,0f,0f,255f,0f,0f,-1f,0f,255f,0f,0f,0f,1f,0f))) else null
-    LaunchedEffect(pdf,index,zoom,pan,box,visibleOffset,rotation,vertical,image,crop){
+    LaunchedEffect(pdf,index,zoom,pan,box,visibleOffset,viewportHeight,rotation,vertical,image,crop){
         detail=null
         if((zoom>1.3f || crop.width<.99f || crop.height<.99f) && rotation%360==0 && vertical && image!=null && box.width>0 && box.height>0){
             delay(180)

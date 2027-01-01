@@ -49,7 +49,7 @@ internal fun PdfPhysicalEditor(pdf:NativePdfSession,item:MediaEntity,count:Int,c
     val activeSources=pages.map{it.mediaId}.toSet()
     val valid=pages.isNotEmpty() && pages.size<=20000 && pages.any{it.mediaId==item.id}
     fun close(){if(!busy){if(choosing)choosing=false else if(dirty)discard=true else onClose()}}
-    if(!confirm && !discard && !extractDialog)AssignmentDialog(onDismissRequest=::close,expanded=true,
+    if(!confirm && !discard && !extractDialog)AssignmentDialog(onDismissRequest=::close,expanded=true,fullEditor=true,
         title={Row(verticalAlignment=Alignment.CenterVertically){
             Text(if(choosing)"Добавить PDF" else "Изменить файл PDF",Modifier.weight(1f))
             if(!choosing)Text("${pages.size}",style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary)

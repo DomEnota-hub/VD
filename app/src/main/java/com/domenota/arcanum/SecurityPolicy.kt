@@ -11,8 +11,9 @@ internal object SecurityPolicy {
     fun remaining(timeout: Long, stoppedAt: Long, now: Long): Long =
         if (shouldLock(timeout, stoppedAt, now)) 0 else normalizeTimeout(timeout) - (now - stoppedAt)
 
-    /** Pre-33 cannot independently hide the task snapshot without FLAG_SECURE. */
-    fun secureWindow(api: Int, blockScreenshots: Boolean, hideRecents: Boolean,
+    /** A visible Arcanum screen follows the saved capture preference.
+     * Background task snapshots retain their separate privacy boundary. */
+    fun secureWindow(blockScreenshots: Boolean, hideRecents: Boolean,
                      foreground: Boolean, authorized: Boolean): Boolean =
-        !authorized || blockScreenshots || (hideRecents && (api < 33 || !foreground))
+        blockScreenshots || (!foreground && (hideRecents || !authorized))
 }

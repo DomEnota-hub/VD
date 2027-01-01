@@ -5,10 +5,13 @@ import androidx.compose.runtime.*
 internal class RootChrome {
     val nested = mutableStateListOf<Any>()
     var viewer by mutableStateOf<RootViewerSlot?>(null)
+    var stopVideoPreview by mutableStateOf<(() -> Unit)?>(null)
+    var shuffle by mutableStateOf<RootShuffleAction?>(null)
     val selection = mutableStateListOf<Any>()
     val selecting: Boolean get() = selection.isNotEmpty()
     val hidden: Boolean get() = selecting || nested.isNotEmpty() || viewer!=null
 }
+internal data class RootShuffleAction(val enabled: Boolean, val open: () -> Unit)
 internal val LocalRootChrome = compositionLocalOf<RootChrome?> { null }
 
 @Composable

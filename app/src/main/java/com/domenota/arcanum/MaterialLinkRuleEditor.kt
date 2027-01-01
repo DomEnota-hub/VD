@@ -45,7 +45,7 @@ internal fun MaterialLinkRuleEditor(initial:MaterialLinkRuleEntity,results:List<
             onExcluded={update(draft.withExclusions(it))},onOpen={viewing=it},onClose={showMatches=false})
         return
     }
-    AssignmentDialog(onDismissRequest=::close,expanded=true,title={Text("Редактор правила")},text={
+    AssignmentDialog(onDismissRequest=::close,expanded=true,fullEditor=true,title={Text("Редактор правила")},text={
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
             OutlinedTextField(draft.name,{update(draft.copy(name=it.take(120)))},label={Text("Название")},singleLine=true,enabled=enabled,modifier=Modifier.fillMaxWidth().testTag("link_rule_name"))
             LinkAddressEditor(draft.template,draft.separator,enabled,

@@ -105,6 +105,7 @@ class MainActivity : FragmentActivity() {
     // Power broadcasts must not turn a background or manually locked Activity into a session.
     private var wakeReadinessPending = false
     private var departingForBackground = false
+    private var windowForeground by mutableStateOf(false)
 
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         expectedPermissionDeparture = false
@@ -248,7 +249,12 @@ class MainActivity : FragmentActivity() {
                         importNotice = null
                     }
                 }
-                SideEffect { applyPrivacy(options, foreground, (!security.hasImportDialog || foreground) && route == EntryScreen.CATALOG && security.changeStage == ChangeStage.CLOSED) }
+                val visibleForCapture = windowForeground && foreground
+                val catalogForRecents = visibleForCapture && route == EntryScreen.CATALOG &&
+                    security.changeStage == ChangeStage.CLOSED
+                val secureWindow = SecurityPolicy.secureWindow(options.blockScreenshots, options.hideRecents,
+                    visibleForCapture, catalogForRecents)
+                SideEffect { applyPrivacy(options, visibleForCapture, catalogForRecents) }
                 val catalogAvailable=canUseImportUi()
                 LaunchedEffect(catalogAvailable) {
                     arcanum.diagnostics.record(DiagnosticArea.SECURITY,
@@ -383,7 +389,7 @@ class MainActivity : FragmentActivity() {
                 }
                 val notices=remember{ArcanumNotices()}
                 LaunchedEffect(route,foreground){if(route!=EntryScreen.CATALOG || !foreground)notices.clear()}
-                CompositionLocalProvider(LocalArcanumNotices provides notices) {
+                CompositionLocalProvider(LocalArcanumNotices provides notices, LocalArcanumWindowSecure provides secureWindow) {
                 Box(Modifier.fillMaxSize()) {
                 SecuritySurface(access, setup, security.biometricAvailable && !security.promptCancelling, security.busy,
                     remaining, security.resetToken, security.error, actions,
@@ -398,6 +404,8 @@ class MainActivity : FragmentActivity() {
                             contentAlignment = Alignment.Center) {
                             Text(stringResource(R.string.loading))
                         }
+                    } else if (security.changeStage == ChangeStage.SELECT_NEW) {
+                        if (foreground) NewAccessModeScreen(security, ::showPrompt) { prompt.cancelAuthentication() }
                     } else rootState.SaveableStateProvider("catalog") {
                         if (canUseImportUi()) {
                             MoveConfirmation(moveOwner, ::confirmMove, ::grantMoveWrite,
@@ -1065,13 +1073,16 @@ class MainActivity : FragmentActivity() {
     override fun onResume() {
         super.onResume()
         departingForBackground = false
+        windowForeground = true
         expectedPermissionDeparture = false
         security.finishImportDialogResume()
         refreshForeground()
     }
 
     override fun onPause(){
+        windowForeground = false
         moveConsentFocused = false
+        applyPrivacy(security.options, false, authorized = false)
         if(security.suspendForImportDialog(userLeave=false)){
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             departingForBackground=true
@@ -1142,8 +1153,7 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun applyPrivacy(options: SecurityOptions, foreground: Boolean, authorized: Boolean) {
-        if (SecurityPolicy.secureWindow(Build.VERSION.SDK_INT, options.blockScreenshots,
-                options.hideRecents, foreground, authorized)) {
+        if (SecurityPolicy.secureWindow(options.blockScreenshots, options.hideRecents, foreground, authorized)) {
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         } else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!options.hideRecents && authorized)

@@ -7,6 +7,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
@@ -86,12 +87,10 @@ private fun protectedDialogSafeModifier(hostViewport: HostViewport, owner: View,
     val reported=listOf(host,parent,local,metrics).fold(raw(safe)){a,b->
         mergeInsets(a,stableInsets(b,safeTypes))
     }
-    val minimum=with(density){ProtectedDialogNavigationFloor.roundToPx()}
-    val clearance=with(density){ProtectedDialogNavigationGap.roundToPx()}
-    // A nested fullscreen editor must not inherit the previous viewer's
-    // top obstruction. Only the editor's status bar/cutout and physical
-    // window metrics determine its top edge; keep the conservative navigation
-    // reserve below and to the sides.
+    val minimum=if (fullEditor) 0 else with(density){ProtectedDialogNavigationFloor.roundToPx()}
+    val clearance=if (fullEditor) 0 else with(density){ProtectedDialogNavigationGap.roundToPx()}
+    // A fullscreen editor uses the actual cutout, system bars and IME.
+    // A nested editor must not inherit the previous viewer's top obstruction.
     val editorTopTypes=WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.displayCutout()
     val editorTop=maxOf(raw(WindowInsets.statusBars).top,raw(WindowInsets.displayCutout).top,
         stableInsets(local,editorTopTypes).top,stableInsets(metrics,editorTopTypes).top)
@@ -110,17 +109,23 @@ private fun protectedDialogSafeModifier(hostViewport: HostViewport, owner: View,
 /** Full-window Compose measurement; immersive viewers own their overlays.
  * Protected non-immersive windows own a physical safe viewport, regardless of
  * reported/consumed Compose insets. Never change inherited capture policy. */
+internal val LocalArcanumWindowSecure = compositionLocalOf<Boolean?> { null }
+
 @Composable
 internal fun ProtectedFullscreenWindow(
     onDismissRequest: () -> Unit,
     immersive: Boolean = false,
     fullEditor: Boolean = false,
-    securePolicy: SecureFlagPolicy = SecureFlagPolicy.Inherit,
     dismissOnClickOutside: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val owner=LocalView.current
     val hostViewport = currentHostViewport()
+    val securePolicy = when (LocalArcanumWindowSecure.current) {
+        true -> SecureFlagPolicy.SecureOn
+        false -> SecureFlagPolicy.SecureOff
+        null -> SecureFlagPolicy.Inherit
+    }
     Dialog(onDismissRequest = onDismissRequest, properties = DialogProperties(
         // Compose 1.7 replaces native measure specs with resource display
         // dimensions when this flag is false. Keep native measurement and

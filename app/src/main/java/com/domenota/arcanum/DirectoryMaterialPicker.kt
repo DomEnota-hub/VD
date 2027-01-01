@@ -14,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -65,9 +66,9 @@ internal fun DirectoryMaterialPicker(catalog:CatalogDatabase,kind:String,group:D
         }
     }
     fun close(){action{catalog.selectionDao().clear(session);onClose()}}
-    ProtectedFullscreenWindow(onDismissRequest=::close){
+    ProtectedFullscreenWindow(onDismissRequest=::close,fullEditor=true){
         Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background){
-            BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(12.dp)) {
+            BoxWithConstraints(Modifier.fillMaxSize().testTag("directory_material_picker").padding(horizontal=12.dp,vertical=6.dp)) {
             val compactHeader=if(maxHeight<400.dp)Modifier.heightIn(max=maxHeight*.44f).verticalScroll(rememberScrollState()) else Modifier
             Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(6.dp)){
                 Row(verticalAlignment=Alignment.CenterVertically){
@@ -95,7 +96,7 @@ internal fun DirectoryMaterialPicker(catalog:CatalogDatabase,kind:String,group:D
                 }
                 if(failed)ErrorNotice("Не удалось выполнить операцию")
                 }
-                LazyVerticalGrid(GridCells.Adaptive(104.dp),Modifier.weight(1f),horizontalArrangement=Arrangement.spacedBy(4.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                LazyVerticalGrid(GridCells.Adaptive(104.dp),Modifier.weight(1f).testTag("directory_material_grid"),horizontalArrangement=Arrangement.spacedBy(4.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
                     items(paged.itemCount,key=paged.itemKey{it.id}){index->
                         paged[index]?.let{item->
                             val marked=item.id in selected
@@ -108,7 +109,7 @@ internal fun DirectoryMaterialPicker(catalog:CatalogDatabase,kind:String,group:D
                         }
                     }
                 }
-                Row(verticalAlignment=Alignment.CenterVertically){
+                Row(Modifier.testTag("directory_material_footer"),verticalAlignment=Alignment.CenterVertically){
                     Column(Modifier.weight(1f)){Text("${totals.count} материалов");Text(android.text.format.Formatter.formatFileSize(LocalContext.current,totals.bytes),style=MaterialTheme.typography.bodySmall)}
                     PrimaryAction(enabled=!busy && totals.count>0,onClick={
                         if(serial)numbering=true else action{

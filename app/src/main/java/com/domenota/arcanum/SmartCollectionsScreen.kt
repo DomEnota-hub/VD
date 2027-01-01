@@ -147,7 +147,7 @@ private fun SmartCollectionEditor(catalog:CatalogDatabase,initial:SmartCollectio
     val count=if(rule!=null)CatalogRuleCount(catalog,LibraryQuery(smartRule=rule),authorized) else null
     fun close(){if(!busy){if(draft!=initial)discard=true else onClose()}}
     if(discard)DiscardChangesDialog(onDiscard=onClose,onContinue={discard=false})
-    else AssignmentDialog(onDismissRequest=::close,expanded=true,
+    else AssignmentDialog(onDismissRequest=::close,expanded=true,fullEditor=true,
         title={Text(if(initial.name.isEmpty())"Новая умная коллекция" else "Условия коллекции")},
         text={Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
             OutlinedTextField(draft.name,{draft=draft.copy(name=it.take(120))},label={Text("Название")},singleLine=true,enabled=!busy,modifier=Modifier.fillMaxWidth())

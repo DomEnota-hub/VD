@@ -3,6 +3,7 @@ package com.domenota.arcanum
 import android.content.Context
 import android.content.Intent
 import android.view.WindowManager
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.lifecycle.Lifecycle
@@ -82,6 +83,38 @@ class MainActivityGateTest {
         compose.onNodeWithTag("library_item_gate-fixture").assertDoesNotExist()
         unlock()
         compose.onNodeWithContentDescription("Открыть меню").assertExists()
+    }
+
+    @Test fun captureSwitchAppliesToLockedScreenAndFullAccessChange() {
+        launch()
+        unlock()
+        compose.onNodeWithContentDescription("Открыть меню").performClick()
+        compose.onNode(hasText("Настройки") and hasClickAction()).performScrollTo()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNode(hasText("Безопасность") and hasClickAction()).performScrollTo().performClick()
+        val capture = compose.onNodeWithContentDescription("Разрешить скриншоты и запись экрана")
+        capture.performScrollTo().assertIsDisplayed().assertIsEnabled().assertIsOff()
+            .performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
+        compose.waitUntil(15_000) {
+            !SecurityOptionsStore(app).read().blockScreenshots
+        }
+        capture.assertIsOn()
+        scenario!!.onActivity { assertTrue(it.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE == 0) }
+
+        compose.onNodeWithText("Изменить способ доступа").performScrollTo().performClick()
+        val pin=compose.onNodeWithTag("security_current_pin")
+        pin.assertIsDisplayed().performTextInput("246810")
+        compose.waitUntil(15_000){compose.onAllNodesWithTag("new_access_screen").fetchSemanticsNodes().isNotEmpty()}
+        compose.onNodeWithText("Назад к настройкам").assertDoesNotExist()
+        scenario!!.onActivity { assertTrue(it.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE == 0) }
+        compose.onNodeWithText("Отмена").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Заблокировать").performScrollTo().performClick()
+        compose.onNodeWithTag(SecurityTags.PIN).assertExists()
+        compose.onNodeWithTag("library_item_gate-fixture").assertDoesNotExist()
+        scenario!!.onActivity { assertTrue(it.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE == 0) }
+
+        scenario!!.moveToState(Lifecycle.State.CREATED)
+        scenario!!.onActivity { assertTrue(it.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0) }
     }
 
     @Test fun backgroundAndColdActivityRequirePinAgain() {

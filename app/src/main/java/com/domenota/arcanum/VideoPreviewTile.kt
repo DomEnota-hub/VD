@@ -2,13 +2,7 @@ package com.domenota.arcanum
 
 import android.net.Uri
 import androidx.annotation.OptIn
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Stop
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.zIndex
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -16,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -69,8 +64,30 @@ internal fun Modifier.videoPreviewGesture(enabled:Boolean,onSwipe:()->Unit):Modi
     }
 }
 
+/** Observe a tap after its target handles it. Swipes still reach the card. */
+internal fun Modifier.stopVideoPreviewOnTap(enabled: Boolean, onTap: () -> Unit): Modifier = composed {
+    if (!enabled) return@composed this
+    val latest by rememberUpdatedState(onTap)
+    pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
+            val beganAt = down.uptimeMillis
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Final)
+                val touch = event.changes.firstOrNull { it.id == down.id } ?: break
+                if (event.changes.any { it.id != down.id && it.pressed } ||
+                    (touch.position - down.position).getDistance() > viewConfiguration.touchSlop) break
+                if (!touch.pressed) {
+                    if (touch.uptimeMillis - beganAt < viewConfiguration.longPressTimeoutMillis) latest()
+                    break
+                }
+            }
+        }
+    }
+}
+
 @OptIn(UnstableApi::class)
-@Composable internal fun BoxScope.VideoPreviewTile(item:MediaEntity,catalog:CatalogDatabase,authorized:()->Boolean,fit:Boolean,hasWarning:Boolean=false,onFinish:()->Unit) {
+@Composable internal fun BoxScope.VideoPreviewTile(item:MediaEntity,catalog:CatalogDatabase,authorized:()->Boolean,fit:Boolean,onFinish:()->Unit) {
     if(!authorized())return
     val context=LocalContext.current
     val lifecycle=LocalLifecycleOwner.current.lifecycle
@@ -111,7 +128,6 @@ internal fun Modifier.videoPreviewGesture(enabled:Boolean,onSwipe:()->Unit):Modi
             if(authorized())notices?.show(message,e.stage!=VideoPreviewStage.POWER);finish()
         }catch(_:Exception){if(authorized())notices?.show("Не удалось подготовить видеопревью",true);finish()}
     }
-    VideoPreviewStop(Modifier.align(if (hasWarning) Alignment.BottomStart else Alignment.TopStart).zIndex(1f), ::stop)
     val file=ready
     if(file==null){CircularProgressIndicator(Modifier.align(Alignment.Center).size(28.dp));return}
     val player=remember(file){
@@ -163,15 +179,5 @@ internal class VideoPreviewPlayback(private val detach: () -> Unit, private val 
         if (closed) return
         closed = true
         try { detach() } finally { release() }
-    }
-}
-
-@Composable
-internal fun VideoPreviewStop(modifier: Modifier = Modifier, onStop: () -> Unit) {
-    IconButton(onClick = onStop, modifier = modifier) {
-        Box(Modifier.size(28.dp).background(Color.Black.copy(alpha = .75f), CircleShape),
-            contentAlignment = Alignment.Center) {
-            Icon(Icons.Default.Stop, "Остановить видеопревью", Modifier.size(16.dp), tint = Color.White)
-        }
     }
 }

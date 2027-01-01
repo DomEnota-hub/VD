@@ -84,6 +84,7 @@ internal fun VideoMarkerPanel(
                 Text(galleryVideoClock(draft.startMs), style = MaterialTheme.typography.labelMedium)
                 OutlinedTextField(name, { name = it.take(250) }, singleLine = true, enabled = !busy,
                     label = { Text("Название по желанию") }, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(10.dp))
                 DialogActions {
                     SecondaryAction(enabled = !busy, onClick = { editing = null }) { Text("Отмена") }
                     PrimaryAction(enabled = !busy, onClick = {

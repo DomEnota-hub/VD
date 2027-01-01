@@ -104,7 +104,7 @@ internal fun ImportAssignmentPicker(catalog:CatalogDatabase,kind:String,assignme
     val automaticIds=automatic.map{it.tagId}.toSet()
     val effective=selected+automaticIds
     val provenance=automatic.groupBy{it.tagId}.mapValues{(_,rows)->"Автоматически · "+rows.map{it.personName}.distinct().joinToString(" · ")}
-    AssignmentDialog(onDismissRequest=onClose,expanded=true,title={
+    AssignmentDialog(onDismissRequest=onClose,expanded=true,fullEditor=true,title={
         GroupAssignmentTitle(assignmentTitle(kind),effective.size)
     },text={
         GroupAssignmentBody(catalog,kind,effective,authorized,authorized() && (kind!="TAG" || preview!=null),allowCreate=false,single=kind=="COLLECTION",selectedProvenance=provenance,protectedSelected=automaticIds,header=if(kind=="PERSON"){{

@@ -139,9 +139,9 @@ internal class PersonPortraitStore(context: Context,private val authorized: ()->
         else if(selected!=null){selected=null;image=null;cropping=false;frameTime=0f;error=false}
         else onClose()
     }
-    ProtectedFullscreenWindow(onDismissRequest=::back){
+    ProtectedFullscreenWindow(onDismissRequest=::back,fullEditor=true){
         Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background){
-            Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            Column(Modifier.fillMaxSize().padding(horizontal=12.dp,vertical=6.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 Row(verticalAlignment=Alignment.CenterVertically){
                     IconButton(onClick=::back,enabled=!busy){Icon(Icons.Outlined.ArrowBack,"Назад")}
                     Text(if(cropping)"Настройка аватара" else if(selected!=null)"Выбрать кадр" else "Выбор аватара",Modifier.weight(1f),style=MaterialTheme.typography.titleLarge)
