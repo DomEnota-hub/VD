@@ -87,7 +87,6 @@ internal fun ArcanumMediaViewer(
         }
     }
     var pagerReady by remember(ids) { mutableStateOf(false) }
-    var playbackOwnsPager by remember(item.id){mutableStateOf(false)}
     var videoFrameReady by remember(item.id){mutableStateOf(false)}
     val chromeState=rememberSaveable { mutableStateOf(true) }
     var chrome by chromeState
@@ -200,7 +199,7 @@ internal fun ArcanumMediaViewer(
             diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIEWER_BOUNDS,value=size.width.toLong(),total=size.height.toLong(),verbose=true)
         }) {
                 HorizontalPager(state = pager, key = { page -> queue.getOrNull(page)?.id ?: "pending-gallery-page:$page" },
-                    beyondViewportPageCount = 0, userScrollEnabled = VideoGesturePolicy.galleryCanPage(pagerReady && mediaReady,zoomed,locked,playbackOwnsPager) && !fullscreen && (item.kind!="VIDEO" || videoFrameReady),
+                    beyondViewportPageCount = 0, userScrollEnabled = VideoGesturePolicy.galleryCanPage(item.kind, pagerReady && mediaReady, zoomed, locked) && !fullscreen,
                     modifier = Modifier.fillMaxSize()) { page ->
                     val queued = queue.getOrNull(page) ?: return@HorizontalPager
                     val row=if(queued.id==item.id)item else queued
@@ -230,17 +229,16 @@ internal fun ArcanumMediaViewer(
                         val verified=uri
                         if(verified!=null && authorized())LocalVideoPlayer(row,authorized,catalog,onPosition,
                             playOnOpen,onAutoNext,verified,fullscreen,locked,{locked=it},{fullscreen=it},{landscape=it},
-                            modifier=Modifier.fillMaxSize(),galleryPagingEnabled=true,
+                            modifier=Modifier.fillMaxSize(),
                             // The player mutates the same state directly; no delayed mirror callback.
                             onPreviousVideo=if(hasPreviousVideo && onVideoNeighbor!=null){{playing->if(authorized())onVideoNeighbor(-1,playing)}} else null,
                             onNextVideo=if(hasNextVideo && onVideoNeighbor!=null){{playing->if(authorized())onVideoNeighbor(1,playing)}} else null,
                             repeatOne=repeatOne,requestedSpeed=speed,onAudioTrackCountChanged={audioTrackCount=it},
                             galleryCommand=command,menuOpen=menu,galleryChromeState=chromeState,galleryChromeOpacity={chromeOpacity.value},
-                            onPlaybackGestureOwnershipChanged={playbackOwnsPager=it},onFirstFrameReady={ready->
+                            onFirstFrameReady={ready->
                                 if(ready && !videoFrameReady && authorized())diagnostics?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIDEO_FIRST_FRAME,durationMs=android.os.SystemClock.elapsedRealtime()-openStarted,verbose=true)
                                 videoFrameReady=ready
-                            },coverRequest=coverRequest,onCoverPosition={time->coverRequest=null;if(authorized())onCover?.invoke(time)},
-                            onGallerySwipe=if(mediaReady && pagerReady && !locked && !fullscreen && queue.size>1){{delta-> if(authorized() && !pager.isScrollInProgress) queue.getOrNull(pager.settledPage+delta)?.let(onSelect) }}else null)
+                            },coverRequest=coverRequest,onCoverPosition={time->coverRequest=null;if(authorized())onCover?.invoke(time)})
                         else Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
                             if(failed)Column(Modifier.padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally) {
                                 ErrorNotice("Не удалось открыть видео")

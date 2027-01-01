@@ -117,18 +117,25 @@ abstract class SourceRemovalDao {
         return true
     }
 
+    /** Only IDs owned by a live createWriteRequest run; these requests cannot themselves remove sources.
+     * Executing/terminal rows are deliberately ineligible for reuse. */
+    @Query("DELETE FROM source_removal_attempts WHERE id IN (:ids) AND route='MEDIASTORE' AND state='REQUESTED'")
+    abstract suspend fun releaseUnusedWriteRequests(ids: List<String>): Int
+
     /**
      * Call ONLY after proving the previous consumer and any associated system
      * request are no longer owned by a live run. An interrupted intent is UNKNOWN,
      * not eligible for replay. A late outcome cannot overwrite this state.
      */
     @Query("""UPDATE source_removal_attempts SET state = 'UNKNOWN', outcome = 'INDETERMINATE',
-        finishedAt = CASE WHEN createdAt > :now THEN createdAt ELSE :now END WHERE state IN ('REQUESTED','EXECUTING')""")
-    protected abstract suspend fun markInterruptedUnknown(now: Long): Int
+        finishedAt = CASE WHEN createdAt > :now THEN createdAt ELSE :now END
+        WHERE state IN ('REQUESTED','EXECUTING')
+          AND (:batch IS NULL OR itemId IN (SELECT id FROM import_items WHERE batchId = :batch))""")
+    protected abstract suspend fun markInterruptedUnknown(now: Long, batch: String?): Int
 
-    suspend fun recoverInterrupted(now: Long): Int {
+    suspend fun recoverInterrupted(now: Long, batch: String? = null): Int {
         require(now >= 0)
-        return markInterruptedUnknown(now)
+        return markInterruptedUnknown(now, batch)
     }
 
     private companion object {

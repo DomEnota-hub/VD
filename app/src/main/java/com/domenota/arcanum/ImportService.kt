@@ -7,6 +7,9 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import androidx.annotation.RequiresApi
+import com.domenota.arcanum.database.ImportMode
+import com.domenota.arcanum.database.SourceRemovalRoute
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -17,6 +20,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
@@ -27,9 +36,9 @@ import kotlinx.coroutines.yield
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
-/** Internal adapter: no sticky restart, no exported command, no source deletion. */
+/** Only confirmed queue operations are admitted. MediaStore removal also requires a correlated system grant. */
 class ImportService : Service() {
-    private data class Command(val runId: String, val batchId: String)
+    private data class Command(val runId: String, val batchId: String, val mode: ImportStartMode, val gallery: ConfirmedGalleryImport?)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val commands = Channel<Command>(32)
     private val ownedRuns = ConcurrentHashMap.newKeySet<String>()
@@ -51,9 +60,9 @@ class ImportService : Service() {
         scope.launch {
             for (command in commands) {
                 try {
-                    if (app.importRuntime.isActive(command.runId)) execute(command)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
+                    if (app.importRuntime.isActive(command.runId)) executeCommand(command)
+                } catch (_: CancellationException) {
+                    currentCoroutineContext().ensureActive()
                 } catch (_: Exception) {
                     app.importRuntime.report(command.batchId, "IMPORT_SERVICE_FAILED")
                 } finally {
@@ -69,6 +78,8 @@ class ImportService : Service() {
         lastStartId = startId
         val batch = intent?.getStringExtra(EXTRA_BATCH)
         val permit = intent?.getStringExtra(EXTRA_PERMIT)
+        val mode = intent?.getStringExtra(EXTRA_MODE)?.let { value -> ImportStartMode.entries.firstOrNull { it.name == value } }
+            ?: ImportStartMode.QUEUE
         if (closing || intent?.action != ACTION_RUN || batch == null || permit == null ||
             !app.importPermits.take(batch, permit)) {
             if(batch!=null && batch in app.importRuntime.execution.value.starting)app.importRuntime.report(batch,"IMPORT_START_REJECTED")
@@ -78,7 +89,8 @@ class ImportService : Service() {
         var admitted: Command? = null
         try {
             ensureForeground() // Before Room or any provider/private-file access.
-            val command = Command(UUID.randomUUID().toString(), batch)
+            val gallery = if (mode == ImportStartMode.GALLERY) requireNotNull(app.takeGallery(batch)) else null
+            val command = Command(UUID.randomUUID().toString(), batch, mode, gallery)
             if (!app.importRuntime.register(command.runId, batch)) {
                 if(batch in app.importRuntime.execution.value.starting)app.importRuntime.report(batch,"IMPORT_START_REJECTED")
                 stopIfIdle()
@@ -106,6 +118,101 @@ class ImportService : Service() {
             stopIfIdle()
         }
         return START_NOT_STICKY
+    }
+
+    private suspend fun executeCommand(command: Command) {
+        val batch = command.batchId
+        val job = requireNotNull(currentCoroutineContext()[Job])
+        val active = { job.isActive && app.importRuntime.isActive(command.runId) }
+        if (command.mode == ImportStartMode.PREPARE_MOVE || command.mode == ImportStartMode.FINISH_MOVE) {
+            if (Build.VERSION.SDK_INT >= 30 && TransferAcceptance.EXTERNAL_SOURCE_REMOVAL) {
+                if (command.mode == ImportStartMode.PREPARE_MOVE) prepareGalleryMove(batch, active)
+                else finishGalleryMove(batch, active)
+            }
+            return
+        }
+        command.gallery?.let { selection ->
+            ImportPolicyStore(app).record(batch, selection.policy)
+            ImportSelectionQueue(app.catalog.importDao(), active)
+                .enqueue(selection.sources.sortedBy { it.uri }, selection.mode, batch, selection.series, selection.assignments)
+        }
+        execute(command)
+        if (Build.VERSION.SDK_INT >= 30 && TransferAcceptance.EXTERNAL_SOURCE_REMOVAL &&
+            (command.gallery?.mode == ImportMode.MOVE || command.mode == ImportStartMode.RESUME_GALLERY) && active()) {
+            val dao = app.catalog.importDao()
+            val summary = dao.observeProgress(batch).first()
+            if (summary?.mode == "MOVE" && summary.runState == "READY" &&
+                summary.queuedCount + summary.copyingCount + summary.verifiedCount + summary.committedCount + summary.duplicateCount == 0 &&
+                dao.mediaMoveCandidates(batch, 1).isNotEmpty()) {
+                prepareGalleryMove(batch, active)
+            }
+        }
+    }
+
+    @RequiresApi(30)
+    private suspend fun prepareGalleryMove(batch: String, active: () -> Boolean) {
+        if (!app.galleryMove.beginPreparation(batch)) return
+        var published = false
+        var preparedIds = emptyList<String>()
+        try {
+            val source = AndroidMoveSources(app, SourceRemovalRoute.MEDIASTORE)
+            val prepared = moveCompletion(active).prepareMediaStoreBatch(batch, source) { done, total ->
+                moveProgress(batch, done, total)
+            }
+            preparedIds = prepared.prepared.map { it.attemptId }
+            currentCoroutineContext().ensureActive()
+            if (!active()) throw CancellationException("MOVE preparation interrupted")
+            app.galleryMove.prepared(batch, prepared)
+            published = true
+        } finally {
+            if (!published) closeGalleryMove(batch, preparedIds)
+        }
+    }
+
+    @RequiresApi(30)
+    private suspend fun finishGalleryMove(batch: String, active: () -> Boolean) {
+        val consent = app.galleryMove.beginFinish(batch) ?: return
+        val entries = consent.batch.prepared
+        try {
+            val source = AndroidMoveSources(app, SourceRemovalRoute.MEDIASTORE)
+            val completion = moveCompletion(active)
+            val result = requireNotNull(consent.result)
+            var removed = 0
+            for ((index, entry) in entries.withIndex()) {
+                currentCoroutineContext().ensureActive()
+                if (!active()) break
+                if (completion.finishMediaStoreWriteResult(entry, result, source)) removed++
+                moveProgress(batch, index + 1, entries.size)
+            }
+            app.diagnostics.record(DiagnosticArea.MOVE, DiagnosticEvent.MOVE_RESULT, batch, removed.toLong(), entries.size.toLong())
+        } finally {
+            closeGalleryMove(batch, entries.map { it.attemptId })
+        }
+    }
+
+    private fun moveCompletion(active: () -> Boolean) = MoveCompletion(
+        app.catalog, PrivateFileStore(app), active, { TransferAcceptance.EXTERNAL_SOURCE_REMOVAL }, app.diagnostics)
+
+    private suspend fun closeGalleryMove(batch: String, unexecuted: List<String> = emptyList()) = withContext(NonCancellable) {
+        try {
+            TransferCoordinator.consumer.withLock {
+                val removals = app.catalog.sourceRemovalDao()
+                if (unexecuted.isNotEmpty()) removals.releaseUnusedWriteRequests(unexecuted)
+                removals.recoverInterrupted(System.currentTimeMillis(), batch)
+            }
+        } finally {
+            app.galleryMove.complete(batch)
+        }
+    }
+
+    private fun moveProgress(batch: String, done: Int, total: Int) {
+        app.galleryMove.progress(batch, done, total)
+        if (done == 0 || done == total || done % 10 == 0) main.post {
+            if (foreground && app.galleryMove.state.value?.batchId == batch) {
+                val progress = app.galleryMove.state.value?.progress ?: return@post
+                getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(progress))
+            }
+        }
     }
 
     private suspend fun execute(command: Command) = coroutineScope {
@@ -167,17 +274,22 @@ class ImportService : Service() {
         } finally { observer.cancel() }
     }
 
-    private fun ensureForeground() {
-        if (foreground) return
+    private fun notification(progress: MoveProgress? = null): Notification {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val notification = Notification.Builder(this, CHANNEL)
+        return Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle(getString(R.string.import_notification_title))
-            .setContentText(getString(R.string.import_notification_running))
+            .setContentText(progress?.label ?: getString(R.string.import_notification_running))
+            .setProgress(progress?.total ?: 0, progress?.done ?: 0, progress == null)
             .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
             .setCategory(Notification.CATEGORY_PROGRESS).setVisibility(Notification.VISIBILITY_SECRET)
             .build()
+    }
+
+    private fun ensureForeground() {
+        if (foreground) return
+        val notification = notification()
         if (Build.VERSION.SDK_INT >= 29)
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         else startForeground(NOTIFICATION_ID, notification)
@@ -221,6 +333,7 @@ class ImportService : Service() {
     companion object {
         internal const val ACTION_RUN = "com.domenota.arcanum.RUN_IMPORT"
         internal const val EXTRA_BATCH = "import_batch"
+        internal const val EXTRA_MODE = "import_start_mode"
         internal const val EXTRA_PERMIT = "import_run_permit"
         private const val CHANNEL = "imports"
         internal const val NOTIFICATION_ID = 2001

@@ -111,6 +111,8 @@ internal fun ImportQueueScreen(
     onAutoFinish: ((ImportItemEntity)->Unit)?=null,
     moveBusy: Boolean=false,
     moveProgress: MoveProgress?=null,
+    onRetryMove: ((String) -> Unit)?=null,
+    onPauseMove: ((String) -> Unit)?=null,
     moveNotice:String?=null,moveNoticeBatch:String?=null,onDismissMoveNotice:()->Unit={},
     onRemainingDuplicates:(suspend (ImportItemEntity,ImportDuplicatePolicy)->Unit)?=null,
     onBatchSelected:((String?)->Unit)?=null,
@@ -268,6 +270,7 @@ internal fun ImportQueueScreen(
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
             Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            if (value == null && (starting || active != null)) Text("Подготовка импорта")
             if (serviceError?.batchId == id) ErrorNotice(stringResource(R.string.import_service_error))
             if (value != null) {
                 val handled = value.completedCount + value.retainedCount + value.failedCount + value.skippedCount
@@ -330,6 +333,11 @@ internal fun ImportQueueScreen(
                     if(progress!=null && progress.total>0) {
                         Text("${progress.done} / ${progress.total}")
                         TransferProgressBar((progress.done.toFloat()/progress.total).coerceIn(0f,1f))
+                    }
+                    if (progress != null && active != null && onPauseMove != null) {
+                        TextButton(onClick = { if (isAuthorized()) onPauseMove(id) }) { Text("Пауза") }
+                    } else if (progress != null && serviceError?.batchId == id && onRetryMove != null) {
+                        TextButton(onClick = { if (isAuthorized()) onRetryMove(id) }) { Text("Продолжить перенос") }
                     }
                 }
                 if(settled && work==0 && value.moveWaitingCount==0 && value.duplicateCount==0 && handled==value.totalCount && value.totalCount>0){

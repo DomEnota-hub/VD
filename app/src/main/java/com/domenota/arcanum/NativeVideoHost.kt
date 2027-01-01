@@ -18,7 +18,8 @@ import androidx.media3.ui.PlayerView
  */
 @OptIn(UnstableApi::class)
 internal class NativeVideoHost(context:Context,private val gallery:Boolean,
-    private val authorized:()->Boolean,private val diagnostics:DiagnosticJournal?):FrameLayout(context) {
+    private val authorized:()->Boolean,private val diagnostics:DiagnosticJournal?,
+    private val onPreviewInvisible: (() -> Unit)? = null):FrameLayout(context) {
     private var child:PlayerView?=null
     private var desiredPlayer:ExoPlayer?=null
     private var prepared:ExoPlayer?=null
@@ -103,10 +104,16 @@ internal class NativeVideoHost(context:Context,private val gallery:Boolean,
         child?.player?.let {player->player.pause();child?.player=null}
     }
     private fun cancelPending(){removeCallbacks(reconcile);scheduled=false}
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility != VISIBLE && !disposed) onPreviewInvisible?.invoke()
+    }
+
     override fun onDetachedFromWindow() {
         cancelPending()
         detachPlayer()
         super.onDetachedFromWindow()
+        if (!disposed) onPreviewInvisible?.invoke()
     }
     fun dispose() {
         if(disposed)return

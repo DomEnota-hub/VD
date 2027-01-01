@@ -2,7 +2,13 @@ package com.domenota.arcanum
 
 import android.net.Uri
 import androidx.annotation.OptIn
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -30,6 +36,8 @@ import com.domenota.arcanum.database.*
 import kotlinx.coroutines.*
 import java.io.File
 import kotlin.math.abs
+
+internal fun toggledVideoPreview(active: String?, requested: String): String? = requested.takeUnless { it == active }
 
 internal fun videoPreviewSwipe(dx:Float,dy:Float,width:Float,threshold:Float):Boolean=
     dx.isFinite() && dy.isFinite() && width>0 && abs(dx)>=maxOf(threshold,width*.12f) && abs(dx)>=abs(dy)*1.5f
@@ -66,12 +74,28 @@ internal fun Modifier.videoPreviewGesture(enabled:Boolean,onSwipe:()->Unit):Modi
     if(!authorized())return
     val context=LocalContext.current
     val lifecycle=LocalLifecycleOwner.current.lifecycle
+    var stopped by remember(item.id){mutableStateOf(false)}
+    val closePlayback = remember(item.id) { arrayOfNulls<() -> Unit>(1) }
     val finish by rememberUpdatedState(onFinish)
     var ready by remember(item.id,item.sha256){mutableStateOf<File?>(null)}
     val notices=LocalArcanumNotices.current
     val journal=(context.applicationContext as? ArcanumApplication)?.diagnostics
-    DisposableEffect(lifecycle){val observer=LifecycleEventObserver{_,event->if(event==Lifecycle.Event.ON_PAUSE || event==Lifecycle.Event.ON_STOP)finish()}
-        lifecycle.addObserver(observer);onDispose{lifecycle.removeObserver(observer)}}
+    fun stop() {
+        if (!stopped) {
+            stopped = true
+            closePlayback[0]?.invoke()
+            finish()
+        }
+    }
+    val latestStop by rememberUpdatedState(::stop)
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) latestStop()
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    if (stopped) return
     LaunchedEffect(item.id,item.sha256){
         try {
             if(!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)){finish();return@LaunchedEffect}
@@ -87,6 +111,7 @@ internal fun Modifier.videoPreviewGesture(enabled:Boolean,onSwipe:()->Unit):Modi
             if(authorized())notices?.show(message,e.stage!=VideoPreviewStage.POWER);finish()
         }catch(_:Exception){if(authorized())notices?.show("Не удалось подготовить видеопревью",true);finish()}
     }
+    VideoPreviewStop(Modifier.align(Alignment.TopStart).zIndex(1f), ::stop)
     val file=ready
     if(file==null){CircularProgressIndicator(Modifier.align(Alignment.Center).size(28.dp));return}
     val player=remember(file){
@@ -98,19 +123,55 @@ internal fun Modifier.videoPreviewGesture(enabled:Boolean,onSwipe:()->Unit):Modi
     }
     val host=remember(player){arrayOfNulls<NativeVideoHost>(1)}
     var progress by remember(player){mutableFloatStateOf(0f)}
-    DisposableEffect(player){onDispose{host[0]?.dispose();host[0]=null;player.release()}}
-    AndroidView(factory={NativeVideoHost(it,true,authorized,null).also{host[0]=it}},modifier=Modifier.matchParentSize(),
+    val playback = remember(player) {
+        VideoPreviewPlayback(
+            detach = { host[0]?.dispose(); host[0] = null },
+            release = player::release,
+        )
+    }
+    DisposableEffect(playback) {
+        closePlayback[0] = playback::close
+        onDispose {
+            closePlayback[0] = null
+            playback.close()
+        }
+    }
+    AndroidView(factory={NativeVideoHost(it,true,authorized,null,onPreviewInvisible={latestStop()}).also{host[0]=it}},modifier=Modifier.matchParentSize(),
         update={view->host[0]=view;view.configure(player,if(fit)AspectRatioFrameLayout.RESIZE_MODE_FIT else AspectRatioFrameLayout.RESIZE_MODE_ZOOM,0f)},
         onReset=null,onRelease={view->view.dispose();if(host[0]===view)host[0]=null})
     LaunchedEffect(player){
         val started=android.os.SystemClock.elapsedRealtime()
-        while(authorized() && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && !TransferCoordinator.consumer.isLocked) {
+        while(!playback.closed && authorized() && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && !TransferCoordinator.consumer.isLocked) {
             if(player.playerError!=null){journal?.record(DiagnosticArea.VIEWER,DiagnosticEvent.VIDEO_PREVIEW_FAILED,value=13,total=player.playerError?.errorCode?.toLong());if(authorized())notices?.show("Не удалось воспроизвести видеопревью",true);break}
             if(player.playbackState==Player.STATE_ENDED || android.os.SystemClock.elapsedRealtime()-started>30000L)break
             if(player.duration>0)progress=(player.currentPosition.toDouble()/player.duration).toFloat().coerceIn(0f,1f)
             delay(100)
         }
-        player.pause();finish()
+        latestStop()
     }
     LinearProgressIndicator(progress={progress},modifier=Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(2.dp))
+}
+
+
+/** Called on the main thread by both the lifecycle and the native host.
+ * Detach the surface before releasing the player, including on a hidden window. */
+internal class VideoPreviewPlayback(private val detach: () -> Unit, private val release: () -> Unit) {
+    var closed = false
+        private set
+
+    fun close() {
+        if (closed) return
+        closed = true
+        try { detach() } finally { release() }
+    }
+}
+
+@Composable
+internal fun VideoPreviewStop(modifier: Modifier = Modifier, onStop: () -> Unit) {
+    IconButton(onClick = onStop, modifier = modifier) {
+        Box(Modifier.size(28.dp).background(Color.Black.copy(alpha = .75f), CircleShape),
+            contentAlignment = Alignment.Center) {
+            Icon(Icons.Default.Stop, "Остановить видеопревью", Modifier.size(16.dp), tint = Color.White)
+        }
+    }
 }

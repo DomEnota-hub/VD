@@ -11,6 +11,13 @@ class ArcanumApplication : Application() {
     internal val accessManager: AccessManager by lazy { AccessManager(this) }
     internal val setupStore: SetupStore by lazy { SetupStore(this) }
     internal val diagnostics by lazy { DiagnosticJournal(DiagnosticDisk(java.io.File(noBackupFilesDir, "diagnostics"))) }
+    internal val galleryMove = GalleryMoveRuntime()
+    // One confirmed gallery selection may await foreground-service delivery.
+    internal val confirmedGallery = java.util.concurrent.atomic.AtomicReference<Pair<String, ConfirmedGalleryImport>?>(null)
+    internal fun takeGallery(batch: String): ConfirmedGalleryImport? {
+        val pending = confirmedGallery.get() ?: return null
+        return if (pending.first == batch && confirmedGallery.compareAndSet(pending, null)) pending.second else null
+    }
     internal val importRuntime = ImportRuntime(DiagnosticArea.IMPORT) { diagnostics }
     override fun onCreate() {
         super.onCreate()
@@ -31,6 +38,7 @@ class ArcanumApplication : Application() {
         ImportRunPermits({ com.domenota.arcanum.security.entryScreen(accessManager.state.value, setupStore.step.value) ==
             com.domenota.arcanum.security.EntryScreen.CATALOG })
     }
+    internal val bulkPreviewRuntime = BulkPreviewRuntime()
     internal val integrityRuntime = IntegrityRuntime()
     val catalog: CatalogDatabase by lazy { CatalogDatabase.open(this) }
 }

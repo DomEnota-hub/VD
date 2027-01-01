@@ -139,7 +139,7 @@ class MainActivity : FragmentActivity() {
     }
     private val moveSystemLauncher = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
         security.importDialogResult("move_system")
-        moveOwner.deliver(result.resultCode) // Opaque until PIN/foreground reauthorization.
+        arcanum.galleryMove.deliver(result.resultCode) // Opaque until PIN/foreground reauthorization.
     }
     private val moveWriteLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         security.importDialogResult("move_write")
@@ -290,17 +290,19 @@ class MainActivity : FragmentActivity() {
                         }
                     }
                 }
-                // Finish only a fresh, explicitly confirmed MOVE in the current foreground
-                // session. Navigating away from the queue is not revocation. Locking is.
+                val galleryMove by arcanum.galleryMove.state.collectAsState()
+                val execution by arcanum.importRuntime.execution.collectAsState()
+                // SAF decisions retain the foreground gate. Gallery verification and
+                // removal belong to the service, with Android consent requested here.
                 val autoRuns by arcanum.importRuntime.runs.collectAsState()
                 val autoBatch=moveOwner.autoBatch
                 LaunchedEffect(autoBatch,autoRuns,route,foreground,security.busy,security.changeStage,moveOwner.reconciled) {
                     if(autoBatch==null || !canUseImportUi() || !moveOwner.reconciled ||
-                        moveOwner.busy || moveOwner.prepared!=null || autoRuns.any{it.batchId==autoBatch})return@LaunchedEffect
+                        moveOwner.busy || arcanum.galleryMove.state.value!=null || autoRuns.any{it.batchId==autoBatch})return@LaunchedEffect
                     val dao=arcanum.catalog.importDao()
                     dao.observeProgress(autoBatch).collect { summary ->
                         if(moveOwner.autoBatch!=autoBatch || !canUseImportUi() || moveOwner.busy ||
-                            moveOwner.prepared!=null || arcanum.importRuntime.runs.value.any{it.batchId==autoBatch})return@collect
+                            arcanum.galleryMove.state.value!=null || arcanum.importRuntime.runs.value.any{it.batchId==autoBatch})return@collect
                         if(summary==null || summary.mode!="MOVE" || summary.runState!="READY" ||
                             summary.queuedCount+summary.copyingCount+summary.verifiedCount+summary.committedCount+summary.duplicateCount!=0)return@collect
                         val candidate=dao.nextMoveConfirmation(autoBatch) ?: return@collect
@@ -309,55 +311,45 @@ class MainActivity : FragmentActivity() {
                                 (automaticMoveDocument(Uri.parse(candidate.sourceUri)) && AndroidMoveSources(this@MainActivity,SourceRemovalRoute.DOCUMENT).hasDocumentWrite(candidate.sourceUri))
                         }
                         if(eligible && canUseImportUi() && moveOwner.autoBatch==autoBatch &&
-                            !moveOwner.busy && moveOwner.prepared==null &&
+                            !moveOwner.busy && arcanum.galleryMove.state.value==null &&
                             arcanum.importRuntime.runs.value.none{it.batchId==autoBatch}) {
                             moveOwner.autoBatch=null;moveOwner.target=candidate;confirmMove()
                         }
                     }
                 }
-                LaunchedEffect(route, foreground, security.busy, security.changeStage, moveOwner.resultCode) {
-                    if (!canUseImportUi() && !security.hasImportDialog) {moveOwner.autoBatch=null;moveOwner.job?.cancel()}
-                    if (canUseImportUi()) {
-                        if (!moveOwner.reconciled && !moveOwner.busy && moveOwner.prepared == null) {
-                            TransferCoordinator.consumer.withLock {
+                LaunchedEffect(route, foreground, security.busy, security.changeStage, galleryMove) {
+                    if (!canUseImportUi() && !security.hasImportDialog) {
+                        moveOwner.autoBatch = null
+                        moveOwner.attemptedGalleryConsent = null
+                        moveOwner.job?.cancel()
+                    }
+                    if (canUseImportUi() && !moveOwner.reconciled && !moveOwner.busy && galleryMove == null) {
+                        TransferCoordinator.consumer.withLock {
+                            if (arcanum.galleryMove.state.value == null) {
                                 arcanum.catalog.sourceRemovalDao().recoverInterrupted(System.currentTimeMillis())
+                                moveOwner.reconciled = true
                             }
-                            moveOwner.reconciled = true
                         }
-                        val prepared = moveOwner.prepared
-                        val result = moveOwner.resultCode
-                        if (prepared != null && result != null && Build.VERSION.SDK_INT >= 30) {
-                            // Result may arrive before the launcher coroutine releases its busy flag.
-                            snapshotFlow { moveOwner.busy }.first { !it }
-                            if(!canUseImportUi() || moveOwner.prepared!=prepared || moveOwner.resultCode!=result)return@LaunchedEffect
-                            moveOwner.busy = true
+                    }
+                }
+                val galleryIdle = galleryMove?.let { execution.idle(it.batchId) } ?: true
+                LaunchedEffect(galleryMove, galleryIdle, route, foreground, security.busy, security.changeStage, moveOwner.busy) {
+                    if (!canUseImportUi() || !galleryIdle || moveOwner.busy) return@LaunchedEffect
+                    when (val move = galleryMove) {
+                        is GalleryMove.Ready -> if (arcanum.galleryMove.requestConsent(move)) {
                             try {
-                                val entries = moveOwner.preparedBatch.ifEmpty { listOf(prepared) }
-                                val source = AndroidMoveSources(this@MainActivity, SourceRemovalRoute.MEDIASTORE)
-                                var removed = 0
-                                moveOwner.progress=MoveProgress(prepared.item.batchId,"Проверка и удаление",0,entries.size)
-                                for ((index,entry) in entries.withIndex()) {
-                                    if (!canUseImportUi()) throw ImportAccessDenied()
-                                    val prior=arcanum.catalog.sourceRemovalDao().attempt(entry.attemptId)
-                                    if (prior?.state=="REMOVED" || moveCompletion().finishMediaStoreWriteResult(entry,result,source)) removed++
-                                    moveOwner.progress=MoveProgress(prepared.item.batchId,"Проверка и удаление",index+1,entries.size)
+                                launchImportDialog("move_system") {
+                                    moveSystemLauncher.launch(IntentSenderRequest.Builder(move.batch.request.intentSender).build())
                                 }
-                                val remaining=arcanum.catalog.importDao().observeProgress(prepared.item.batchId).first()
-                                arcanum.diagnostics.record(DiagnosticArea.MOVE,DiagnosticEvent.MOVE_RESULT,
-                                    prepared.item.batchId,removed.toLong(),entries.size.toLong())
-                                moveOwner.prepared = null; moveOwner.preparedBatch = emptyList()
-                                moveOwner.resultCode = null; moveOwner.target = null
-                                moveOwner.messageBatch=prepared.item.batchId
-                                moveOwner.message = if(removed==entries.size && remaining?.moveWaitingCount==0)null else "Перемещено за этот запрос: $removed · В очереди переноса: ${remaining?.moveWaitingCount ?: 0}"
-                            } catch (cancelled: CancellationException) { throw cancelled }
-                            catch (_: Exception) {
-                                // The OS result is already consumed; unknown attempts must not replay.
-                                recoverAbandonedMove()
-                                moveOwner.messageBatch=null
-                                moveOwner.message = "Не удалось зафиксировать перенос. Не повторяйте удаление вслепую."
+                            } catch (_: Exception) {
+                                arcanum.galleryMove.deliver(Activity.RESULT_FIRST_USER)
                             }
-                            finally { moveOwner.busy = false;moveOwner.progress=null }
                         }
+                        is GalleryMove.Consent -> if (move.result != null && moveOwner.attemptedGalleryConsent != move) {
+                            moveOwner.attemptedGalleryConsent = move
+                            startImport(move.batchId, mode = ImportStartMode.FINISH_MOVE, consent = move)
+                        }
+                        else -> moveOwner.attemptedGalleryConsent = null
                     }
                 }
                 var remaining by remember { mutableLongStateOf(0L) }
@@ -451,7 +443,7 @@ class MainActivity : FragmentActivity() {
                                     onRetry = ::retryImport,
                                     onKeepBoth = ::keepBoth, onRegrant = ::openRegrant,
                                     onFinishMove = { row ->
-                                        if (canUseImportUi() && moveOwner.reconciled && !moveOwner.busy && moveOwner.prepared == null) {
+                                        if (canUseImportUi() && moveOwner.reconciled && !moveOwner.busy && arcanum.galleryMove.state.value == null) {
                                             moveOwner.target = row
                                             if ((Uri.parse(row.sourceUri).authority == "media" && Build.VERSION.SDK_INT >= 30) ||
                                                 (automaticMoveDocument(Uri.parse(row.sourceUri)) && AndroidMoveSources(this@MainActivity,SourceRemovalRoute.DOCUMENT).hasDocumentWrite(row.sourceUri))) confirmMove()
@@ -459,8 +451,19 @@ class MainActivity : FragmentActivity() {
                                     },
                                     onSkipMove = ::skipMove,onSkipDuplicate=::skipDuplicate,onCancelQueued=::cancelQueued,
                                     onRemainingDuplicates=::applyRemainingDuplicates,
-                                    moveBusy=moveOwner.busy || moveOwner.prepared!=null,
-                                    moveProgress=moveOwner.progress,
+                                    moveBusy=moveOwner.busy || galleryMove!=null,
+                                    moveProgress=galleryMove?.progress ?: moveOwner.progress,
+                                    onRetryMove={ batch ->
+                                        val consent = arcanum.galleryMove.state.value as? GalleryMove.Consent
+                                        if (consent?.batchId == batch && consent.result != null)
+                                            startImport(batch, mode = ImportStartMode.FINISH_MOVE, consent = consent)
+                                    },
+                                    onPauseMove={ batch ->
+                                        val move = arcanum.galleryMove.state.value
+                                        if (canUseImportUi() && move?.batchId == batch &&
+                                            (move is GalleryMove.Preparing || move is GalleryMove.Finishing))
+                                            arcanum.importRuntime.requestStop(batch)
+                                    },
                                     moveNotice=moveOwner.message.takeIf {moveOwner.target==null},
                                     moveNoticeBatch=moveOwner.messageBatch,
                                     onDismissMoveNotice={moveOwner.message=null;moveOwner.messageBatch=null},
@@ -507,7 +510,7 @@ class MainActivity : FragmentActivity() {
                                         TextButton(onClick = {
                                             chooseSource = false
                                             if (!importInbox.hasPending) gallerySession = java.util.UUID.randomUUID().toString()
-                                        }, modifier = Modifier.fillMaxWidth()) {
+                                        }, modifier = Modifier.fillMaxWidth().testTag("import_source_gallery")) {
                                             androidx.compose.material3.Icon(Icons.Outlined.PhotoLibrary,null)
                                             androidx.compose.foundation.layout.Spacer(Modifier.width(8.dp))
                                             Text(stringResource(R.string.import_gallery))
@@ -542,7 +545,7 @@ class MainActivity : FragmentActivity() {
 
     private suspend fun skipMove(row: com.domenota.arcanum.database.ImportItemEntity) {
         if (!canUseImportUi() || !TransferAcceptance.EXTERNAL_SOURCE_REMOVAL ||
-            moveOwner.busy || moveOwner.prepared != null) throw ImportAccessDenied()
+            moveOwner.busy || arcanum.galleryMove.state.value != null) throw ImportAccessDenied()
         val skipped = TransferCoordinator.consumer.withLock {
             if (!canUseImportUi()) throw ImportAccessDenied()
             check(arcanum.importRuntime.runs.value.none { it.batchId == row.batchId })
@@ -572,7 +575,7 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun confirmMove() {
-        if (!canUseImportUi() || moveOwner.busy || moveOwner.prepared != null) return
+        if (!canUseImportUi() || moveOwner.busy || arcanum.galleryMove.state.value != null) return
         val row = moveOwner.target ?: return
         moveOwner.autoBatch=null
         moveOwner.messageBatch=null;moveOwner.message=null
@@ -580,27 +583,19 @@ class MainActivity : FragmentActivity() {
             moveOwner.message = "Удаление исходников недоступно. Файлы сохранены."
             return
         }
+        if (Build.VERSION.SDK_INT >= 30 && Uri.parse(row.sourceUri).authority == "media") {
+            if (startImport(row.batchId, mode = ImportStartMode.PREPARE_MOVE)) moveOwner.target = null
+            else moveOwner.message = "Не удалось запустить проверку переноса"
+            return
+        }
         moveOwner.busy = true
         moveOwner.progress=MoveProgress(row.batchId,"Проверка исходников",0,0)
         arcanum.diagnostics.record(DiagnosticArea.MOVE,DiagnosticEvent.MOVE_PREPARING,row.batchId)
         moveOwner.job = lifecycleScope.launch {
-            var requestHandedOff=false
             try {
                 if (!canUseImportUi()) throw ImportAccessDenied()
                 val uri = Uri.parse(row.sourceUri)
                 when {
-                    uri.authority == "media" && Build.VERSION.SDK_INT >= 30 -> {
-                        val source = AndroidMoveSources(this@MainActivity, SourceRemovalRoute.MEDIASTORE)
-                        val pending = moveCompletion().prepareMediaStoreBatch(row.batchId, source) { done,total ->
-                            moveOwner.progress=MoveProgress(row.batchId,"Проверка исходников",done,total)
-                        }
-                        if (!canUseImportUi()) throw ImportAccessDenied()
-                        moveOwner.preparedBatch = pending.prepared
-                        moveOwner.prepared = pending.prepared.first()
-                        moveOwner.progress=MoveProgress(row.batchId,"Ожидание разрешения Android",0,0)
-                        launchImportDialog("move_system"){moveSystemLauncher.launch(IntentSenderRequest.Builder(pending.request.intentSender).build())}
-                        requestHandedOff=true
-                    }
                     supportedMoveDocument(this@MainActivity,uri) -> {
                         moveOwner.writeResult?.let { payload ->
                             require(payload.data == uri) { "SOURCE_URI_MISMATCH" }
@@ -636,25 +631,24 @@ class MainActivity : FragmentActivity() {
                     }
                 }
             } catch (cancelled: CancellationException) {
-                if(!requestHandedOff)recoverAbandonedMove()
+                recoverAbandonedMove(row.batchId)
                 throw cancelled
             }
             catch (_: Exception) {
-                if(!requestHandedOff)recoverAbandonedMove()
+                recoverAbandonedMove(row.batchId)
                 moveOwner.message = "Не удалось доказать неизменность и права на исходник. Удаление не подтверждено; проверьте журнал и наличие исходника. Для SAF выберите тот же файл с правом записи. Оригинальные байты MediaStore могут требовать отдельного доступа к метаданным."
-            } finally { moveOwner.busy = false; moveOwner.job = null;if(moveOwner.prepared==null)moveOwner.progress=null }
+            } finally { moveOwner.busy = false; moveOwner.job = null;moveOwner.progress=null }
         }
     }
 
     /** No live Android request remains; preserve uncertainty, never retry removal automatically. */
-    private suspend fun recoverAbandonedMove()=withContext(NonCancellable) {
+    private suspend fun recoverAbandonedMove(batch: String)=withContext(NonCancellable) {
         try {
             TransferCoordinator.consumer.withLock {
-                arcanum.catalog.sourceRemovalDao().recoverInterrupted(System.currentTimeMillis())
+                arcanum.catalog.sourceRemovalDao().recoverInterrupted(System.currentTimeMillis(), batch)
             }
             arcanum.diagnostics.record(DiagnosticArea.MOVE,DiagnosticEvent.MOVE_INTERRUPTED)
         }catch(_:Exception){moveOwner.reconciled=false}
-        moveOwner.prepared=null;moveOwner.preparedBatch=emptyList();moveOwner.resultCode=null
         moveOwner.autoBatch=null
     }
 
@@ -757,7 +751,7 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun continueImport() {
-        if (!canUseImportUi() || importInbox.hasPending || moveOwner.busy || moveOwner.prepared != null) return
+        if (!canUseImportUi() || importInbox.hasPending || moveOwner.busy || arcanum.galleryMove.state.value != null) return
         moveOwner.message = null
         moveOwner.messageBatch = null
         // Keep the completed queue underneath the picker. Cancelling returns to it.
@@ -819,16 +813,13 @@ class MainActivity : FragmentActivity() {
                                               mode: com.domenota.arcanum.database.ImportMode,series: com.domenota.arcanum.database.ImportSeriesPlan?=null,
                                                policy:ImportDuplicatePolicy=ImportDuplicatePolicy.ASK,assignments:ImportAssignments=ImportAssignments()) {
         if (!canUseImportUi() || gallerySession != session || importInbox.hasPending) throw ImportAccessDenied()
-        ImportPolicyStore(arcanum).record(session,policy)
-        val batch = ImportSelectionQueue(arcanum.catalog.importDao(), ::canUseImportUi)
-            .enqueue(sources.sortedBy { it.uri }, mode, requestId = session,series=series,assignments=assignments)
-        if (gallerySession != session) return
-        moveOwner.rememberImportSource(batch, ContinueImportSource.GALLERY)
+        val selection = ConfirmedGalleryImport(sources, mode, series, policy, assignments)
+        if (!startImport(session, mode = ImportStartMode.GALLERY, gallery = selection)) throw ImportAccessDenied()
+        moveOwner.autoBatch = null
+        moveOwner.rememberImportSource(session, ContinueImportSource.GALLERY)
         gallerySession = null
-        queueBatch = batch
+        queueBatch = session
         queueOpen = true
-        moveOwner.autoBatch=if(mode==com.domenota.arcanum.database.ImportMode.MOVE)batch else null
-        startImport(batch)
     }
 
     private suspend fun pauseImport(batch: String) {
@@ -845,8 +836,12 @@ class MainActivity : FragmentActivity() {
         if (!canUseImportUi()) throw ImportAccessDenied()
         if (existing.runState == "PAUSED") dao.resumeBatch(batch)
         if (!canUseImportUi()) throw ImportAccessDenied()
-        if(existing.mode=="MOVE" && TransferAcceptance.EXTERNAL_SOURCE_REMOVAL)moveOwner.autoBatch=batch
-        startImport(batch)
+        if (moveOwner.continueImportSource(batch) == ContinueImportSource.GALLERY) {
+            startImport(batch, mode = ImportStartMode.RESUME_GALLERY)
+        } else {
+            if (existing.mode == "MOVE" && TransferAcceptance.EXTERNAL_SOURCE_REMOVAL) moveOwner.autoBatch = batch
+            startImport(batch)
+        }
     }
 
     private suspend fun retryImport(batch: String, item: String) {
@@ -943,20 +938,30 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    private fun startImport(batch: String, temporaryReadUris: Set<String> = emptySet()) {
+    private fun startImport(
+        batch: String,
+        temporaryReadUris: Set<String> = emptySet(),
+        mode: ImportStartMode = ImportStartMode.QUEUE,
+        gallery: ConfirmedGalleryImport? = null,
+        consent: GalleryMove.Consent? = null,
+    ): Boolean {
         val app = arcanum
-        if(!app.importRuntime.beginStart(batch))return
+        if(!app.importRuntime.beginStart(batch))return false
         val permit = if (canUseImportUi()) security.authorizeImport(batch, app.importPermits) else null
         if (permit == null) {
             app.importRuntime.report(batch,"IMPORT_AUTH_REQUIRED")
-            importNotice = R.string.import_queue_saved_not_started
-            return
+            if (gallery == null) importNotice = R.string.import_queue_saved_not_started
+            return false
         }
+        val pendingGallery = gallery?.let { batch to it }
         try {
+            if (pendingGallery != null) check(app.confirmedGallery.compareAndSet(null, pendingGallery))
             val command = Intent(this, ImportService::class.java)
                 .setAction(ImportService.ACTION_RUN)
                 .putExtra(ImportService.EXTRA_BATCH, batch)
                 .putExtra(ImportService.EXTRA_PERMIT, permit)
+                .putExtra(ImportService.EXTRA_MODE, mode.name)
+            consent?.grantTo(command)
             // Give the service its own temporary READ lease. Rebuild from the
             // explicitly confirmed sources, never forward untrusted nested clips,
             // source labels or incoming WRITE/PREFIX/PERSISTABLE flags.
@@ -972,12 +977,17 @@ class MainActivity : FragmentActivity() {
                 command.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             ContextCompat.startForegroundService(this, command)
-            // Delivery is not completion; the service may still reject or fail.
-            importNotice = R.string.import_queue_saved
+            if (pendingGallery != null) android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                if (app.confirmedGallery.compareAndSet(pendingGallery, null)) app.importRuntime.expireStarts()
+            }, 60_001L)
+            if (gallery == null) importNotice = R.string.import_queue_saved
+            return true
         } catch (_: Exception) {
+            if (pendingGallery != null) app.confirmedGallery.compareAndSet(pendingGallery, null)
             app.importPermits.revokeBatch(batch)
             app.importRuntime.report(batch, "FOREGROUND_START_DENIED")
-            importNotice = R.string.import_queue_saved_not_started
+            if (gallery == null) importNotice = R.string.import_queue_saved_not_started
+            return false
         }
     }
 

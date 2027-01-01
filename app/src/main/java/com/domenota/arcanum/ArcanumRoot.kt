@@ -246,7 +246,7 @@ fun ArcanumRoot(
                         androidx.compose.animation.AnimatedVisibility(importExpanded && direct) {
                             Column(Modifier.width(IntrinsicSize.Max),horizontalAlignment=Alignment.End,verticalArrangement=Arrangement.spacedBy(8.dp)) {
                                 ExtendedFloatingActionButton(onClick={importExpanded=false;onImportGallery?.invoke()},
-                                    icon={Icon(Icons.Outlined.PhotoLibrary,null)},text={Text("Галерея")},modifier=Modifier.fillMaxWidth(),
+                                    icon={Icon(Icons.Outlined.PhotoLibrary,null)},text={Text("Галерея")},modifier=Modifier.fillMaxWidth().testTag("import_source_gallery"),
                                     containerColor=MaterialTheme.colorScheme.surface,contentColor=MaterialTheme.colorScheme.primary)
                                 ExtendedFloatingActionButton(onClick={importExpanded=false;onImportDocuments?.invoke()},
                                     icon={Icon(Icons.Outlined.FolderOpen,null)},text={Text("Файлы")},

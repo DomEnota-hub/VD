@@ -2,9 +2,6 @@ package com.domenota.arcanum
 
 import android.text.format.Formatter
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.foundation.layout.*
@@ -279,7 +276,11 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     LaunchedEffect(selecting,viewing,selected,showFilters,editing,coverTarget,previewEnabled,annotationResults){if(selecting || viewing!=null || selected!=null || showFilters || editing!=null || coverTarget!=null || !previewEnabled || annotationResults)previewId=null}
     LaunchedEffect(gridState,previewId){snapshotFlow{gridState.isScrollInProgress to gridState.layoutInfo.visibleItemsInfo.map{it.key}}.collect{(moving,keys)->val active=previewId;if(moving || (active!=null && keys.none{it==active}))previewId=null}}
     fun canPreview(item:MediaEntity)=previewEnabled && !selecting && !busy && section!=LibraryScope.TRASH && item.kind=="VIDEO" && item.trashedAt==null && item.sha256!=null && isAuthorized()
-    fun startPreview(item:MediaEntity){if(canPreview(item)){previewId=item.id;previewRevision++}}
+    fun togglePreview(item: MediaEntity) {
+        if (!canPreview(item)) return
+        previewId = toggledVideoPreview(previewId, item.id)
+        previewRevision++
+    }
     LaunchedEffect(sessionStore) {
         try {
             requireCatalogAccess(isAuthorized)
@@ -480,7 +481,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                     else->Icons.Outlined.GridView
                 }) }
         }
-        if(initialResolved && media.itemCount>0) Row(Modifier.fillMaxWidth().weight(1f).pointerInput(Unit){awaitEachGesture {awaitFirstDown(requireUnconsumed=false,pass=androidx.compose.ui.input.pointer.PointerEventPass.Initial);previewId=null}}) {
+        if(initialResolved && media.itemCount>0) Row(Modifier.fillMaxWidth().weight(1f)) {
         LazyVerticalGrid(columns = GridCells.Fixed(if (feed || seriesContext) 1 else effectiveColumns), state=gridState, modifier = Modifier.weight(1f).fillMaxHeight().testTag("library_grid"),
             verticalArrangement = Arrangement.spacedBy(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(media.itemCount, key = media.itemKey { it.id }) { index ->
@@ -494,7 +495,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                         else if(item.kind in setOf("IMAGE","VIDEO","PDF")){autoPlay=false;viewing=item} else selected=item
                     }},onLongClick={if(isAuthorized()) {selecting=true;selectItem(item)}})) {
                         if(seriesContext && collectionId!=null) Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically) {
-                            Box(Modifier.width(112.dp).aspectRatio(16f/9f).clip(RoundedCornerShape(8.dp)).videoPreviewGesture(canPreview(item)){startPreview(item)},contentAlignment=Alignment.Center) {
+                            Box(Modifier.width(112.dp).aspectRatio(16f/9f).clip(RoundedCornerShape(8.dp)).videoPreviewGesture(canPreview(item)){togglePreview(item)},contentAlignment=Alignment.Center) {
                                 PrivateMediaThumbnail(item,photos,ContentScale.Crop,decodeEnabled=viewing==null){}
                                 if(previewId==item.id && canPreview(item))key(previewRevision){VideoPreviewTile(item,catalog,isAuthorized,false){if(previewId==item.id)previewId=null}}
                                 item.durationMs?.let {duration->
@@ -526,7 +527,7 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                             if(!selecting) IconButton(onClick={if(isAuthorized())selected=item}) {Icon(Icons.Default.MoreVert,"Действия")}
                         } else Column(Modifier.fillMaxWidth()) {
                             var aspect by remember(item.id, item.sha256) { mutableFloatStateOf(1f) }
-                            Box(Modifier.fillMaxWidth().aspectRatio(if (feed) aspect.coerceIn(.35f, 4f) else 1.6f).videoPreviewGesture(canPreview(item)){startPreview(item)},
+                            Box(Modifier.fillMaxWidth().aspectRatio(if (feed) aspect.coerceIn(.35f, 4f) else 1.6f).videoPreviewGesture(canPreview(item)){togglePreview(item)},
                                 contentAlignment = Alignment.Center) {
                                 PrivateMediaThumbnail(item, photos, if (feed) ContentScale.Fit else ContentScale.Crop,decodeEnabled=viewing==null) { aspect = it }
                                 if(previewId==item.id && canPreview(item))key(previewRevision){VideoPreviewTile(item,catalog,isAuthorized,feed){if(previewId==item.id)previewId=null}}

@@ -311,10 +311,13 @@ internal class MoveCompletion(private val db: CatalogDatabase, private val files
                 check(prepared.isNotEmpty()) { "NO_VERIFIED_SOURCE" }
                 access()
                 PreparedMediaStoreBatch(prepared.toList(),source.systemWriteRequest(prepared.map { it.item.sourceUri }))
-            } catch (c: CancellationException) { throw c }
-            catch (e: Exception) {
-                for (entry in prepared) finishLocked(entry,SourceRemovalOutcome.INDETERMINATE)
-                throw e
+            } catch (failure: Exception) {
+                // This path has not handed a request to Android and therefore
+                // none of these exact write requests can have deleted a source.
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    if (prepared.isNotEmpty()) db.sourceRemovalDao().releaseUnusedWriteRequests(prepared.map { it.attemptId })
+                }
+                throw failure
             }
         }
 

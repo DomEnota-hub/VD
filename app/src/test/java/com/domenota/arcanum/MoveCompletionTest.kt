@@ -1,7 +1,9 @@
 package com.domenota.arcanum
 
 import android.app.Activity
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.domenota.arcanum.database.CatalogDatabase
@@ -136,4 +138,49 @@ class MoveCompletionTest {
         assertEquals("SOURCE_RETAINED", db.importDao().item("i")!!.state)
         assertNull(db.importDao().claimNext("b"))
     }
+
+    @Test fun galleryGrantIsLimitedToTheExactApprovedBatchAndConsumedOnce() = runBlocking<Unit> {
+        val pending = completion().prepare("i", reader)
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val request = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val runtime = GalleryMoveRuntime()
+        assertTrue(runtime.beginPreparation("b"))
+        assertFalse(runtime.beginPreparation("other"))
+        runtime.prepared("b", PreparedMediaStoreBatch(listOf(pending), request))
+        assertNull(runtime.beginFinish("b"))
+        val ready = runtime.state.value as GalleryMove.Ready
+        assertTrue(runtime.requestConsent(ready))
+        assertFalse(runtime.requestConsent(ready))
+        assertNull(runtime.beginFinish("b"))
+        runtime.deliver(Activity.RESULT_OK)
+        runtime.deliver(Activity.RESULT_CANCELED)
+        assertNull(runtime.beginFinish("other"))
+        val consent = requireNotNull(runtime.beginFinish("b"))
+        assertNull(runtime.beginFinish("b"))
+        val command = Intent()
+        consent.grantTo(command)
+        assertEquals(uri, command.clipData!!.getItemAt(0).uri.toString())
+        assertEquals(1, command.clipData!!.itemCount)
+        assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION, command.flags)
+        val denied = Intent()
+        consent.copy(result = Activity.RESULT_CANCELED).grantTo(denied)
+        assertNull(denied.clipData)
+        assertEquals(0, denied.flags)
+        assertTrue(original.exists())
+    }
+
+    @Test fun onlyLiveUnusedWriteRequestsCanBeReleasedForRetry() = runBlocking<Unit> {
+        val service = completion()
+        val requested = service.prepare("i", reader)
+        val removals = db.sourceRemovalDao()
+        assertEquals(1, removals.releaseUnusedWriteRequests(listOf(requested.attemptId)))
+        val running = service.prepare("i", reader)
+        assertEquals(1, removals.markExecuting(running.attemptId))
+        assertEquals(0, removals.releaseUnusedWriteRequests(listOf(running.attemptId)))
+        assertEquals(0, removals.recoverInterrupted(100, "different-batch"))
+        assertEquals(1, removals.recoverInterrupted(100, "b"))
+        assertEquals("UNKNOWN", removals.attempt(running.attemptId)?.state)
+        assertTrue(original.exists())
+    }
+
 }

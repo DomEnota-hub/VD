@@ -1,6 +1,8 @@
 package com.domenota.arcanum
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VideoGesturePolicyTest {
@@ -48,8 +50,9 @@ class VideoGesturePolicyTest {
             assertEquals(VideoGestureMode.SEEK,VideoGesturePolicy.intentionalMode(x,60f,8f,300f,24f,121f,400f))
             assertEquals(VideoGestureMode.SEEK,VideoGesturePolicy.intentionalMode(x,-60f,8f,300f,24f,121f,400f))
         }
-        assertEquals(GalleryHorizontalMode.SEEK,VideoGesturePolicy.galleryHorizontalMode(120f,400f,true))
-        assertEquals(GalleryHorizontalMode.SWITCH_VIDEO,VideoGesturePolicy.galleryHorizontalMode(119f,400f,true))
+        assertFalse(VideoGesturePolicy.galleryCanPage("VIDEO", synchronized = true, zoomed = false, locked = false))
+        assertTrue(VideoGesturePolicy.galleryCanPage("IMAGE", synchronized = true, zoomed = false, locked = false))
+        assertFalse(VideoGesturePolicy.galleryCanPage("IMAGE", synchronized = true, zoomed = true, locked = false))
         assertEquals(VideoGestureMode.BRIGHTNESS,VideoGesturePolicy.intentionalMode(1f,8f,-60f,300f,24f,121f,400f))
         assertEquals(VideoGestureMode.VOLUME,VideoGesturePolicy.intentionalMode(299f,8f,-60f,300f,24f,121f,400f))
     }
