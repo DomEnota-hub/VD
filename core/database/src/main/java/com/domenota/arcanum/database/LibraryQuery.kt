@@ -7,6 +7,7 @@ enum class LibraryScope { ALL, FAVORITES, CONTINUE, TRASH }
 enum class LibraryKind { ALL, IMAGE, VIDEO, PDF }
 enum class LibrarySort { NEWEST, OLDEST, TITLE, SIZE, CREATED, DURATION, LAST_VIEWED, MODIFIED, SEASON, EPISODE }
 enum class MatchMode { ALL, ANY }
+const val MAX_ACTOR_TAGS = 100
 data class LibraryCursor(val id: String,val value: Any?)
 /** Stable, overflow-safe season+episode ordering. Unnumbered episodes sort after
  * numbered episodes in the same season; unknown seasons remain NULL. */
@@ -56,7 +57,9 @@ data class LibraryQuery(
     val seasonNumber: Int? = null,
     val includeHiddenContinue:Boolean=false,
     val smartRule: SmartCollectionRule? = null,
-    val organizationIssue: OrganizationIssue? = null
+    val organizationIssue: OrganizationIssue? = null,
+    val actorTags: Set<String> = emptySet(),
+    val actorTagMatch: MatchMode = MatchMode.ALL
 ) {
     fun statementForRead(): CatalogStatement=statement()
     private fun dateBase()=copy(sort=LibrarySort.NEWEST).statement()
@@ -110,25 +113,32 @@ data class LibraryQuery(
         }
         categoryId?.let {clauses+="m.categoryId=?";args+=it}
         collectionId?.let {clauses+="EXISTS(SELECT 1 FROM media_collections mc WHERE mc.mediaId=m.id AND mc.collectionId=?)";args+=it}
-        personId?.let {id->
-            require(personLinks in setOf("ALL","DIRECT","DERIVED"))
-            val direct="EXISTS(SELECT 1 FROM media_people l WHERE l.mediaId=m.id AND l.personId=:context_person)"
-            val derived="(EXISTS(SELECT 1 FROM marker_people l JOIN video_markers v ON v.id=l.markerId WHERE v.mediaId=m.id AND l.personId=:context_person) OR EXISTS(SELECT 1 FROM collection_people l JOIN media_collections c ON c.collectionId=l.collectionId WHERE c.mediaId=m.id AND l.personId=:context_person))"
-            clauses+=when(personLinks){"DIRECT"->direct;"DERIVED"->derived;else->"($direct OR $derived)"};args+=id
+        personId?.let { id ->
+            clauses += "m.id IN (${personMediaIds(personLinks)})"
+            clauses += actorMediaAvailable
+            args += id
+            require(actorTags.size <= MAX_ACTOR_TAGS)
+            val tags = actorTags.sorted().mapIndexed { index, tag ->
+                args += tag
+                materialTagPredicate(":actor_tag_$index")
+            }
+            if (tags.isNotEmpty()) {
+                clauses += tags.joinToString(if (actorTagMatch == MatchMode.ALL) " AND " else " OR ", "(", ")")
+            }
         }
         tagId?.let {id->
-            clauses+="(EXISTS(SELECT 1 FROM media_tags l WHERE l.mediaId=m.id AND l.tagId=:context_tag) OR EXISTS(SELECT 1 FROM marker_tags l JOIN video_markers v ON v.id=l.markerId WHERE v.mediaId=m.id AND l.tagId=:context_tag) OR EXISTS(SELECT 1 FROM bookmark_tags l JOIN pdf_bookmarks b ON b.id=l.bookmarkId WHERE b.mediaId=m.id AND l.tagId=:context_tag))";args+=id
+            clauses += materialTagPredicate(":context_tag")
+            args += id
         }
         fun group(table: String,column: String,include: Set<String>,exclude: Set<String>,match: MatchMode) {
             fun link(id: String,index: Int,excluded: Boolean): String {
                 val token=":filter_"+column+"_"+(if(excluded)"not_" else "in_")+index
                 args+=id
+                if (column == "tagId") return materialTagPredicate(token)
                 val direct="EXISTS(SELECT 1 FROM $table l WHERE l.mediaId=m.id AND l.$column=$token)"
-                val markerTable=if(column=="tagId")"marker_tags" else "marker_people"
-                val markers="EXISTS(SELECT 1 FROM $markerTable l JOIN video_markers v ON v.id=l.markerId WHERE v.mediaId=m.id AND l.$column=$token)"
-                val bookmark=if(column=="tagId")" OR EXISTS(SELECT 1 FROM bookmark_tags l JOIN pdf_bookmarks b ON b.id=l.bookmarkId WHERE b.mediaId=m.id AND l.tagId=$token)" else ""
+                val markers="EXISTS(SELECT 1 FROM marker_people l JOIN video_markers v ON v.id=l.markerId WHERE v.mediaId=m.id AND l.$column=$token)"
                 val inherited=if(column=="personId")" OR EXISTS(SELECT 1 FROM collection_people l JOIN media_collections c ON c.collectionId=l.collectionId WHERE c.mediaId=m.id AND l.personId=$token)" else ""
-                return "($direct OR $markers$bookmark$inherited)"
+                return "($direct OR $markers$inherited)"
             }
             val each=include.sorted().mapIndexed {i,id->link(id,i,false)}
             if(each.isNotEmpty())clauses+=each.joinToString(if(match==MatchMode.ALL)" AND " else " OR ","(",")")
@@ -199,4 +209,52 @@ data class LibraryQuery(
         }
         return CatalogStatement("SELECT ${if(count) "COUNT(*)" else "m.*"} FROM media m LEFT JOIN view_states vs ON vs.mediaId=m.id WHERE "+clauses.joinToString(" AND ")+order,args.toList())
     }
+}
+
+
+private const val actorMediaAvailable =
+    "NOT EXISTS(SELECT 1 FROM private_removals r WHERE r.mediaId=m.id AND r.state='PENDING')"
+
+private fun personMediaIds(links: String): String {
+    val direct = "SELECT p.mediaId AS id FROM media_people p WHERE p.personId=:context_person"
+    val derived = """SELECT v.mediaId AS id FROM marker_people p JOIN video_markers v ON v.id=p.markerId WHERE p.personId=:context_person
+        UNION SELECT c.mediaId AS id FROM collection_people p JOIN media_collections c ON c.collectionId=p.collectionId WHERE p.personId=:context_person"""
+    return when (links) {
+        "DIRECT" -> direct
+        "DERIVED" -> derived
+        "ALL" -> "$direct UNION $derived"
+        else -> error("Unknown person relation scope")
+    }
+}
+
+private fun materialTagPredicate(token: String): String = """(
+    EXISTS(SELECT 1 FROM media_tags l WHERE l.mediaId=m.id AND l.tagId=$token)
+    OR EXISTS(SELECT 1 FROM video_markers v JOIN marker_tags l ON l.markerId=v.id WHERE v.mediaId=m.id AND l.tagId=$token)
+    OR EXISTS(SELECT 1 FROM pdf_bookmarks b JOIN bookmark_tags l ON l.bookmarkId=b.id WHERE b.mediaId=m.id AND l.tagId=$token)
+)"""
+
+data class ActorTagCount(val id: String, val name: String, val count: Int)
+
+/** Start with the actor's indexed relations. Count each material once per tag,
+ * even when multiple markers or relation paths connect the same material. */
+fun actorTagCounts(personId: String, links: String, kind: LibraryKind): SupportSQLiteQuery {
+    val args = mutableListOf<Any>(personId)
+    val kindClause = if (kind == LibraryKind.ALL) "" else "AND m.kind=?".also { args += kind.name }
+    return CatalogStatement(
+        """WITH actor_media AS (${personMediaIds(links)}),
+        visible AS (
+            SELECT a.id FROM actor_media a CROSS JOIN media m ON m.id=a.id
+            WHERE m.trashedAt IS NULL AND m.kind IN ('VIDEO','IMAGE') $kindClause AND $actorMediaAvailable
+        ),
+        tag_links AS (
+            SELECT a.id AS mediaId, l.tagId FROM visible a CROSS JOIN media_tags l ON l.mediaId=a.id
+            UNION ALL
+            SELECT a.id, l.tagId FROM visible a CROSS JOIN video_markers v ON v.mediaId=a.id JOIN marker_tags l ON l.markerId=v.id
+            UNION ALL
+            SELECT a.id, l.tagId FROM visible a CROSS JOIN pdf_bookmarks b ON b.mediaId=a.id JOIN bookmark_tags l ON l.bookmarkId=b.id
+        )
+        SELECT t.id, t.name, COUNT(DISTINCT l.mediaId) AS count
+        FROM tag_links l JOIN tags t ON t.id=l.tagId
+        GROUP BY t.id,t.name ORDER BY count DESC,t.normalizedName,t.id""", args
+    ).query()
 }

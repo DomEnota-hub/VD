@@ -30,6 +30,8 @@ internal class LibrarySession(initialSort: LibrarySort,initialAscending: Boolean
     var lastQuery:LibraryQuery?=null
     val searchOpen=mutableStateOf(false)
     val annotationResults=mutableStateOf(false)
+    val actorTags = mutableStateOf(emptySet<String>())
+    val actorTagMatch = mutableStateOf(MatchMode.ALL)
 }
 
 /** Revalidate the retained row after the foreground gate opens. Use current

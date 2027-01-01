@@ -227,13 +227,21 @@ abstract class CatalogRelationsDao {
         removeAliases.forEach { removePersonAlias(row.id,catalogKey(it)) }
         requireCatalogAccess(authorized)
     }
+    open suspend fun saveTag(id: String, name: String, addAliases: List<String>, removeAliases: List<String>, authorized: () -> Boolean) =
+        saveTag(id, name, addAliases, removeAliases, warning = null, authorized = authorized)
+
     @Transaction
-    open suspend fun saveTag(id: String, name: String, addAliases: List<String>, removeAliases: List<String>, authorized: () -> Boolean) {
+    open suspend fun saveTag(
+        id: String, name: String, addAliases: List<String>, removeAliases: List<String>,
+        warning: Boolean?, authorized: () -> Boolean,
+    ) {
         requireCatalogAccess(authorized)
         val value = catalogName(name); require(value.length in 1..120)
         require(addAliases.size <= 300 && addAliases.all { catalogName(it).length in 1..120 })
         val previous=tag(id)
-        val clean = previous?.copy(name=value,normalizedName=catalogKey(value)) ?: TagEntity(id,value,catalogKey(value))
+        val clean = (previous ?: TagEntity(id, value, catalogKey(value))).let {
+            it.copy(name = value, normalizedName = catalogKey(value), warning = warning ?: it.warning)
+        }
         if (previous==null) insertTag(clean) else check(updateTag(clean)==1)
         addAliases.forEach { insertTagAlias(TagAliasEntity(id,catalogKey(it),catalogName(it))) }
         removeAliases.forEach { removeTagAlias(id,catalogKey(it)) }

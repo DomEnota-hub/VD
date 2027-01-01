@@ -14,7 +14,8 @@ data class CategoryEntity(@PrimaryKey val id: String, val name: String,
 
 @Entity(tableName = "tags", indices = [Index(value = ["normalizedName"], unique = true)])
 data class TagEntity(@PrimaryKey val id: String, val name: String, val normalizedName: String,
-    val createdAt:Long?=System.currentTimeMillis())
+    val createdAt:Long?=System.currentTimeMillis(),
+    @ColumnInfo(defaultValue = "0") val warning: Boolean = false)
 
 @Entity(tableName = "media_tags", primaryKeys = ["mediaId", "tagId"],
     foreignKeys = [

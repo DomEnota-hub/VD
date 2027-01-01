@@ -8,6 +8,8 @@ import androidx.paging.PagingSource
 import androidx.sqlite.db.SupportSQLiteQuery
 import kotlinx.coroutines.flow.Flow
 
+data class MaterialWarningTag(val mediaId: String, val id: String, val name: String)
+
 @Dao
 interface MediaDao {
     @Insert suspend fun insert(item: MediaEntity)
@@ -32,18 +34,30 @@ interface MediaDao {
     /** Only generated bound queries from LibraryQuery; never accept SQL from intents or UI. */
     @RawQuery(observedEntities = [MediaEntity::class, CategoryEntity::class, TagEntity::class, MediaTagEntity::class,
         CollectionEntity::class, MediaCollectionEntity::class, PersonEntity::class, MediaPersonEntity::class,CollectionPersonEntity::class,
-        VideoMarkerEntity::class, PdfBookmarkEntity::class, ViewStateEntity::class, MediaSearchEntity::class, TagAliasEntity::class, PersonAliasEntity::class, MarkerTagEntity::class, MarkerPersonEntity::class, BookmarkTagEntity::class])
+        VideoMarkerEntity::class, PdfBookmarkEntity::class, ViewStateEntity::class, MediaSearchEntity::class, PrivateRemovalEntity::class, TagAliasEntity::class, PersonAliasEntity::class, MarkerTagEntity::class, MarkerPersonEntity::class, BookmarkTagEntity::class])
     fun libraryPages(query: SupportSQLiteQuery): PagingSource<Int, MediaEntity>
 
     @RawQuery(observedEntities = [MediaEntity::class, CategoryEntity::class, TagEntity::class, MediaTagEntity::class,
         CollectionEntity::class, MediaCollectionEntity::class, PersonEntity::class, MediaPersonEntity::class,CollectionPersonEntity::class,
-        VideoMarkerEntity::class, PdfBookmarkEntity::class, ViewStateEntity::class, MediaSearchEntity::class, TagAliasEntity::class, PersonAliasEntity::class, MarkerTagEntity::class, MarkerPersonEntity::class, BookmarkTagEntity::class])
+        VideoMarkerEntity::class, PdfBookmarkEntity::class, ViewStateEntity::class, MediaSearchEntity::class, PrivateRemovalEntity::class, TagAliasEntity::class, PersonAliasEntity::class, MarkerTagEntity::class, MarkerPersonEntity::class, BookmarkTagEntity::class])
     fun observeLibraryCount(query: SupportSQLiteQuery): Flow<Int>
+
+    @RawQuery(observedEntities = [MediaEntity::class, PrivateRemovalEntity::class, TagEntity::class, MediaTagEntity::class,
+        MediaPersonEntity::class, CollectionPersonEntity::class, MediaCollectionEntity::class,
+        VideoMarkerEntity::class, MarkerPersonEntity::class, MarkerTagEntity::class, PdfBookmarkEntity::class, BookmarkTagEntity::class])
+    fun observeActorTagCounts(query: SupportSQLiteQuery): Flow<List<ActorTagCount>>
 
     @RawQuery
     suspend fun libraryCount(query: SupportSQLiteQuery): Int
 
     @RawQuery suspend fun libraryRows(query: SupportSQLiteQuery): List<MediaEntity>
+
+    @Query("""SELECT l.mediaId, t.id, t.name FROM media_tags l
+        JOIN tags t ON t.id=l.tagId
+        WHERE l.mediaId IN (:mediaIds) AND t.warning=1
+        AND NOT EXISTS(SELECT 1 FROM private_removals r WHERE r.mediaId=l.mediaId AND r.state='PENDING')
+        ORDER BY l.mediaId,t.normalizedName,t.id""")
+    fun observeMaterialWarningTags(mediaIds: Set<String>): Flow<List<MaterialWarningTag>>
 
     /** Local viewer resume only; never modify a trashed item or its original bytes. */
     @Query("""UPDATE media SET positionMs = :position, durationMs = :duration

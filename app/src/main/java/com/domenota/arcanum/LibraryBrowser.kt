@@ -95,6 +95,9 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     val visualOnly=categoryId!=null || collectionId!=null || personId!=null || withoutCategory
     LaunchedEffect(visualOnly,seriesContext) {if(seriesContext)kind=LibraryKind.VIDEO else if(visualOnly && kind==LibraryKind.PDF)kind=LibraryKind.ALL}
     var ascending by session.ascending;var advanced by session.filters
+    var actorTags by session.actorTags
+    var actorTagMatch by session.actorTagMatch
+    var showActorTags by remember(session) { mutableStateOf(false) }
     var showFilters by remember {mutableStateOf(false)}
     var searchOpen by session.searchOpen
     var handledSearch by remember(session) {mutableIntStateOf(searchRequest)}
@@ -172,10 +175,10 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
     val photos = remember(catalog) { PrivatePhotos(context, isAuthorized) }
     DisposableEffect(photos) { onDispose { photos.clearMemory() } }
     LaunchedEffect(typed) { delay(250); applied = typed }
-    val query = remember(section, kind, applied, sort, categoryId, tagId, collectionId, personId, withoutCategory, advanced, ascending, personLinks,seriesSeason,visualOnly,fixedRule,fixedIssue) {
+    val query = remember(section, kind, applied, sort, categoryId, tagId, collectionId, personId, withoutCategory, advanced, ascending, personLinks,seriesSeason,visualOnly,fixedRule,fixedIssue,actorTags,actorTagMatch) {
         advanced.copy(scope=section,kind=if(seriesContext)LibraryKind.VIDEO else if(visualOnly && kind==LibraryKind.PDF)LibraryKind.ALL else kind,text=applied,sort=sort,categoryId=categoryId ?: advanced.categoryId,
             tagId=tagId ?: advanced.tagId,collectionId=collectionId ?: advanced.collectionId,personId=personId ?: advanced.personId,
-            withoutCategory=if(categoryId!=null) false else withoutCategory || advanced.withoutCategory,ascending=ascending,personLinks=personLinks,visualOnly=visualOnly,seasonNumber=seriesSeason,smartRule=fixedRule,organizationIssue=fixedIssue)
+            withoutCategory=if(categoryId!=null) false else withoutCategory || advanced.withoutCategory,ascending=ascending,personLinks=personLinks,visualOnly=visualOnly,seasonNumber=seriesSeason,smartRule=fixedRule,organizationIssue=fixedIssue,actorTags=actorTags,actorTagMatch=actorTagMatch)
     }
     val gridState=remember(session,query){androidx.compose.foundation.lazy.grid.LazyGridState()}
     var restoring by remember(session,query){mutableStateOf(true)}
@@ -220,6 +223,20 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
         }.flow
     }
     val media = flow.collectAsLazyPagingItems()
+    var warningRows by remember(session) { mutableStateOf(emptyMap<String, List<MaterialWarningTag>>()) }
+    var warningMaterial by remember(session) { mutableStateOf<String?>(null) }
+    LaunchedEffect(catalog, gridState) {
+        snapshotFlow { gridState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? String }.toSet() }
+            .flatMapLatest { ids ->
+                if (ids.isEmpty()) kotlinx.coroutines.flow.flowOf(emptyList())
+                else catalog.mediaDao().observeMaterialWarningTags(ids)
+            }
+            .collect { rows ->
+                requireCatalogAccess(isAuthorized)
+                warningRows = rows.groupBy { it.mediaId }
+                warningMaterial?.let { if (it !in warningRows) warningMaterial = null }
+            }
+    }
     // Room offset paging with placeholders exposes absolute catalog indices,
     // including unloaded/dropped windows. Never count/rank the database on each scroll.
     val navTotal=media.itemCount
@@ -360,6 +377,15 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                 }
             }
             if(!mainLibrary) LibraryToolbarIcon(Icons.Outlined.Search,"Поиск"){searchOpen=!searchOpen}
+            if (personId != null && !annotationResults) {
+                val label = if (actorTags.isEmpty()) "Теги актёра" else "Теги актёра, выбрано: ${actorTags.size}"
+                LibraryToolbarTap(label, onClick = { if (isAuthorized()) showActorTags = true }) {
+                    BadgedBox(badge = { if (actorTags.isNotEmpty()) Badge { Text(actorTags.size.toString()) } }) {
+                        Icon(ArcanumTagIcon, null, Modifier.size(24.dp),
+                            tint = if (actorTags.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
             if(!annotationResults && !selecting)LibraryToolbarIcon(Icons.Outlined.CalendarToday,"Перейти к дате",enabled=navTotal>0){openCalendar()}
             LibraryToolbarTap("Расширенные фильтры",onClick={showFilters=true}) {
                 BadgedBox(badge={if(additionalFilters>0)Badge {Text(additionalFilters.toString())}}) {
@@ -487,6 +513,8 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
             items(media.itemCount, key = media.itemKey { it.id }) { index ->
                 val item = media[index]
                 if (item != null) {
+                    val hasWarning = warningRows[item.id]?.isNotEmpty() == true
+                    val showWarning = { if (isAuthorized()) warningMaterial = item.id }
                     val marked=selecting && (item.id in selectedVisible || rangeAnchor?.id==item.id)
                     val cardShape=RoundedCornerShape(14.dp)
                     Card(shape=cardShape,border=if(marked)androidx.compose.foundation.BorderStroke(2.dp,MaterialTheme.colorScheme.primary) else null,modifier=Modifier.testTag("library_item_${item.id}").clip(cardShape).combinedClickable(onClick={if(isAuthorized()) {
@@ -497,7 +525,8 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                         if(seriesContext && collectionId!=null) Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically) {
                             Box(Modifier.width(112.dp).aspectRatio(16f/9f).clip(RoundedCornerShape(8.dp)).videoPreviewGesture(canPreview(item)){togglePreview(item)},contentAlignment=Alignment.Center) {
                                 PrivateMediaThumbnail(item,photos,ContentScale.Crop,decodeEnabled=viewing==null){}
-                                if(previewId==item.id && canPreview(item))key(previewRevision){VideoPreviewTile(item,catalog,isAuthorized,false){if(previewId==item.id)previewId=null}}
+                                if(previewId==item.id && canPreview(item))key(previewRevision){VideoPreviewTile(item,catalog,isAuthorized,false,hasWarning){if(previewId==item.id)previewId=null}}
+                                if (hasWarning) MaterialWarningBadge(Modifier.align(Alignment.TopStart), showWarning)
                                 item.durationMs?.let {duration->
                                     Text(galleryVideoClock(duration),color=Color.White,style=MaterialTheme.typography.labelSmall,
                                         modifier=Modifier.align(Alignment.BottomEnd).padding(4.dp)
@@ -530,9 +559,14 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                             Box(Modifier.fillMaxWidth().aspectRatio(if (feed) aspect.coerceIn(.35f, 4f) else 1.6f).videoPreviewGesture(canPreview(item)){togglePreview(item)},
                                 contentAlignment = Alignment.Center) {
                                 PrivateMediaThumbnail(item, photos, if (feed) ContentScale.Fit else ContentScale.Crop,decodeEnabled=viewing==null) { aspect = it }
-                                if(previewId==item.id && canPreview(item))key(previewRevision){VideoPreviewTile(item,catalog,isAuthorized,feed){if(previewId==item.id)previewId=null}}
-                                if(item.favorite && !selecting) Icon(Icons.Default.Favorite,null,tint=MaterialTheme.colorScheme.primary,
-                                    modifier=Modifier.align(Alignment.TopStart).padding(6.dp).background(androidx.compose.ui.graphics.Color.Black.copy(alpha=.65f),CircleShape).padding(4.dp).size(16.dp))
+                                if(previewId==item.id && canPreview(item))key(previewRevision){VideoPreviewTile(item,catalog,isAuthorized,feed,hasWarning){if(previewId==item.id)previewId=null}}
+                                Row(Modifier.align(Alignment.TopStart), verticalAlignment = Alignment.CenterVertically) {
+                                    if (hasWarning) MaterialWarningBadge(onClick = showWarning)
+                                    if (selecting) MaterialSelectionMark(marked, modifier = Modifier.padding(6.dp), onClick = { selectItem(item) })
+                                    else if (item.favorite) Icon(Icons.Default.Favorite, null, tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(6.dp).background(Color.Black.copy(alpha = .65f), CircleShape)
+                                            .padding(4.dp).size(16.dp))
+                                }
                                 if (item.kind == "VIDEO") {
                                     Text(item.durationMs?.let{galleryVideoClock(it)} ?: "—",color=Color.White,
                                         style=MaterialTheme.typography.labelSmall,
@@ -543,7 +577,6 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
                                     style = MaterialTheme.typography.labelSmall,
                                     modifier = Modifier.align(Alignment.BottomStart).padding(6.dp)
                                         .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = .75f), RoundedCornerShape(4.dp)).padding(4.dp))
-                                if(selecting)MaterialSelectionMark(marked,modifier=Modifier.align(Alignment.TopStart).padding(6.dp),onClick={selectItem(item)})
                                 if(!selecting) IconButton(onClick = { if (isAuthorized()) selected = item },
                                     modifier = Modifier.align(Alignment.TopEnd).size(48.dp)) {
                                     Box(Modifier.size(24.dp).background(androidx.compose.ui.graphics.Color.Black.copy(alpha = .6f), CircleShape),
@@ -598,6 +631,17 @@ internal fun LibraryBrowser(catalog: CatalogDatabase, section: LibraryScope,
         }
     }
     calendarBounds?.takeIf{isAuthorized()}?.let{(first,last)->GalleryCalendar(first,last,{calendarBounds=null}){day->calendarBounds=null;scope.launch{try{val (start,end)=galleryDayBounds(day);requireCatalogAccess(isAuthorized);val target=catalog.mediaDao().libraryRows(query.nearestDate(start,end)).firstOrNull() ?: return@launch;val pos=gridNavigator.position(query,target);requireCatalogAccess(isAuthorized);if(latestQuery==query && pos.first>0){anchor=(pos.first-1) to target.id;jumpRevision++;notices?.show(galleryDateText(navDate(target)))}}catch(c:CancellationException){throw c}catch(_:Exception){error=true}}}}
+    warningMaterial?.let { id ->
+        val tags = warningRows[id].orEmpty()
+        if (isAuthorized() && tags.isNotEmpty()) {
+            MaterialWarningDialog(tags, onDismiss = { warningMaterial = null })
+        }
+    }
+    if (personId != null && showActorTags && isAuthorized()) {
+        ActorTagFilter(catalog, personId, personLinks, kind, actorTags, actorTagMatch, isAuthorized,
+            onDismiss = { showActorTags = false },
+            onApply = { tags, match -> actorTags = tags; actorTagMatch = match; showActorTags = false })
+    }
     if(showFilters && isAuthorized()) LibraryFiltersSheet(catalog,query,isAuthorized,categoryId,collectionId,personId,tagId,
         onClose={showFilters=false},onApply={advanced=it;showFilters=false},fixedWithoutCategory=withoutCategory)
     viewing?.takeIf { restoredViewerReady && isAuthorized() }?.let { item ->

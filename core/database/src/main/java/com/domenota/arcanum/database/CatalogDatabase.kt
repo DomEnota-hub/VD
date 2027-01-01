@@ -3,6 +3,7 @@ package com.domenota.arcanum.database
 import android.content.Context
 import com.domenota.arcanum.storage.PdfFileIdentity
 import com.domenota.arcanum.storage.PdfReplacementJournal
+import androidx.room.AutoMigration
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
@@ -16,7 +17,7 @@ import java.nio.file.StandardOpenOption
     VideoMarkerEntity::class, MarkerTagEntity::class, MarkerPersonEntity::class, PdfBookmarkEntity::class,
     BookmarkTagEntity::class, ViewStateEntity::class, MediaSearchEntity::class, AnnotationSearchEntity::class, ViewedIntervalEntity::class, SelectionEntryEntity::class, TrashClockEntity::class, ExportBatchEntity::class, ExportItemEntity::class, PrivateRemovalEntity::class, MetadataJobEntity::class,
     PersonSourceEntity::class, PersonAutoTagEntity::class, PdfHiddenPageEntity::class, PdfPageCropEntity::class, SmartCollectionEntity::class, MaterialSourceLinkEntity::class, ImportBatchLinkEntity::class, MaterialLinkRuleEntity::class, MaterialLinkUndoEntity::class],
-    version = 16, exportSchema = true)
+    version = 17, exportSchema = true, autoMigrations = [AutoMigration(from = 16, to = 17)])
 abstract class CatalogDatabase : RoomDatabase() {
     abstract fun mediaDao(): MediaDao
     abstract fun trashDao(): TrashDao

@@ -386,6 +386,7 @@ private fun DirectoryEditor(catalog: CatalogDatabase,kind: String,id: String,aut
     var parents by remember {mutableStateOf(emptyList<DirectoryRow>())}
     var parentTerm by remember {mutableStateOf("")};var parentLabel by remember {mutableStateOf("")}
     var icon by remember {mutableStateOf("Folder")}
+    var warningTag by remember(actualId) { mutableStateOf(false) }
     var portrait by remember {mutableStateOf<String?>(null)};var choosePortrait by remember {mutableStateOf(false)}
     var ready by remember {mutableStateOf(id.isEmpty())};var saving by remember {mutableStateOf(false)}
     var error by remember {mutableStateOf<String?>(null)};var dirty by remember {mutableStateOf(false)}
@@ -401,7 +402,13 @@ private fun DirectoryEditor(catalog: CatalogDatabase,kind: String,id: String,aut
             requireCatalogAccess(authorized)
             if(id.isNotEmpty()) when(kind) {
                 "CATEGORY"->requireNotNull(dao.category(id)).let {name=it.name;icon=it.icon}
-                "TAG"->{name=requireNotNull(dao.tag(id)).name;originalAliases=dao.tagAliases(id).map {it.name}.toSet();aliases=originalAliases.joinToString("\n")}
+                "TAG" -> {
+                    val current = requireNotNull(dao.tag(id))
+                    name = current.name
+                    warningTag = current.warning
+                    originalAliases = dao.tagAliases(id).map { it.name }.toSet()
+                    aliases = originalAliases.joinToString("\n")
+                }
                 "PERSON"->requireNotNull(dao.person(id)).let {name=it.name;description=it.description;portrait=it.portraitStorageName;originalAliases=dao.personAliases(id).map {a->a.name}.toSet();aliases=originalAliases.joinToString("\n")}
                 else->requireNotNull(dao.collection(id)).let {name=it.name;description=it.description;series=it.kind=="SERIES";cycleLayout=it.cycleLayout;parent=it.parentId;parentLabel=it.parentId?.let {key->dao.collection(key)?.name}.orEmpty();oldCast=dao.collectionPeople(id).toSet();cast=oldCast}
             }
@@ -423,6 +430,13 @@ private fun DirectoryEditor(catalog: CatalogDatabase,kind: String,id: String,aut
                 if(portrait!=null)CatalogAction(Icons.Outlined.DeleteOutline,"Убрать фото",enabled=!saving){portrait=null;dirty=true}
             }
             if(kind=="PERSON" && sameNames>0)ErrorNotice("Совпадений имени: $sameNames")
+            if (kind == "TAG") {
+                SettingsChoiceRow("Тип тега", if (warningTag) "WARNING" else "NORMAL",
+                    listOf("NORMAL" to "Обычный", "WARNING" to "Красный"), ready && !saving) {
+                    warningTag = it == "WARNING"
+                    dirty = true
+                }
+            }
             if(kind=="CATEGORY") Row {listOf("Folder","Movie","Image","Book").forEach {value ->
                 FilterChip(icon==value,{icon=value;dirty=true},{Icon(when(value) {"Movie"->Icons.Default.Movie;"Image"->Icons.Default.Image;"Book"->Icons.Default.MenuBook;else->Icons.Default.Folder},null)})
             }}
@@ -457,7 +471,7 @@ private fun DirectoryEditor(catalog: CatalogDatabase,kind: String,id: String,aut
                 val removed=originalAliases.filter {old->names.none {catalogKey(it)==catalogKey(old)}}
                 when(kind) {
                     "CATEGORY"->dao.saveCategory((dao.category(actualId) ?: CategoryEntity(actualId,name)).copy(name=name,icon=icon),authorized)
-                    "TAG"->dao.saveTag(actualId,name,names,removed,authorized)
+                    "TAG"->dao.saveTag(actualId,name,names,removed,warningTag,authorized)
                     "PERSON"->dao.savePerson((dao.person(actualId) ?: PersonEntity(actualId,name,catalogKey(name))).copy(name=name,description=description,portraitStorageName=portrait),names,removed,authorized)
                     else->catalog.withTransaction {
                         requireCatalogAccess(authorized)

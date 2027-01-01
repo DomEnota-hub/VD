@@ -70,7 +70,7 @@ internal fun Modifier.videoPreviewGesture(enabled:Boolean,onSwipe:()->Unit):Modi
 }
 
 @OptIn(UnstableApi::class)
-@Composable internal fun BoxScope.VideoPreviewTile(item:MediaEntity,catalog:CatalogDatabase,authorized:()->Boolean,fit:Boolean,onFinish:()->Unit) {
+@Composable internal fun BoxScope.VideoPreviewTile(item:MediaEntity,catalog:CatalogDatabase,authorized:()->Boolean,fit:Boolean,hasWarning:Boolean=false,onFinish:()->Unit) {
     if(!authorized())return
     val context=LocalContext.current
     val lifecycle=LocalLifecycleOwner.current.lifecycle
@@ -111,7 +111,7 @@ internal fun Modifier.videoPreviewGesture(enabled:Boolean,onSwipe:()->Unit):Modi
             if(authorized())notices?.show(message,e.stage!=VideoPreviewStage.POWER);finish()
         }catch(_:Exception){if(authorized())notices?.show("Не удалось подготовить видеопревью",true);finish()}
     }
-    VideoPreviewStop(Modifier.align(Alignment.TopStart).zIndex(1f), ::stop)
+    VideoPreviewStop(Modifier.align(if (hasWarning) Alignment.BottomStart else Alignment.TopStart).zIndex(1f), ::stop)
     val file=ready
     if(file==null){CircularProgressIndicator(Modifier.align(Alignment.Center).size(28.dp));return}
     val player=remember(file){
